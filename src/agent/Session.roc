@@ -11,24 +11,29 @@ import ../llm/Transport
 ## progress as events, so the interface only reads input and prints.
 Session :: [].{
 
+	## The ports a session uses. `now!` gives the current time as ISO 8601 UTC.
+	Ports : { client : Transport.Client, files : Tools.Files, now! : () => Str }
+
 	## Everything a session needs: the ports and the model in use.
-	Deps : { client : Transport.Client, files : Tools.Files, model : Models.Model }
+	Deps : { client : Transport.Client, files : Tools.Files, now! : () => Str, model : Models.Model }
 
 	## Progress while answering. `Thinking` comes before each request, then a
 	## `Delta` for each streamed piece (with the reply before it), then
 	## `Replied` with what arrived, even if the stream broke off.
 	Event : [Thinking, Delta(Chat.Reply, Chat.Delta), Replied(Chat.Reply), ToolCall(Chat.ToolCall)]
 
-	## The history every conversation starts with.
-	history : List(Chat.Message)
-	history = [Prompt.system_message]
+	## The history a new conversation starts with: the system prompt, with
+	## the current time. It stays the same for the whole conversation, so the
+	## server can reuse its cache of the prompt.
+	new_history! : Deps => List(Chat.Message)
+	new_history! = |deps| [Prompt.system_message((deps.now!)())]
 
-	## Pick the loaded model on the server behind `client`.
-	connect! : Transport.Client, Tools.Files => Try(Deps, [TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str), NoneLoaded])
-	connect! = |client, files| {
-		models = Llm.list_models!(client)?
+	## Pick the loaded model on the server behind `ports.client`.
+	connect! : Ports => Try(Deps, [TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str), NoneLoaded])
+	connect! = |ports| {
+		models = Llm.list_models!(ports.client)?
 		model = Models.first_loaded(models)?
-		Ok({ client, files, model })
+		Ok({ client: ports.client, files: ports.files, now!: ports.now!, model })
 	}
 
 	## The models the server offers.

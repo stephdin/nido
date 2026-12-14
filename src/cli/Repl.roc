@@ -8,7 +8,7 @@ import ../agent/Session
 Repl :: [].{
 	run! : Session.Deps => Try({}, _)
 	run! = |deps| {
-		var $messages = Session.history
+		var $messages = Session.new_history!(deps)
 		while True {
 			Stdout.write!("> ")?
 			match Stdin.line!().map_ok(Str.trim) {
@@ -19,7 +19,7 @@ Repl :: [].{
 					show_models!(deps)?
 				}
 				Ok("/clear") => {
-					$messages = Session.history
+					$messages = Session.new_history!(deps)
 					Stdout.line!(View.cleared)?
 				}
 				Ok("") => {}

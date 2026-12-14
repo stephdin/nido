@@ -8,7 +8,7 @@ Work only inside this repository. Don't read other projects or folders next to i
 
 ## Status
 
-On start, nido reads `nido.json`, fetches `/models` once, and uses the first loaded model (its first alias, else its id). The `> ` loop runs the agent loop for each line: streamed, full history, system prompt from `src/agent/system.md`, tools `read_file` and `list_dir`, at most `Agent.max_steps` (8) steps. It streams reasoning dimmed, then the answer, as they arrive, and prints one cyan `› reading <path>` / `› listing <path>` line per tool call. Commands: `/models`, `/clear` (resets the history to the system prompt), `/exit`.
+On start, nido reads `nido.json`, fetches `/models` once, and uses the first loaded model (its first alias, else its id). The `> ` loop runs the agent loop for each line: streamed, full history, system prompt from `Prompt.system` (with the UTC time the conversation started), tools `read_file` and `list_dir`, at most `Agent.max_steps` (8) steps. It streams reasoning dimmed, then the answer, as they arrive, and prints one cyan `› reading <path>` / `› listing <path>` line per tool call. Commands: `/models`, `/clear` (resets the history to the system prompt), `/exit`.
 
 ## Layout
 
@@ -22,15 +22,15 @@ src/
     Sse.roc             split streamed bytes into `data:` events, pure
     Llm.roc             public API: stream!, list_models!
   agent/                what makes nido an agent
-    system.md           the system prompt, embedded at compile time
-    Prompt.roc          the system message
+    Prompt.roc          the system prompt, a template with the start time
     Tools.roc           the Files port, tool definitions, argument and path checks, result texts; run!
     Agent.roc           the tool loop: pure decide, run! via ports
-    Session.roc         the API for user interfaces: Deps, connect!, ask! (reports Events), models!
+    Session.roc         the API for user interfaces: Ports, Deps, connect!, new_history!, ask! (reports Events), models!
   adapters/             driven side: implement the ports with basic-cli
     HttpTransport.roc   Transport.Client's send! and stream! (basic-cli Http)
     Files.roc           Tools.Files (basic-cli Path)
     Config.roc          nido.json
+    Clock.roc           Session.Ports.now! (basic-cli Utc)
   cli/                  driving side: the terminal interface
     Ansi.roc            escape codes
     View.roc            all printed text, including View.event for Session events; pure
@@ -41,7 +41,7 @@ Dependencies point inward: `cli/` → `agent/` → `llm/`; `adapters/` → port 
 
 Rules:
 - `llm/` and `agent/` never import `pf.*`. Effects go through ports (records of `!` functions) and stay tiny; logic lives in pure functions.
-- A port is defined by the module that uses it (`Transport.Client` in `llm/`, `Tools.Files` in `agent/`); its adapter lives in `adapters/`. A new port (e.g. `approve!`) goes into `Session.Deps`.
+- A port is defined by the module that uses it (`Transport.Client` in `llm/`, `Tools.Files` and `now!` in `agent/`); its adapter lives in `adapters/`. A new port (e.g. `approve!`) goes into `Session.Ports` and `Session.Deps`.
 - Only `main.roc` imports `adapters/`. `cli/` talks to the core only through `Session` (plus `llm/` and `agent/` types for display), and never decides anything: progress comes as `Session.Event`, which `View` renders.
 - Test pure functions with `expect`. An `expect` can't call an effectful function, not even with a fake port.
 - Errors are tags (`TransportErr(Str)`, `BadStatus(U16, Str)`, `NoneLoaded`, ...). `View.error` turns them into text.
@@ -86,7 +86,7 @@ Commands ([Task](https://taskfile.dev)): `task dev`, `task check`, `task test`, 
 
 The platform source is cached at `%LOCALAPPDATA%/roc/packages/9WyaGWRAjfxQYBS6Q1BkXR3F1mauDvLUzQDaQmLVAWWC/`. Look APIs up there; the doc comments are good. `Request` and `Response` come from the `roc-lang/http` package (in the header of `src/main.roc`), which basic-cli doesn't re-export.
 
-APIs for the roadmap: `Http.send_streaming!` (then `.chunks()`), `Cmd.capture!` / `Cmd.spawn!` (timeouts, stdin), `Signal.catch!` / `Signal.poll!` (Ctrl+C), `Tty.enable_raw_mode!` + `Stdin.bytes!` (single keys), `Path.write_utf8!`.
+APIs for the roadmap: `Http.send_streaming!` (then `.chunks()`), `Cmd.capture!` / `Cmd.spawn!` (timeouts, stdin), `Signal.catch!` / `Signal.poll!` (Ctrl+C), `Tty.enable_raw_mode!` + `Stdin.bytes!` (single keys), `Path.write_utf8!`. Time: only `Utc.now!()` and `.to_iso_8601()`; there is no local time zone.
 
 For a line editor, [roc-ansi](https://github.com/lukewilliamboswell/roc-ansi) parses raw key presses. Untested with Roc 0.1.0; for colors, plain ANSI strings are enough.
 

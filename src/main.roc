@@ -5,6 +5,7 @@ app [main!] {
 
 import pf.Stderr
 import pf.Stdout
+import ./adapters/Clock
 import ./adapters/Config
 import ./adapters/Files
 import ./adapters/HttpTransport
@@ -31,6 +32,6 @@ start! = || {
 	config = Config.load!()?
 	client = { base_url: config.model_url, send!: HttpTransport.send!, stream!: HttpTransport.stream! }
 	files = { read_file!: Files.read_file!, list_dir!: Files.list_dir! }
-	deps = Session.connect!(client, files)?
+	deps = Session.connect!({ client, files, now!: Clock.now! })?
 	Ok(deps)
 }
