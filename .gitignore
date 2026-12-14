@@ -1,0 +1,13 @@
+# build output and caches
+dist/
+.task/
+.zig-cache/
+*.log
+
+# local config (copy nido.example.json)
+nido.json
+
+# editor and OS files
+.claude/settings.local.json
+.DS_Store
+Thumbs.db

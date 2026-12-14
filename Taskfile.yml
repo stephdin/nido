@@ -1,0 +1,53 @@
+version: '3'
+
+vars:
+  APP: src/main.roc
+  BIN: dist/nido{{exeExt}}
+
+tasks:
+  default:
+    desc: List available tasks
+    silent: true
+    cmds:
+      - task --list
+
+  dev:
+    desc: Run nido from source
+    cmds:
+      - roc {{.APP}} {{.CLI_ARGS}}
+
+  check:
+    desc: Type-check the app
+    cmds:
+      - roc check {{.APP}}
+
+  test:
+    desc: Run all expects in the app and the modules it imports
+    cmds:
+      - roc test {{.APP}}
+
+  fmt:
+    desc: Format all Roc files
+    cmds:
+      - roc fmt src
+
+  build:
+    desc: Build an optimized binary into dist/
+    sources:
+      - src/**/*
+    generates:
+      - '{{.BIN}}'
+    cmds:
+      - mkdir -p dist
+      - roc build {{.APP}} --output={{.BIN}}
+
+  start:
+    desc: Build, then run the compiled binary
+    deps: [build]
+    cmds:
+      - '{{.BIN}} {{.CLI_ARGS}}'
+
+  clean:
+    desc: Remove build output
+    cmds:
+      - rm -rf dist

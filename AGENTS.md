@@ -1,0 +1,119 @@
+# AGENTS.md
+
+Notes for coding agents working in this repo.
+
+**nido** is a lightweight coding agent for the terminal, written in **Roc 0.1.0** (the Zig rewrite) on the **basic-cli 0.29.0** platform. It talks to a local **llama.cpp** server through its OpenAI-compatible API. The name is Italian for "nest", the nest of the mythical Roc bird.
+
+Work only inside this repository. Don't read other projects or folders next to it. The one exception is the basic-cli source in Roc's package cache (see below).
+
+## Status
+
+On start, nido reads `nido.json`, fetches `/models` once, and uses the first loaded model (its first alias, else its id). The `> ` loop runs the agent loop for each line: non-streaming, full history, system prompt from `src/agent/system.md`, tools `read_file` and `list_dir`, at most `Agent.max_steps` (8) steps. It prints reasoning dimmed, one cyan `› reading <path>` / `› listing <path>` line per tool call, then the answer. Commands: `/models`, `/exit`.
+
+## Layout
+
+```
+src/
+  main.roc              wiring: config, real ports, REPL
+  llm/                  a tiny AI-SDK-like library; all I/O through the Transport port
+    Transport.roc       port types: Request, Response, Client { base_url, send! }
+    Chat.roc            chat request + response parsing (content, reasoning, tool_calls)
+    Models.roc          /models request + parsing, first_loaded
+    Nulls.roc           drop `"key": null` fields before Json.parse (roc#13616)
+    Llm.roc             public API: complete!, list_models!
+  agent/                what makes nido an agent
+    system.md           the system prompt, embedded at compile time
+    Prompt.roc          the system message
+    Tools.roc           tool definitions, argument and path checks, result texts; run! via the Files port
+    Agent.roc           the tool loop: pure decide, run! via ports
+  cli/                  the terminal side; the only place that imports the platform
+    HttpTransport.roc   the real send! (basic-cli Http)
+    Files.roc           the real Files port (basic-cli Path)
+    Config.roc          nido.json
+    Ansi.roc            escape codes
+    View.roc            all printed text, pure
+    Repl.roc            the `> ` loop
+```
+
+Rules:
+- `llm/` and `agent/` never import `pf.*`. Effects go through ports (records of `!` functions) and stay tiny; logic lives in pure functions.
+- Test pure functions with `expect`. An `expect` can't call an effectful function, not even with a fake port.
+- Errors are tags (`TransportErr(Str)`, `BadStatus(U16, Str)`, `NoneLoaded`, ...). `View.error` turns them into text.
+- Tool results are always a sentence for the model, never empty. Paths must stay inside the project (no `..`, absolute paths, `~` or drive letters).
+
+Commands ([Task](https://taskfile.dev)): `task dev`, `task check`, `task test`, `task fmt`, `task build` (to `dist/nido.exe`), `task start`, `task clean`. Pass arguments after `--`.
+
+## Goals and decisions
+
+- **A CLI, not a TUI.** Append-only output styled with ANSI codes. No redrawing, panes or TUI library.
+- **Everything by hand.** No SDK: nido does the tool loop, SSE parsing and joining of streamed tool calls itself.
+- **Keep the core pure.** Request building, response decoding, the tool loop's decisions and all printed text are pure and tested.
+- **Use basic-cli.** Build a custom platform only if basic-cli lacks something concrete (e.g. sandboxing).
+- **Small local models.** Prompts and tool descriptions are short imperative lines, one rule each.
+- **Configuration.** `nido.json` (gitignored; copy `nido.example.json`): `{ "model_url": "http://.../v1" }`. The model is not configured; nido uses the loaded one.
+
+## llama.cpp server
+
+- Router mode: the model is picked per request. `GET /v1/models` lists models with `status.value` (`loaded`, `unloaded`, `loading`) and `aliases` (may be empty).
+- `POST /models/load` (server root, not `/v1`) with `{"model": "<id>"}` loads a model.
+- A reply with tool calls has `"content": ""` and `finish_reason: "tool_calls"`. Each call: `{ "id", "type": "function", "function": { "name", "arguments": "<JSON string>" } }`.
+- No API key is needed.
+
+## Roadmap
+
+1. **Streaming:** `"stream": true`, parse Server-Sent Events, print `delta.content` as it arrives and `delta.reasoning_content` dimmed. Ctrl+C stops the answer, not the program.
+2. **More tools:** `write_file` / `edit_file`, `run_command`.
+3. **Approval:** between receiving a tool call and running it, through an `approve!` port (single key: y/n/a). A denied call still gets a result ("The user denied this command."). Later per tool in `nido.json`: `"approval": { "read_file": "allow", "run_command": "ask" }` with `allow` / `ask` / `deny`; unlisted tools default to `ask`, except read-only ones.
+
+## Open questions
+
+- **Model loading.** Without streaming, loading and generating look the same. A `/models` check before every turn was dropped as too noisy. nido also refuses to start while a model is `loading`.
+- **Multiline input (postponed).** `Stdin.line!` sends every line as its own message, and Shift+Enter looks like Enter. Options, simplest first: a trailing `\` continues the line; a `"""` line starts and ends a block; bracketed paste (`ESC[?2004h`, untested on Windows); raw mode with our own line editor.
+- **Streaming.** How do you consume the `Stream` from `Http.StreamingResponse.chunks` in 0.1.0? Streamed tool call arguments arrive in fragments to be joined per `index`.
+
+## Environment
+
+- Roc **0.1.0** on PATH as `roc`; Windows 11, Git Bash.
+- `roc <file>.roc` runs, plus `roc build`, `check`, `test`, `fmt`, `repl`, `deps`. There is no `roc update`: to update the platform or a package, edit its URL (it contains a content hash).
+
+## basic-cli 0.29.0
+
+The platform source is cached at `%LOCALAPPDATA%/roc/packages/9WyaGWRAjfxQYBS6Q1BkXR3F1mauDvLUzQDaQmLVAWWC/`. Look APIs up there; the doc comments are good. `Request` and `Response` come from the `roc-lang/http` package (in the header of `src/main.roc`), which basic-cli doesn't re-export.
+
+APIs for the roadmap: `Http.send_streaming!` (then `.chunks()`), `Cmd.capture!` / `Cmd.spawn!` (timeouts, stdin), `Signal.catch!` / `Signal.poll!` (Ctrl+C), `Tty.enable_raw_mode!` + `Stdin.bytes!` (single keys), `Path.write_utf8!`.
+
+For a line editor, [roc-ansi](https://github.com/lukewilliamboswell/roc-ansi) parses raw key presses. Untested with Roc 0.1.0; for colors, plain ANSI strings are enough.
+
+## Roc 0.1.0: verified facts
+
+Most material online uses older syntax. Avoid `when ... is`, `List Str`, `f arg` and `\x ->`. Docs: https://www.roc-lang.org/tutorial/
+
+- **Modules:** every file `Foo.roc` defines a nominal type `Foo`; only items in its `.{ }` block are exported. Plain functions: `Foo :: [].{ f = ... }`. Type aliases can live in the block too.
+- **Imports:** relative to the file (`import ./Foo`, `import ../llm/Chat`), `import pf.Stdout`, `import http.Request`, `import "system.md" as text : Str` (embedded at compile time). Top level only, no cycles.
+- **Nominal types** need `is_eq : _` in their block to use `==`.
+- **Control flow:**
+  - A `match` branch that assigns a `var` or uses `return` must be wrapped in `{ }`.
+  - `match` handles tuples, string literals, or-patterns (`Ok("/exit") | Err(EndOfInput)`), guards and patterns inside tag payloads.
+  - Code after `while True { ... }` is unreachable; return from inside the loop. There is no `continue`.
+  - `for x in list { ... }` and `var $x` work in effectful code.
+- **Errors:**
+  - `?` on a function's last expression is a type error; bind it and return `Ok(x)`, or use `.map_err`.
+  - `expr ? Tag` wraps the error in a tag. `effect!(x) ?? {}` ignores an effect's error.
+- **Tags are not functions:** write `map_ok(|x| ReadFile(x))`, not `map_ok(ReadFile)`.
+- **Ports:** pass functions in a record and call them as `(ports.send!)(req)`; the parentheses are required.
+- **Strings:** no `"""` strings; use `Str.join_with(list, "\n")` (not `list.join_with`). `"\u(1b)"` escapes work. Interpolated values must already be `Str`.
+- **Records:** a one-field shorthand record needs a trailing comma: `{ path, }`.
+- **Builtins:** there is no `List.range`; `Str.repeat`, `.concat`, `Str.replace_each`, `Str.split_on`, `.contains`, `.keep_if`, `.take_first` work.
+- **Numbers:** literals default to `Dec`; write `404.U16` or `0.U64` where needed.
+- **basic-cli:** `IOErr` is nominal; compare with `err == NotFound`, describe with `err.to_str()`. `Path.type!` gives `IsFile` / `IsDir` / ...; `Path.list!` returns full paths, so get names with `Path.display(Path.filename(p) ?? p)`.
+- **JSON:**
+  - `Json.parse` / `Json.to_str` are built in. Unknown fields are ignored; a missing field fails.
+  - An explicit `null` always fails ([roc#13616](https://github.com/roc-lang/roc/issues/13616)); nido strips null fields with `Nulls.drop_fields` first.
+  - Optional fields need a nominal record with defaults and `is_eq : _` and `parser_for : _` (each on its own line): `T := { content : Str ?? "" }.{ ... }`. Defaults aren't allowed in structural records.
+  - Differently shaped objects can't share one list: encode each with `Json.to_str` and join the array by hand.
+- **Tests:**
+  - `task test` runs the `expect`s of all modules imported from `main.roc`. Check through `main.roc` too; checking a nested module alone can fail to resolve its imports.
+  - To try effectful code, write a throwaway app inside `src/` (apps can't import above their folder) and delete it afterwards.
+- `roc fmt` indents with tabs.
+
+When something here turns out wrong, or an open question gets answered, update this file.
