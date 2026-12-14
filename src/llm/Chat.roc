@@ -1,7 +1,7 @@
 import ./Nulls
 import ./Transport
 
-## Chat completions: `POST /chat/completions`, without streaming.
+## Chat completions: `POST /chat/completions`, streamed.
 Chat :: [].{
 
 	## A request from the model to run a tool. `arguments` is a JSON string,
@@ -21,17 +21,43 @@ Chat :: [].{
 	## empty if the model sent none.
 	Reply : { content : Str, reasoning : Str, tool_calls : List(ToolCall) }
 
-	## Every field is missing in some replies.
-	ReplyMessage := {
+	## A reply with nothing in it yet.
+	empty : Reply
+	empty = { content: "", reasoning: "", tool_calls: [] }
+
+	## One piece of a streamed reply. Text pieces are appended. A tool call
+	## arrives in fragments with the same `index`: the first has the `id` and
+	## `name`, the rest add pieces of `arguments`.
+	Delta : { content : Str, reasoning : Str, tool_calls : List({ index : U64, id : Str, name : Str, arguments : Str }) }
+
+	## Every field is missing in some deltas.
+	DeltaMessage := {
 		content : Str ?? "",
 		reasoning_content : Str ?? "",
-		tool_calls : List({ id : Str, function : { name : Str, arguments : Str } }) ?? [],
+		tool_calls : List(CallFragment) ?? [],
 	}.{
 		is_eq : _
 		parser_for : _
 	}
 
-	## The request for the next answer to this conversation.
+	CallFragment := {
+		index : U64,
+		id : Str ?? "",
+		function : FunctionFragment,
+	}.{
+		is_eq : _
+		parser_for : _
+	}
+
+	FunctionFragment := {
+		name : Str ?? "",
+		arguments : Str ?? "",
+	}.{
+		is_eq : _
+		parser_for : _
+	}
+
+	## The streamed request for the next answer to this conversation.
 	## `tools` is a JSON array of tool definitions, or `""` for none.
 	request : Str, { model : Str, messages : List(Message), tools : Str } -> Transport.Request
 	request = |base_url, { model, messages, tools }| {
@@ -39,7 +65,7 @@ Chat :: [].{
 		{
 			method: Post,
 			url: "${base_url}/chat/completions",
-			body: "{\"messages\":[${Str.join_with(messages.map(message_json), ",")}],\"model\":${Json.to_str(model)}${tools_json}}",
+			body: "{\"messages\":[${Str.join_with(messages.map(message_json), ",")}],\"model\":${Json.to_str(model)},\"stream\":true${tools_json}}",
 		}
 	}
 
@@ -60,51 +86,108 @@ Chat :: [].{
 			Tool({ call_id, content }) => Json.to_str({ role: "tool", tool_call_id: call_id, content })
 		}
 
-	## Read the server's response to [request].
-	parse_response : Transport.Response -> Try(Reply, [BadStatus(U16, Str), InvalidJson(Str), NoChoices])
-	parse_response = |response| {
-		if response.status != 200 {
-			return Err(BadStatus(response.status, response.body))
+	## Decode the data of one streamed event. An event without choices (some
+	## servers send usage that way) is an empty delta.
+	parse_delta : Str -> Try(Delta, [InvalidJson(Str)])
+	parse_delta = |event| {
+		parsed : { choices : List({ delta : DeltaMessage }) }
+		parsed = Json.parse(Nulls.drop_fields(event))?
+		match parsed.choices.first() {
+			Ok(choice) => {
+				d = choice.delta
+				Ok({
+					content: d.content,
+					reasoning: d.reasoning_content,
+					tool_calls: d.tool_calls.map(|f| { index: f.index, id: f.id, name: f.function.name, arguments: f.function.arguments }),
+				})
+			}
+			Err(_) => Ok({ content: "", reasoning: "", tool_calls: [] })
 		}
-		parsed : { choices : List({ message : ReplyMessage }) }
-		parsed = Json.parse(Nulls.drop_fields(response.body))?
-		choice = parsed.choices.first() ? |_| NoChoices
-		message = choice.message
-		Ok({
-			content: message.content,
-			reasoning: message.reasoning_content,
-			tool_calls: message.tool_calls.map(|call| { id: call.id, name: call.function.name, arguments: call.function.arguments }),
-		})
+	}
+
+	## Add a delta to the reply received so far.
+	apply : Reply, Delta -> Reply
+	apply = |reply, delta| {
+		var $calls = reply.tool_calls
+		for fragment in delta.tool_calls {
+			match $calls.get(fragment.index) {
+				Ok(call) => {
+					$calls = $calls.set(
+						fragment.index,
+						{
+							id: if (call.id.is_empty()) fragment.id else call.id,
+							name: if (call.name.is_empty()) fragment.name else call.name,
+							arguments: call.arguments.concat(fragment.arguments),
+						},
+					) ?? $calls
+				}
+				Err(_) => {
+					$calls = $calls.append({ id: fragment.id, name: fragment.name, arguments: fragment.arguments })
+				}
+			}
+		}
+		{ content: reply.content.concat(delta.content), reasoning: reply.reasoning.concat(delta.reasoning), tool_calls: $calls }
 	}
 }
 
-ok = |body| { status: 200, body }
+## Decode events and apply them in order.
+replay = |events| {
+	var $reply = Chat.empty
+	for event in events {
+		match Chat.parse_delta(event) {
+			Ok(delta) => {
+				$reply = Chat.apply($reply, delta)
+			}
+			Err(_) => {}
+		}
+	}
+	$reply
+}
 
-expect Chat.parse_response(ok("{\"choices\":[{\"index\":0,\"finish_reason\":\"stop\",\"message\":{\"role\":\"assistant\",\"content\":\"Hi.\",\"reasoning_content\":\"Greet.\"}}],\"usage\":{\"total_tokens\":3}}")) == Ok({ content: "Hi.", reasoning: "Greet.", tool_calls: [] })
+expect Chat.parse_delta("{\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null}}]}") == Ok({ content: "", reasoning: "", tool_calls: [] })
 
-expect Chat.parse_response(ok("{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"Hi.\"}}]}")) == Ok({ content: "Hi.", reasoning: "", tool_calls: [] })
+expect Chat.parse_delta("{\"choices\":[{\"delta\":{\"reasoning_content\":\" to\"}}]}") == Ok({ content: "", reasoning: " to", tool_calls: [] })
 
-expect Chat.parse_response(ok("{\"choices\":[]}")) == Err(NoChoices)
+expect Chat.parse_delta("{\"choices\":[],\"usage\":{\"total_tokens\":3}}") == Ok({ content: "", reasoning: "", tool_calls: [] })
 
-expect Chat.parse_response({ status: 400, body: "nope" }) == Err(BadStatus(400, "nope"))
+expect Chat.parse_delta("{\"error\":{\"message\":\"boom\"}}").is_err()
+
+expect replay(["{\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}", "{\"choices\":[{\"delta\":{\"content\":\" there.\"}}]}"]) == { content: "Hi there.", reasoning: "", tool_calls: [] }
+
+# A real stream from LFM3 1.7B via llama.cpp (extra fields removed).
+expect {
+	events = [
+		"{\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null}}]}",
+		"{\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"reasoning_content\":\"Read it.\"}}]}",
+		"{\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"JPnZ\",\"type\":\"function\",\"function\":{\"name\":\"read_file\",\"arguments\":\"{\"}}]}}]}",
+		"{\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"path\\\":\\\"\"}}]}}]}",
+		"{\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"src/main.roc\"}}]}}]}",
+		"{\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"}\"}}]}}]}",
+		"{\"choices\":[{\"finish_reason\":\"tool_calls\",\"index\":0,\"delta\":{}}]}",
+	]
+	replay(events)
+		== {
+			content: "",
+			reasoning: "Read it.",
+			tool_calls: [{ id: "JPnZ", name: "read_file", arguments: "{\"path\":\"src/main.roc\"}" }],
+		}
+}
+
+# Two calls in one reply, their fragments interleaved.
+expect {
+	frag = |index, id, name, arguments| { content: "", reasoning: "", tool_calls: [{ index, id, name, arguments }] }
+	reply =
+		Chat.empty
+			|> Chat.apply(frag(0, "a", "read_file", "{\"path\":"))
+			|> Chat.apply(frag(1, "b", "list_dir", "{"))
+			|> Chat.apply(frag(0, "", "", "\"x\"}"))
+			|> Chat.apply(frag(1, "", "", "}"))
+	reply.tool_calls == [{ id: "a", name: "read_file", arguments: "{\"path\":\"x\"}" }, { id: "b", name: "list_dir", arguments: "{}" }]
+}
 
 expect {
 	request = Chat.request("http://x/v1", { model: "m", messages: [User("say \"hi\"")], tools: "" })
-	request == { method: Post, url: "http://x/v1/chat/completions", body: "{\"messages\":[{\"content\":\"say \\\"hi\\\"\",\"role\":\"user\"}],\"model\":\"m\"}" }
-}
-
-# Some servers send `"content": null` next to tool calls.
-expect Chat.parse_response(ok("{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":null,\"reasoning_content\":\"Read it.\"}}]}")) == Ok({ content: "", reasoning: "Read it.", tool_calls: [] })
-
-# A real reply from LFM3 1.7B via llama.cpp (reasoning shortened).
-expect {
-	body = "{\"choices\":[{\"finish_reason\":\"tool_calls\",\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"Read the file.\",\"tool_calls\":[{\"type\":\"function\",\"function\":{\"name\":\"read_file\",\"arguments\":\"{\\\"path\\\":\\\"src/main.roc\\\"}\"},\"id\":\"ukfY6WpXlJfxd2Q3kRv0H5F5wqq38bCF\"}]}}],\"object\":\"chat.completion\"}"
-	Chat.parse_response(ok(body))
-		== Ok({
-			content: "",
-			reasoning: "Read the file.",
-			tool_calls: [{ id: "ukfY6WpXlJfxd2Q3kRv0H5F5wqq38bCF", name: "read_file", arguments: "{\"path\":\"src/main.roc\"}" }],
-		})
+	request == { method: Post, url: "http://x/v1/chat/completions", body: "{\"messages\":[{\"content\":\"say \\\"hi\\\"\",\"role\":\"user\"}],\"model\":\"m\",\"stream\":true}" }
 }
 
 expect Chat.message_json(System("Be brief.")) == "{\"content\":\"Be brief.\",\"role\":\"system\"}"
@@ -119,4 +202,4 @@ expect {
 
 expect Chat.message_json(Tool({ call_id: "c1", content: "File not found: a.roc" })) == "{\"content\":\"File not found: a.roc\",\"role\":\"tool\",\"tool_call_id\":\"c1\"}"
 
-expect Chat.request("u", { model: "m", messages: [], tools: "[{}]" }).body == "{\"messages\":[],\"model\":\"m\",\"tools\":[{}]}"
+expect Chat.request("u", { model: "m", messages: [], tools: "[{}]" }).body == "{\"messages\":[],\"model\":\"m\",\"stream\":true,\"tools\":[{}]}"

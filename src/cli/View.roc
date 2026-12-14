@@ -15,27 +15,34 @@ View :: [].{
 		]
 			|> Str.join_with("\n")
 
-	## A blank line, then the spinner text. Repl erases only the spinner line,
-	## so the blank line stays and separates each step from the one before.
+	## A blank line, then the spinner text. The first visible text erases only
+	## the spinner line, so the blank line stays and separates each step from
+	## the one before.
 	thinking : Str
 	thinking = "\n${Ansi.dim("thinking…")}"
 
-	## Reasoning dimmed with a blank line after it, then the answer and a blank
-	## line. The blank line before comes from `thinking`. Repl prints this with
-	## `Stdout.line!`, which adds the last newline. Steps that only call tools
-	## often have no answer, and some have no reasoning either.
-	reply : Chat.Reply -> Str
-	reply = |r| {
-		reasoning = r.reasoning.trim()
-		content = r.content.trim()
-		if content.is_empty() {
-			if (reasoning.is_empty()) "" else "${Ansi.dim(reasoning)}\n"
-		} else if reasoning.is_empty() {
-			"${content}\n"
-		} else {
-			"${Ansi.dim(reasoning)}\n\n${content}\n"
-		}
+	## The text to print for a streamed delta, given the reply before it:
+	## reasoning dimmed, then a blank line, then the answer. Both are printed
+	## trimmed: leading whitespace is dropped, trailing whitespace is held
+	## back until more text follows. The first visible text replaces the
+	## spinner.
+	delta : Chat.Reply, Chat.Delta -> Str
+	delta = |before, d| {
+		reasoning = added(before.reasoning, before.content, d.reasoning, Ansi.dim)
+		content = added(before.content, before.reasoning.concat(d.reasoning), d.content, |text| text)
+		reasoning.concat(content)
 	}
+
+	## The end of a streamed reply: a newline and a blank line after any text,
+	## or else erase the spinner. Steps that only call tools often have no
+	## answer, and some have no reasoning either.
+	finish : Chat.Reply -> Str
+	finish = |reply|
+		if reply.reasoning.trim().is_empty() and reply.content.trim().is_empty() {
+			Ansi.clear_line
+		} else {
+			"\n\n"
+		}
 
 	## One line per tool call, e.g. `› reading src/main.roc`: the verb in
 	## cyan so it stands out from the dim reasoning, the path in normal text.
@@ -77,17 +84,37 @@ View :: [].{
 			TransportErr(msg) => msg
 			BadStatus(code, body) => "The server answered ${code.to_str()}: ${body}"
 			InvalidJson(msg) => "Could not decode the server's answer: ${msg}"
-			NoChoices => "The server's answer contained no message."
+			Broken(_, Failed(msg)) => msg
+			Broken(_, Interrupted) => "Interrupted."
+			Broken(_, InvalidJson(msg)) => "Could not decode the server's answer: ${msg}"
+			Broken(_, BadUtf8) => "The server's answer is not valid UTF-8."
 		}
 }
 
-expect View.reply({ content: " Hi. ", reasoning: "", tool_calls: [] }) == "Hi.\n"
+## The text printed for a reply that arrives in these pieces.
+printed = |pieces| {
+	var $reply = Chat.empty
+	var $out = ""
+	for (reasoning, content) in pieces {
+		d = { content, reasoning, tool_calls: [] }
+		$out = $out.concat(View.delta($reply, d))
+		$reply = Chat.apply($reply, d)
+	}
+	$out.concat(View.finish($reply))
+}
 
-expect View.reply({ content: "", reasoning: " Let me look. ", tool_calls: [] }) == "${Ansi.dim("Let me look.")}\n"
+expect printed([("", " Hi."), ("", " ")]) == "${Ansi.clear_line}Hi.\n\n"
 
-expect View.reply({ content: "Hi.", reasoning: "Greet.\n", tool_calls: [] }) == "${Ansi.dim("Greet.")}\n\nHi.\n"
+expect printed([(" Let me", ""), (" look.\n", "")]) == "${Ansi.clear_line}${Ansi.dim("Let me")}${Ansi.dim(" look.")}\n\n"
 
-expect View.reply({ content: "", reasoning: "", tool_calls: [] }) == ""
+expect printed([("Greet.", ""), ("\n\n", ""), ("", "\n"), ("", "Hi"), ("", " there.")]) == "${Ansi.clear_line}${Ansi.dim("Greet.")}\n\nHi there.\n\n"
+
+# Trailing whitespace is printed once more text follows.
+expect printed([("", "a\n"), ("", "\nb")]) == "${Ansi.clear_line}a\n\nb\n\n"
+
+expect printed([("\n", ""), ("", "")]) == Ansi.clear_line
+
+expect printed([]) == Ansi.clear_line
 
 expect View.tool_call({ id: "c1", name: "read_file", arguments: "{\"path\":\"src/main.roc\"}" }) == "${Ansi.cyan("› reading")} src/main.roc"
 
@@ -98,3 +125,19 @@ expect View.models("u", [{ id: "a", name: "A", status: "loaded" }, { id: "b", na
 expect View.models("u", [], "b") == "The server at u lists no models."
 
 expect View.error(BadStatus(404.U16, "gone")) == "The server answered 404: gone"
+
+## The new visible part of one kind of text after `piece` is added to `old`.
+## `other` is the other kind; if it has text, a blank line separates them.
+added : Str, Str, Str, (Str -> Str) -> Str
+added = |old, other, piece, style| {
+	shown = old.trim()
+	now = old.concat(piece).trim()
+	if now == shown {
+		""
+	} else if shown.is_empty() {
+		separator = if (other.trim().is_empty()) Ansi.clear_line else "\n\n"
+		separator.concat(style(now))
+	} else {
+		style(now.drop_prefix(shown))
+	}
+}

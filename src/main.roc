@@ -30,7 +30,7 @@ main! = |_args| {
 ## Read the config, connect the real ports and pick the loaded model.
 start! = || {
 	config = Config.load!()?
-	client = { base_url: config.model_url, send!: HttpTransport.send! }
+	client = { base_url: config.model_url, send!: HttpTransport.send!, stream!: HttpTransport.stream! }
 	models = Llm.list_models!(client)?
 	model = Models.first_loaded(models)?
 	Ok({ client, model, files: { read_file!: Files.read_file!, list_dir!: Files.list_dir! } })

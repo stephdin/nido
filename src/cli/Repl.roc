@@ -47,15 +47,19 @@ ask! = |session, messages, prompt| {
 	ports = {
 		complete!: |history, tools| {
 			Stdout.write!(View.thinking) ?? {}
-			result = Llm.complete!(session.client, { model: session.model.id, messages: history, tools })
-			Stdout.write!(Ansi.clear_line) ?? {}
+			result = Llm.stream!(
+				session.client,
+				{ model: session.model.id, messages: history, tools },
+				|before, delta| Stdout.write!(View.delta(before, delta)) ?? {},
+			)
+			received =
+				match result {
+					Ok(reply) => reply
+					Err(Broken(partial, _)) => partial
+					Err(_) => Chat.empty
+				}
+			Stdout.write!(View.finish(received)) ?? {}
 			result
-		},
-		on_reply!: |reply| {
-			text = View.reply(reply)
-			if !text.is_empty() {
-				Stdout.line!(text) ?? {}
-			}
 		},
 		on_tool_call!: |call| Stdout.line!(View.tool_call(call)) ?? {},
 		run_tool!: |call| Tools.run!(session.files, call),

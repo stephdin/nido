@@ -8,7 +8,7 @@ Work only inside this repository. Don't read other projects or folders next to i
 
 ## Status
 
-On start, nido reads `nido.json`, fetches `/models` once, and uses the first loaded model (its first alias, else its id). The `> ` loop runs the agent loop for each line: non-streaming, full history, system prompt from `src/agent/system.md`, tools `read_file` and `list_dir`, at most `Agent.max_steps` (8) steps. It prints reasoning dimmed, one cyan `› reading <path>` / `› listing <path>` line per tool call, then the answer. Commands: `/models`, `/exit`.
+On start, nido reads `nido.json`, fetches `/models` once, and uses the first loaded model (its first alias, else its id). The `> ` loop runs the agent loop for each line: streamed, full history, system prompt from `src/agent/system.md`, tools `read_file` and `list_dir`, at most `Agent.max_steps` (8) steps. It streams reasoning dimmed, then the answer, as they arrive, and prints one cyan `› reading <path>` / `› listing <path>` line per tool call. Commands: `/models`, `/exit`.
 
 ## Layout
 
@@ -16,18 +16,19 @@ On start, nido reads `nido.json`, fetches `/models` once, and uses the first loa
 src/
   main.roc              wiring: config, real ports, REPL
   llm/                  a tiny AI-SDK-like library; all I/O through the Transport port
-    Transport.roc       port types: Request, Response, Client { base_url, send! }
-    Chat.roc            chat request + response parsing (content, reasoning, tool_calls)
+    Transport.roc       port types: Request, Response, Chunks, Streamed, Client { base_url, send!, stream! }
+    Chat.roc            streamed chat request, delta parsing, joining deltas into a Reply
     Models.roc          /models request + parsing, first_loaded
+    Sse.roc             split streamed bytes into `data:` events, pure
     Nulls.roc           drop `"key": null` fields before Json.parse (roc#13616)
-    Llm.roc             public API: complete!, list_models!
+    Llm.roc             public API: stream!, list_models!
   agent/                what makes nido an agent
     system.md           the system prompt, embedded at compile time
     Prompt.roc          the system message
     Tools.roc           tool definitions, argument and path checks, result texts; run! via the Files port
     Agent.roc           the tool loop: pure decide, run! via ports
   cli/                  the terminal side; the only place that imports the platform
-    HttpTransport.roc   the real send! (basic-cli Http)
+    HttpTransport.roc   the real send! and stream! (basic-cli Http)
     Files.roc           the real Files port (basic-cli Path)
     Config.roc          nido.json
     Ansi.roc            escape codes
@@ -56,20 +57,20 @@ Commands ([Task](https://taskfile.dev)): `task dev`, `task check`, `task test`, 
 
 - Router mode: the model is picked per request. `GET /v1/models` lists models with `status.value` (`loaded`, `unloaded`, `loading`) and `aliases` (may be empty).
 - `POST /models/load` (server root, not `/v1`) with `{"model": "<id>"}` loads a model.
+- Streaming (`"stream": true`): `data: {json}` lines, a blank line after each, then `data: [DONE]`. Each chunk has `choices[0].delta`; the first delta is `{"role":"assistant","content":null}`, then `reasoning_content` or `content` pieces; the last has `finish_reason` and an empty delta.
 - A reply with tool calls has `"content": ""` and `finish_reason: "tool_calls"`. Each call: `{ "id", "type": "function", "function": { "name", "arguments": "<JSON string>" } }`.
 - No API key is needed.
 
 ## Roadmap
 
-1. **Streaming:** `"stream": true`, parse Server-Sent Events, print `delta.content` as it arrives and `delta.reasoning_content` dimmed. Ctrl+C stops the answer, not the program.
+1. **Ctrl+C:** stops the answer, not the program. `Signal.catch!([Interrupt])` at startup; a chunk then yields `Interrupted` (`Llm.stream!` returns `Broken(partial, Interrupted)`); acknowledge with `Signal.poll!()`. `Stdin.line!` at the prompt returns `Interrupted` too.
 2. **More tools:** `write_file` / `edit_file`, `run_command`.
 3. **Approval:** between receiving a tool call and running it, through an `approve!` port (single key: y/n/a). A denied call still gets a result ("The user denied this command."). Later per tool in `nido.json`: `"approval": { "read_file": "allow", "run_command": "ask" }` with `allow` / `ask` / `deny`; unlisted tools default to `ask`, except read-only ones.
 
 ## Open questions
 
-- **Model loading.** Without streaming, loading and generating look the same. A `/models` check before every turn was dropped as too noisy. nido also refuses to start while a model is `loading`.
+- **Model loading.** The spinner stays until the first token, so loading and reading the prompt look the same. A `/models` check before every turn was dropped as too noisy. nido also refuses to start while a model is `loading`.
 - **Multiline input (postponed).** `Stdin.line!` sends every line as its own message, and Shift+Enter looks like Enter. Options, simplest first: a trailing `\` continues the line; a `"""` line starts and ends a block; bracketed paste (`ESC[?2004h`, untested on Windows); raw mode with our own line editor.
-- **Streaming.** How do you consume the `Stream` from `Http.StreamingResponse.chunks` in 0.1.0? Streamed tool call arguments arrive in fragments to be joined per `index`.
 
 ## Environment
 
@@ -103,7 +104,7 @@ Most material online uses older syntax. Avoid `when ... is`, `List Str`, `f arg`
 - **Ports:** pass functions in a record and call them as `(ports.send!)(req)`; the parentheses are required.
 - **Strings:** no `"""` strings; use `Str.join_with(list, "\n")` (not `list.join_with`). `"\u(1b)"` escapes work. Interpolated values must already be `Str`.
 - **Records:** a one-field shorthand record needs a trailing comma: `{ path, }`.
-- **Builtins:** there is no `List.range`; `Str.repeat`, `.concat`, `Str.replace_each`, `Str.split_on`, `.contains`, `.keep_if`, `.take_first` work.
+- **Builtins:** there is no `List.range`; `list.set(i, x)` returns a `Try`; `Str.repeat`, `.concat`, `Str.replace_each`, `Str.split_on`, `.contains`, `.keep_if`, `.take_first` work.
 - **Numbers:** literals default to `Dec`; write `404.U16` or `0.U64` where needed.
 - **basic-cli:** `IOErr` is nominal; compare with `err == NotFound`, describe with `err.to_str()`. `Path.type!` gives `IsFile` / `IsDir` / ...; `Path.list!` returns full paths, so get names with `Path.display(Path.filename(p) ?? p)`.
 - **JSON:**
@@ -114,6 +115,7 @@ Most material online uses older syntax. Avoid `when ... is`, `List Str`, `f arg`
 - **Tests:**
   - `task test` runs the `expect`s of all modules imported from `main.roc`. Check through `main.roc` too; checking a nested module alone can fail to resolve its imports.
   - To try effectful code, write a throwaway app inside `src/` (apps can't import above their folder) and delete it afterwards.
+- **Streams:** `Stream` is a builtin; consume one with `for! item in stream { bytes = item? ... }` and map it with `.map`. A `Stream` can live in a port's types (`Transport.Chunks`). `Http.send_streaming!(req, { idle_timeout: NoTimeout })` returns at the headers; `response.chunks()` yields the body, `response.read_to_end!(NoLimit)` the rest.
 - `roc fmt` indents with tabs.
 
 When something here turns out wrong, or an open question gets answered, update this file.
