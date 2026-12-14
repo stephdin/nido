@@ -5,33 +5,32 @@ app [main!] {
 
 import pf.Stderr
 import pf.Stdout
+import ./adapters/Config
+import ./adapters/Files
+import ./adapters/HttpTransport
+import ./agent/Session
 import ./cli/Ansi
-import ./cli/Config
-import ./cli/Files
-import ./cli/HttpTransport
 import ./cli/Repl
 import ./cli/View
-import ./llm/Llm
-import ./llm/Models
 
+## The composition root: plug the adapters into the ports and start the REPL.
 main! = |_args| {
 	Stdout.write!(Ansi.clear_screen)?
-	session = match start!() {
+	deps = match start!() {
 		Ok(value) => value
 		Err(err) => {
 			Stderr.line!(View.error(err))?
 			return Err(Exit(1))
 		}
 	}
-	Stdout.line!(View.title(session.model))?
-	Repl.run!(session)
+	Stdout.line!(View.title(deps.model))?
+	Repl.run!(deps)
 }
 
-## Read the config, connect the real ports and pick the loaded model.
 start! = || {
 	config = Config.load!()?
 	client = { base_url: config.model_url, send!: HttpTransport.send!, stream!: HttpTransport.stream! }
-	models = Llm.list_models!(client)?
-	model = Models.first_loaded(models)?
-	Ok({ client, model, files: { read_file!: Files.read_file!, list_dir!: Files.list_dir! } })
+	files = { read_file!: Files.read_file!, list_dir!: Files.list_dir! }
+	deps = Session.connect!(client, files)?
+	Ok(deps)
 }

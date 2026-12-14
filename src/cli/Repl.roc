@@ -1,23 +1,14 @@
 import pf.Stderr
 import pf.Stdin
 import pf.Stdout
-import ./Ansi
 import ./View
-import ../agent/Agent
-import ../agent/Prompt
-import ../agent/Tools
-import ../llm/Chat
-import ../llm/Llm
-import ../llm/Models
-import ../llm/Transport
+import ../agent/Session
 
 ## The `> ` loop: read a line, run a command or ask the model.
 Repl :: [].{
-	Session : { client : Transport.Client, model : Models.Model, files : Tools.Files }
-
-	run! : Session => Try({}, _)
-	run! = |session| {
-		var $messages = [Prompt.system_message]
+	run! : Session.Deps => Try({}, _)
+	run! = |deps| {
+		var $messages = Session.history
 		while True {
 			Stdout.write!("> ")?
 			match Stdin.line!().map_ok(Str.trim) {
@@ -25,11 +16,15 @@ Repl :: [].{
 					break
 				}
 				Ok("/models") => {
-					show_models!(session)?
+					show_models!(deps)?
+				}
+				Ok("/clear") => {
+					$messages = Session.history
+					Stdout.line!(View.cleared)?
 				}
 				Ok("") => {}
 				Ok(prompt) => {
-					$messages = ask!(session, $messages, prompt)?
+					$messages = ask!(deps, $messages, prompt)?
 				}
 				Err(err) => {
 					return Err(err)
@@ -40,31 +35,10 @@ Repl :: [].{
 	}
 }
 
-## Run the agent loop for one prompt and print each step. Returns the new
-## history, which stays unchanged if a request failed.
-ask! : Repl.Session, List(Chat.Message), Str => Try(List(Chat.Message), _)
-ask! = |session, messages, prompt| {
-	ports = {
-		complete!: |history, tools| {
-			Stdout.write!(View.thinking) ?? {}
-			result = Llm.stream!(
-				session.client,
-				{ model: session.model.id, messages: history, tools },
-				|before, delta| Stdout.write!(View.delta(before, delta)) ?? {},
-			)
-			received =
-				match result {
-					Ok(reply) => reply
-					Err(Broken(partial, _)) => partial
-					Err(_) => Chat.empty
-				}
-			Stdout.write!(View.finish(received)) ?? {}
-			result
-		},
-		on_tool_call!: |call| Stdout.line!(View.tool_call(call)) ?? {},
-		run_tool!: |call| Tools.run!(session.files, call),
-	}
-	match Agent.run!(ports, messages.append(User(prompt)), Tools.definitions, Agent.max_steps) {
+## Ask the model and print each step. Returns the new history, which stays
+## unchanged if a request failed.
+ask! = |deps, messages, prompt| {
+	match Session.ask!(deps, messages, prompt, |event| Stdout.write!(View.event(event)) ?? {}) {
 		Ok({ history, finished }) => {
 			if !finished {
 				Stderr.line!(View.stopped)?
@@ -78,9 +52,9 @@ ask! = |session, messages, prompt| {
 	}
 }
 
-show_models! = |session| {
-	match Llm.list_models!(session.client) {
-		Ok(list) => Stdout.line!(View.models(session.client.base_url, list, session.model.id))
+show_models! = |deps| {
+	match Session.models!(deps) {
+		Ok(list) => Stdout.line!(View.models(deps.client.base_url, list, deps.model.id))
 		Err(err) => Stderr.line!(View.error(err))
 	}
 }

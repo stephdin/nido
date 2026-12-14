@@ -1,4 +1,5 @@
 import ./Ansi
+import ../agent/Session
 import ../agent/Tools
 import ../llm/Chat
 import ../llm/Models
@@ -10,10 +11,24 @@ View :: [].{
 		[
 			Ansi.bold("nido"),
 			Ansi.dim("loaded model: ${model.name}"),
-			Ansi.dim("/models lists the models · /exit or Ctrl+C quits"),
+			Ansi.dim("/models lists the models · /clear starts over · /exit or Ctrl+C quits"),
 			"",
 		]
 			|> Str.join_with("\n")
+
+	## After `/clear`.
+	cleared : Str
+	cleared = Ansi.dim("Conversation cleared.")
+
+	## The text to print for a session event.
+	event : Session.Event -> Str
+	event = |e|
+		match e {
+			Thinking => thinking
+			Delta(before, d) => delta(before, d)
+			Replied(reply) => finish(reply)
+			ToolCall(call) => "${tool_call(call)}\n"
+		}
 
 	## A blank line, then the spinner text. The first visible text erases only
 	## the spinner line, so the blank line stays and separates each step from
@@ -61,19 +76,25 @@ View :: [].{
 	stopped : Str
 	stopped = "Stopped: the model kept calling tools after the step limit."
 
-	## One line per model. `*` marks the model in use.
+	## One line per model, between blank lines: the alias with the id in
+	## parentheses (just the id if there is no alias), then the status. A cyan
+	## `*` and bold name mark the model in use.
 	models : Str, List(Models.Model), Str -> Str
 	models = |base_url, list, current_id| {
 		if list.is_empty() {
-			return "The server at ${base_url} lists no models."
+			return "\nThe server at ${base_url} lists no models.\n"
 		}
 		lines = list.map(
 			|m| {
-				marker = if (m.id == current_id) "*" else " "
-				"${marker} ${m.id} (${m.status})"
+				label = if (m.name == m.id) m.id else "${m.name} ${Ansi.dim("(${m.id})")}"
+				if m.id == current_id {
+					"${Ansi.cyan("*")} ${Ansi.bold(label)} ${Ansi.dim("· ${m.status}")}"
+				} else {
+					"  ${label} ${Ansi.dim("· ${m.status}")}"
+				}
 			},
 		)
-		"Models at ${base_url}:\n${Str.join_with(lines, "\n")}"
+		"\n${Ansi.bold("Models at ${base_url}")}\n${Str.join_with(lines, "\n")}\n"
 	}
 
 	error = |err|
@@ -120,9 +141,15 @@ expect View.tool_call({ id: "c1", name: "read_file", arguments: "{\"path\":\"src
 
 expect View.tool_call({ id: "c1", name: "list_dir", arguments: "{}" }) == "${Ansi.cyan("› listing")} ."
 
-expect View.models("u", [{ id: "a", name: "A", status: "loaded" }, { id: "b", name: "B", status: "unloaded" }], "b") == "Models at u:\n  a (loaded)\n* b (unloaded)"
+expect View.event(ToolCall({ id: "c1", name: "list_dir", arguments: "{}" })) == "${Ansi.cyan("› listing")} .\n"
 
-expect View.models("u", [], "b") == "The server at u lists no models."
+expect View.event(Replied(Chat.empty)) == Ansi.clear_line
+
+expect
+	View.models("u", [{ id: "a/x", name: "A", status: "loaded" }, { id: "b", name: "b", status: "unloaded" }], "b")
+		== "\n${Ansi.bold("Models at u")}\n  A ${Ansi.dim("(a/x)")} ${Ansi.dim("· loaded")}\n${Ansi.cyan("*")} ${Ansi.bold("b")} ${Ansi.dim("· unloaded")}\n"
+
+expect View.models("u", [], "b") == "\nThe server at u lists no models.\n"
 
 expect View.error(BadStatus(404.U16, "gone")) == "The server answered 404: gone"
 

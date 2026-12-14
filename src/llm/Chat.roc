@@ -1,4 +1,3 @@
-import ./Nulls
 import ./Transport
 
 ## Chat completions: `POST /chat/completions`, streamed.
@@ -30,31 +29,28 @@ Chat :: [].{
 	## `name`, the rest add pieces of `arguments`.
 	Delta : { content : Str, reasoning : Str, tool_calls : List({ index : U64, id : Str, name : Str, arguments : Str }) }
 
-	## Every field is missing in some deltas.
-	DeltaMessage := {
-		content : Str ?? "",
-		reasoning_content : Str ?? "",
-		tool_calls : List(CallFragment) ?? [],
-	}.{
-		is_eq : _
-		parser_for : _
+	## A field that may be missing or `null`. Json.parse can't apply a
+	## default for `null` yet (roc#13616), so it decodes like this and
+	## `value_or` picks the default.
+	# TODO: Workaround for https://github.com/roc-lang/roc/issues/13616.
+	# Json.parse fails on `null` for a field with a `??` default, and this
+	# nested Try is how its parser handles `null` today. The maintainer plans
+	# to allow `Try(_, [Null, Missing])` when the auto-generated parsers are
+	# reworked. When that lands, flatten this; if `??` defaults then also
+	# cover `null`, go back to them and drop `value_or`.
+	Field(a) : Try(Try(a, [Null]), [Missing])
+
+	## The `delta` object of a streamed chunk.
+	DeltaMessage : {
+		content : Field(Str),
+		reasoning_content : Field(Str),
+		tool_calls : Field(List(CallFragment)),
 	}
 
-	CallFragment := {
+	CallFragment : {
 		index : U64,
-		id : Str ?? "",
-		function : FunctionFragment,
-	}.{
-		is_eq : _
-		parser_for : _
-	}
-
-	FunctionFragment := {
-		name : Str ?? "",
-		arguments : Str ?? "",
-	}.{
-		is_eq : _
-		parser_for : _
+		id : Field(Str),
+		function : Field({ name : Field(Str), arguments : Field(Str) }),
 	}
 
 	## The streamed request for the next answer to this conversation.
@@ -91,14 +87,14 @@ Chat :: [].{
 	parse_delta : Str -> Try(Delta, [InvalidJson(Str)])
 	parse_delta = |event| {
 		parsed : { choices : List({ delta : DeltaMessage }) }
-		parsed = Json.parse(Nulls.drop_fields(event))?
+		parsed = Json.parse(event)?
 		match parsed.choices.first() {
 			Ok(choice) => {
 				d = choice.delta
 				Ok({
-					content: d.content,
-					reasoning: d.reasoning_content,
-					tool_calls: d.tool_calls.map(|f| { index: f.index, id: f.id, name: f.function.name, arguments: f.function.arguments }),
+					content: value_or(d.content, ""),
+					reasoning: value_or(d.reasoning_content, ""),
+					tool_calls: value_or(d.tool_calls, []).map(from_fragment),
 				})
 			}
 			Err(_) => Ok({ content: "", reasoning: "", tool_calls: [] })
@@ -130,6 +126,20 @@ Chat :: [].{
 	}
 }
 
+## The value of a field, or `default` if it is missing or `null`.
+value_or : Chat.Field(a), a -> a
+value_or = |field, default|
+	match field {
+		Ok(Ok(value)) => value
+		_ => default
+	}
+
+from_fragment : Chat.CallFragment -> { index : U64, id : Str, name : Str, arguments : Str }
+from_fragment = |f| {
+	function = value_or(f.function, { name: Err(Missing), arguments: Err(Missing) })
+	{ index: f.index, id: value_or(f.id, ""), name: value_or(function.name, ""), arguments: value_or(function.arguments, "") }
+}
+
 ## Decode events and apply them in order.
 replay = |events| {
 	var $reply = Chat.empty
@@ -147,6 +157,11 @@ replay = |events| {
 expect Chat.parse_delta("{\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null}}]}") == Ok({ content: "", reasoning: "", tool_calls: [] })
 
 expect Chat.parse_delta("{\"choices\":[{\"delta\":{\"reasoning_content\":\" to\"}}]}") == Ok({ content: "", reasoning: " to", tool_calls: [] })
+
+# Some servers send `null` for fields they leave out.
+expect Chat.parse_delta("{\"choices\":[{\"delta\":{\"content\":\"a\",\"reasoning_content\":null,\"tool_calls\":null}}]}") == Ok({ content: "a", reasoning: "", tool_calls: [] })
+
+expect Chat.parse_delta("{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":null,\"function\":{\"name\":null,\"arguments\":\"}\"}}]}}]}") == Ok({ content: "", reasoning: "", tool_calls: [{ index: 0, id: "", name: "", arguments: "}" }] })
 
 expect Chat.parse_delta("{\"choices\":[],\"usage\":{\"total_tokens\":3}}") == Ok({ content: "", reasoning: "", tool_calls: [] })
 

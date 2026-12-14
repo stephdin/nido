@@ -8,36 +8,41 @@ Work only inside this repository. Don't read other projects or folders next to i
 
 ## Status
 
-On start, nido reads `nido.json`, fetches `/models` once, and uses the first loaded model (its first alias, else its id). The `> ` loop runs the agent loop for each line: streamed, full history, system prompt from `src/agent/system.md`, tools `read_file` and `list_dir`, at most `Agent.max_steps` (8) steps. It streams reasoning dimmed, then the answer, as they arrive, and prints one cyan `› reading <path>` / `› listing <path>` line per tool call. Commands: `/models`, `/exit`.
+On start, nido reads `nido.json`, fetches `/models` once, and uses the first loaded model (its first alias, else its id). The `> ` loop runs the agent loop for each line: streamed, full history, system prompt from `src/agent/system.md`, tools `read_file` and `list_dir`, at most `Agent.max_steps` (8) steps. It streams reasoning dimmed, then the answer, as they arrive, and prints one cyan `› reading <path>` / `› listing <path>` line per tool call. Commands: `/models`, `/clear` (resets the history to the system prompt), `/exit`.
 
 ## Layout
 
 ```
 src/
-  main.roc              wiring: config, real ports, REPL
+  main.roc              composition root: plugs the adapters into the ports, starts the REPL
   llm/                  a tiny AI-SDK-like library; all I/O through the Transport port
     Transport.roc       port types: Request, Response, Chunks, Streamed, Client { base_url, send!, stream! }
     Chat.roc            streamed chat request, delta parsing, joining deltas into a Reply
     Models.roc          /models request + parsing, first_loaded
     Sse.roc             split streamed bytes into `data:` events, pure
-    Nulls.roc           drop `"key": null` fields before Json.parse (roc#13616)
     Llm.roc             public API: stream!, list_models!
   agent/                what makes nido an agent
     system.md           the system prompt, embedded at compile time
     Prompt.roc          the system message
-    Tools.roc           tool definitions, argument and path checks, result texts; run! via the Files port
+    Tools.roc           the Files port, tool definitions, argument and path checks, result texts; run!
     Agent.roc           the tool loop: pure decide, run! via ports
-  cli/                  the terminal side; the only place that imports the platform
-    HttpTransport.roc   the real send! and stream! (basic-cli Http)
-    Files.roc           the real Files port (basic-cli Path)
+    Session.roc         the API for user interfaces: Deps, connect!, ask! (reports Events), models!
+  adapters/             driven side: implement the ports with basic-cli
+    HttpTransport.roc   Transport.Client's send! and stream! (basic-cli Http)
+    Files.roc           Tools.Files (basic-cli Path)
     Config.roc          nido.json
+  cli/                  driving side: the terminal interface
     Ansi.roc            escape codes
-    View.roc            all printed text, pure
-    Repl.roc            the `> ` loop
+    View.roc            all printed text, including View.event for Session events; pure
+    Repl.roc            the `> ` loop: reads lines, calls Session, prints View output
 ```
+
+Dependencies point inward: `cli/` → `agent/` → `llm/`; `adapters/` → port types in `agent/` and `llm/`; only `main.roc` sees everything.
 
 Rules:
 - `llm/` and `agent/` never import `pf.*`. Effects go through ports (records of `!` functions) and stay tiny; logic lives in pure functions.
+- A port is defined by the module that uses it (`Transport.Client` in `llm/`, `Tools.Files` in `agent/`); its adapter lives in `adapters/`. A new port (e.g. `approve!`) goes into `Session.Deps`.
+- Only `main.roc` imports `adapters/`. `cli/` talks to the core only through `Session` (plus `llm/` and `agent/` types for display), and never decides anything: progress comes as `Session.Event`, which `View` renders.
 - Test pure functions with `expect`. An `expect` can't call an effectful function, not even with a fake port.
 - Errors are tags (`TransportErr(Str)`, `BadStatus(U16, Str)`, `NoneLoaded`, ...). `View.error` turns them into text.
 - Tool results are always a sentence for the model, never empty. Paths must stay inside the project (no `..`, absolute paths, `~` or drive letters).
@@ -109,8 +114,8 @@ Most material online uses older syntax. Avoid `when ... is`, `List Str`, `f arg`
 - **basic-cli:** `IOErr` is nominal; compare with `err == NotFound`, describe with `err.to_str()`. `Path.type!` gives `IsFile` / `IsDir` / ...; `Path.list!` returns full paths, so get names with `Path.display(Path.filename(p) ?? p)`.
 - **JSON:**
   - `Json.parse` / `Json.to_str` are built in. Unknown fields are ignored; a missing field fails.
-  - An explicit `null` always fails ([roc#13616](https://github.com/roc-lang/roc/issues/13616)); nido strips null fields with `Nulls.drop_fields` first.
-  - Optional fields need a nominal record with defaults and `is_eq : _` and `parser_for : _` (each on its own line): `T := { content : Str ?? "" }.{ ... }`. Defaults aren't allowed in structural records.
+  - A field that may be missing or `null` decodes as `Try(Try(T, [Null]), [Missing])` (`Chat.Field(T)`); `value_or` in `Chat.roc` picks a default. A `null` in a field you don't decode is ignored. A default (`T := { content : Str ?? "" }`) works for a missing field but fails on `null` ([roc#13616](https://github.com/roc-lang/roc/issues/13616); the maintainer plans `Try(_, [Null, Missing])` later).
+  - Defaults need a nominal record with `is_eq : _` and `parser_for : _` (each on its own line); they aren't allowed in structural records.
   - Differently shaped objects can't share one list: encode each with `Json.to_str` and join the array by hand.
 - **Tests:**
   - `task test` runs the `expect`s of all modules imported from `main.roc`. Check through `main.roc` too; checking a nested module alone can fail to resolve its imports.
