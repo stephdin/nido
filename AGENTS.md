@@ -8,7 +8,7 @@ Work only inside this repository. Don't read other projects or folders next to i
 
 ## Status
 
-On start, nido reads `nido.json`, fetches `/models` once, and uses the first loaded model (its first alias, else its id). The `> ` loop runs the agent loop for each line: streamed, full history, system prompt from `Prompt.system` (with the UTC time the conversation started), tools `read_file` and `list_dir`, at most `Agent.max_steps` (8) steps. It streams reasoning dimmed, then the answer, as they arrive, and prints one cyan `› reading <path>` / `› listing <path>` line per tool call. Commands: `/models`, `/clear` (resets the history to the system prompt), `/exit`.
+On start, nido reads `nido.json`, fetches `/models` once, and uses the first loaded model (its first alias, else its id). The `› ` loop runs the agent loop for each line: streamed, full history, system prompt from `Prompt.system` (with the UTC time the conversation started), tools `read_file` and `list_dir`, at most `Agent.max_steps` (8) steps. It streams reasoning dimmed, then the answer, as they arrive, and prints one yellow `› reading <path>` / `› listing <path>` line per tool call. Commands: `/models`, `/clear` (resets the history to the system prompt), `/exit`. `/help` and `/mode` are shown dim as planned (`View.planned`); they and unknown `/commands` print a note instead of going to the model.
 
 ## Layout
 
@@ -34,7 +34,7 @@ src/
   cli/                  driving side: the terminal interface
     Ansi.roc            escape codes
     View.roc            all printed text, including View.event for Session events; pure
-    Repl.roc            the `> ` loop: reads lines, calls Session, prints View output
+    Repl.roc            the `› ` loop: reads lines, calls Session, prints View output
 ```
 
 Dependencies point inward: `cli/` → `agent/` → `llm/`; `adapters/` → port types in `agent/` and `llm/`; only `main.roc` sees everything.

@@ -3,6 +3,8 @@ app [main!] {
 	pf: platform "https://github.com/roc-lang/basic-cli/releases/download/0.29.0/9WyaGWRAjfxQYBS6Q1BkXR3F1mauDvLUzQDaQmLVAWWC.tar.zst",
 }
 
+import pf.Env
+import pf.Path
 import pf.Stderr
 import pf.Stdout
 import ./adapters/Clock
@@ -24,7 +26,12 @@ main! = |_args| {
 			return Err(Exit(1))
 		}
 	}
-	Stdout.line!(View.title(deps.model))?
+	folder =
+		match Env.cwd!() {
+			Ok(path) => Path.display(path)
+			Err(_) => "."
+		}
+	Stdout.line!(View.title({ model: deps.model, folder }))?
 	Repl.run!(deps)
 }
 

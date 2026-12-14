@@ -6,15 +6,34 @@ import ../llm/Models
 
 ## Everything nido prints, as pure functions returning text.
 View :: [].{
-	title : Models.Model -> Str
-	title = |model|
+
+	## The lines at start: name, model and folder (dim), then the commands
+	## (planned ones dim), then a blank line.
+	title : { model : Models.Model, folder : Str } -> Str
+	title = |{ model, folder }|
 		[
-			Ansi.bold("nido"),
-			Ansi.dim("loaded model: ${model.name}"),
-			Ansi.dim("/models lists the models · /clear starts over · /exit or Ctrl+C quits"),
+			"${Ansi.bold("nido")}${dot}${model.name}${dot}${Ansi.dim(folder)}",
+			Str.join_with(["/models", "/clear", "/exit"].map(accent).concat(planned.map(Ansi.dim)), dot),
 			"",
 		]
 			|> Str.join_with("\n")
+
+	## Commands shown at start but not built yet.
+	planned : List(Str)
+	planned = ["/help", "/mode"]
+
+	## For a `/command` nido doesn't know, or one that isn't built yet.
+	unknown_command : Str -> Str
+	unknown_command = |command|
+		if planned.contains(command) {
+			Ansi.dim("${command} is not available yet.")
+		} else {
+			Ansi.dim("Unknown command: ${command}. Try /models, /clear or /exit.")
+		}
+
+	## Before each line the user types.
+	prompt : Str
+	prompt = "${accent("›")} "
 
 	## After `/clear`.
 	cleared : Str
@@ -60,7 +79,7 @@ View :: [].{
 		}
 
 	## One line per tool call, e.g. `› reading src/main.roc`: the verb in
-	## cyan so it stands out from the dim reasoning, the path in normal text.
+	## the accent color so it stands out from the dim reasoning, the path in normal text.
 	tool_call : Chat.ToolCall -> Str
 	tool_call = |call| {
 		s = Tools.summary(call)
@@ -70,14 +89,14 @@ View :: [].{
 				"list_dir" => "listing"
 				other => other
 			}
-		"${Ansi.cyan("› ${verb}")} ${s.detail}"
+		"${accent("› ${verb}")} ${s.detail}"
 	}
 
 	stopped : Str
 	stopped = "Stopped: the model kept calling tools after the step limit."
 
 	## One line per model, between blank lines: the alias with the id in
-	## parentheses (just the id if there is no alias), then the status. A cyan
+	## parentheses (just the id if there is no alias), then the status. An accent-colored
 	## `*` and bold name mark the model in use.
 	models : Str, List(Models.Model), Str -> Str
 	models = |base_url, list, current_id| {
@@ -88,7 +107,7 @@ View :: [].{
 			|m| {
 				label = if (m.name == m.id) m.id else "${m.name} ${Ansi.dim("(${m.id})")}"
 				if m.id == current_id {
-					"${Ansi.cyan("*")} ${Ansi.bold(label)} ${Ansi.dim("· ${m.status}")}"
+					"${accent("*")} ${Ansi.bold(label)} ${Ansi.dim("· ${m.status}")}"
 				} else {
 					"  ${label} ${Ansi.dim("· ${m.status}")}"
 				}
@@ -111,6 +130,22 @@ View :: [].{
 			Broken(_, BadUtf8) => "The server's answer is not valid UTF-8."
 		}
 }
+
+## The one color nido uses to highlight things.
+accent : Str -> Str
+accent = Ansi.yellow
+
+## A dim separator between items on one line.
+dot : Str
+dot = Ansi.dim(" · ")
+
+expect
+	View.title({ model: { id: "a/b", name: "B", status: "loaded" }, folder: "C:\\x" })
+		== "${Ansi.bold("nido")}${dot}B${dot}${Ansi.dim("C:\\x")}\n${accent("/models")}${dot}${accent("/clear")}${dot}${accent("/exit")}${dot}${Ansi.dim("/help")}${dot}${Ansi.dim("/mode")}\n"
+
+expect View.unknown_command("/mode") == Ansi.dim("/mode is not available yet.")
+
+expect View.unknown_command("/foo") == Ansi.dim("Unknown command: /foo. Try /models, /clear or /exit.")
 
 ## The text printed for a reply that arrives in these pieces.
 printed = |pieces| {
@@ -137,17 +172,17 @@ expect printed([("\n", ""), ("", "")]) == Ansi.clear_line
 
 expect printed([]) == Ansi.clear_line
 
-expect View.tool_call({ id: "c1", name: "read_file", arguments: "{\"path\":\"src/main.roc\"}" }) == "${Ansi.cyan("› reading")} src/main.roc"
+expect View.tool_call({ id: "c1", name: "read_file", arguments: "{\"path\":\"src/main.roc\"}" }) == "${accent("› reading")} src/main.roc"
 
-expect View.tool_call({ id: "c1", name: "list_dir", arguments: "{}" }) == "${Ansi.cyan("› listing")} ."
+expect View.tool_call({ id: "c1", name: "list_dir", arguments: "{}" }) == "${accent("› listing")} ."
 
-expect View.event(ToolCall({ id: "c1", name: "list_dir", arguments: "{}" })) == "${Ansi.cyan("› listing")} .\n"
+expect View.event(ToolCall({ id: "c1", name: "list_dir", arguments: "{}" })) == "${accent("› listing")} .\n"
 
 expect View.event(Replied(Chat.empty)) == Ansi.clear_line
 
 expect
 	View.models("u", [{ id: "a/x", name: "A", status: "loaded" }, { id: "b", name: "b", status: "unloaded" }], "b")
-		== "\n${Ansi.bold("Models at u")}\n  A ${Ansi.dim("(a/x)")} ${Ansi.dim("· loaded")}\n${Ansi.cyan("*")} ${Ansi.bold("b")} ${Ansi.dim("· unloaded")}\n"
+		== "\n${Ansi.bold("Models at u")}\n  A ${Ansi.dim("(a/x)")} ${Ansi.dim("· loaded")}\n${accent("*")} ${Ansi.bold("b")} ${Ansi.dim("· unloaded")}\n"
 
 expect View.models("u", [], "b") == "\nThe server at u lists no models.\n"
 

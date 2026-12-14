@@ -10,7 +10,7 @@ Repl :: [].{
 	run! = |deps| {
 		var $messages = Session.new_history!(deps)
 		while True {
-			Stdout.write!("> ")?
+			Stdout.write!(View.prompt)?
 			match Stdin.line!().map_ok(Str.trim) {
 				Ok("/exit") | Err(EndOfInput) => {
 					break
@@ -23,6 +23,9 @@ Repl :: [].{
 					Stdout.line!(View.cleared)?
 				}
 				Ok("") => {}
+				Ok(command) if command.starts_with("/") and !command.contains(" ") => {
+					Stdout.line!(View.unknown_command(command))?
+				}
 				Ok(prompt) => {
 					$messages = ask!(deps, $messages, prompt)?
 				}
