@@ -93,6 +93,7 @@ Session :: [].{
 		match result {
 			Ok({ reply, .. }) => reply
 			Err(Broken(partial, _)) => partial
+			Err(Interrupted(partial)) => partial
 			Err(_) => Chat.empty
 		}
 }
@@ -101,7 +102,9 @@ partial = { content: "Hel", reasoning: "", tool_calls: [] }
 
 expect Session.received(Ok({ reply: partial, timings: Err(NoTimings) })) == partial
 
-expect Session.received(Err(Broken(partial, Interrupted))) == partial
+expect Session.received(Err(Broken(partial, BadUtf8))) == partial
+
+expect Session.received(Err(Interrupted(partial))) == partial
 
 expect Session.received(Err(TransportErr("down"))) == Chat.empty
 

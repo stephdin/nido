@@ -15,8 +15,8 @@ Transport :: [].{
 	Streamed : [Streaming(Chunks), Rejected(Response)]
 
 	## `base_url` is the OpenAI-compatible root, e.g. `http://127.0.0.1:9931/v1`.
-	## `send!` and `stream!` return `Err(message)` when the server can't be
-	## reached. `send!` waits for the whole body; `stream!` returns as soon as
-	## the status and headers arrive.
-	Client : { base_url : Str, send! : Request => Try(Response, Str), stream! : Request => Try(Streamed, Str) }
+	## `send!` returns `Err(message)` when the server can't be reached, and
+	## waits for the whole body. `stream!` returns as soon as the status and
+	## headers arrive, or `Interrupted` on Ctrl+C before that.
+	Client : { base_url : Str, send! : Request => Try(Response, Str), stream! : Request => Try(Streamed, [Failed(Str), Interrupted]) }
 }

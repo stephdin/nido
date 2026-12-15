@@ -9,16 +9,21 @@ Llm :: [].{
 
 	## Send the conversation and stream the model's next answer. `on_event!`
 	## gets the reply so far and each event before it is added. `tools` is a
-	## JSON array of tool definitions, or `""` for none. Errors after the
-	## stream has started are `Broken`, with the partial reply.
-	stream! : Transport.Client, { model : Str, messages : List(Chat.Message), tools : Str }, (Chat.Reply, Chat.Event => {}) => Try({ reply : Chat.Reply, timings : Try(Chat.Timings, [NoTimings]) }, [TransportErr(Str), BadStatus(U16, Str), Broken(Chat.Reply, [Failed(Str), Interrupted, InvalidJson(Str), BadUtf8])])
+	## JSON array of tool definitions, or `""` for none. `Interrupted` (Ctrl+C)
+	## and errors after the stream has started carry the partial reply.
+	stream! : Transport.Client, { model : Str, messages : List(Chat.Message), tools : Str }, (Chat.Reply, Chat.Event => {}) => Try({ reply : Chat.Reply, timings : Try(Chat.Timings, [NoTimings]) }, [TransportErr(Str), BadStatus(U16, Str), Interrupted(Chat.Reply), Broken(Chat.Reply, [Failed(Str), InvalidJson(Str), BadUtf8])])
 	stream! = |client, input, on_event!| {
-		streamed = (client.stream!)(Chat.request(client.base_url, input)) ? TransportErr
 		chunks =
-			match streamed {
-				Streaming(body) => body
-				Rejected({ status, body }) => {
+			match (client.stream!)(Chat.request(client.base_url, input)) {
+				Ok(Streaming(body)) => body
+				Ok(Rejected({ status, body })) => {
 					return Err(BadStatus(status, body))
+				}
+				Err(Failed(msg)) => {
+					return Err(TransportErr(msg))
+				}
+				Err(Interrupted) => {
+					return Err(Interrupted(Chat.empty))
 				}
 			}
 		var $rest = []
@@ -28,8 +33,11 @@ Llm :: [].{
 			bytes =
 				match item {
 					Ok(b) => b
-					Err(err) => {
-						return Err(Broken($reply, err))
+					Err(Interrupted) => {
+						return Err(Interrupted($reply))
+					}
+					Err(Failed(msg)) => {
+						return Err(Broken($reply, Failed(msg)))
 					}
 				}
 			fed =

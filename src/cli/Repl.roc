@@ -1,3 +1,4 @@
+import pf.Signal
 import pf.Stderr
 import pf.Stdin
 import pf.Stdout
@@ -10,9 +11,17 @@ Repl :: [].{
 	run! = |deps| {
 		var $messages = Session.new_history!(deps)
 		while True {
+			# HttpTransport acknowledges Ctrl+C during requests. This catches one
+			# pressed at any other moment, or the next read is interrupted too.
+			_ = Signal.poll!()
 			Stdout.write!(View.prompt)?
 			match Stdin.line!().map_ok(Str.trim) {
-				Ok("/exit") | Err(EndOfInput) => {
+				Ok("/exit") => {
+					break
+				}
+				# Ctrl+C or Ctrl+D at the prompt: leave quietly, on a new line.
+				Err(Interrupted) | Err(EndOfInput) => {
+					Stdout.line!("")?
 					break
 				}
 				Ok("/models") => {

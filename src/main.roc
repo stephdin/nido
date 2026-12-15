@@ -5,6 +5,7 @@ app [main!] {
 
 import pf.Env
 import pf.Path
+import pf.Signal
 import pf.Stderr
 import pf.Stdout
 import ./adapters/Clock
@@ -18,6 +19,8 @@ import ./cli/View
 
 ## The composition root: plug the adapters into the ports and start the REPL.
 main! = |_args| {
+	# Ctrl+C interrupts the blocking call instead of ending the program.
+	Signal.catch!([Interrupt]) ?? {}
 	Stdout.write!(Ansi.clear_screen)?
 	deps = match start!() {
 		Ok(value) => value

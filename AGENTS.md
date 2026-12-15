@@ -8,7 +8,7 @@ Work only inside this repository. Don't read other projects or folders next to i
 
 ## Status
 
-On start, nido reads `nido.json`, fetches `/models` once, and uses the first loaded model (its first alias, else its id). The `› ` loop runs the agent loop for each line: streamed, full history, system prompt from `Prompt.system` (with the UTC time the conversation started), tools `read_file` and `list_dir`, at most `Agent.max_steps` (8) steps. Until text shows, a dim status line says what the server does: `waiting…`, `reading prompt · 61%`, `thinking…`. It streams reasoning dimmed, then the answer, as they arrive, and prints one yellow `› reading <path>` / `› listing <path>` line per tool call. After the answer, a dim line sums up all steps: `input` (prompt tokens read) and tok/s, `output` (tokens generated) and tok/s, context in use of the model's context size. Commands: `/models`, `/clear` (resets the history to the system prompt), `/exit`. `/help` and `/mode` are shown dim as planned (`View.planned`); they and unknown `/commands` print a note instead of going to the model.
+On start, nido reads `nido.json`, fetches `/models` once, and uses the first loaded model (its first alias, else its id). The `› ` loop runs the agent loop for each line: streamed, full history, system prompt from `Prompt.system` (with the UTC time the conversation started), tools `read_file` and `list_dir`, at most `Agent.max_steps` (8) steps. Until text shows, a dim status line says what the server does: `waiting…`, `reading prompt · 61%`, `thinking…`. It streams reasoning dimmed, then the answer, as they arrive, and prints one yellow `› reading <path>` / `› listing <path>` line per tool call. After the answer, a dim line sums up all steps: `input` (prompt tokens read) and tok/s, `output` (tokens generated) and tok/s, context in use of the model's context size. Ctrl+C stops the answer (dim `Interrupted.`; the turn is dropped from the history, as after an error); at the prompt it exits quietly, like `/exit` and Ctrl+D. Commands: `/models`, `/clear` (resets the history to the system prompt), `/exit`. `/help` and `/mode` are shown dim as planned (`View.planned`); they and unknown `/commands` print a note instead of going to the model.
 
 ## Layout
 
@@ -73,9 +73,8 @@ Commands ([Task](https://taskfile.dev)): `task dev`, `task check`, `task test`, 
 
 ## Roadmap
 
-1. **Ctrl+C:** stops the answer, not the program. `Signal.catch!([Interrupt])` at startup; a chunk then yields `Interrupted` (`Llm.stream!` returns `Broken(partial, Interrupted)`); acknowledge with `Signal.poll!()`. `Stdin.line!` at the prompt returns `Interrupted` too.
-2. **More tools:** `write_file` / `edit_file`, `run_command`.
-3. **Approval:** between receiving a tool call and running it, through an `approve!` port (single key: y/n/a). A denied call still gets a result ("The user denied this command."). Later per tool in `nido.json`: `"approval": { "read_file": "allow", "run_command": "ask" }` with `allow` / `ask` / `deny`; unlisted tools default to `ask`, except read-only ones.
+1. **More tools:** `write_file` / `edit_file`, `run_command`.
+2. **Approval:** between receiving a tool call and running it, through an `approve!` port (single key: y/n/a). A denied call still gets a result ("The user denied this command."). Later per tool in `nido.json`: `"approval": { "read_file": "allow", "run_command": "ask" }` with `allow` / `ask` / `deny`; unlisted tools default to `ask`, except read-only ones.
 
 ## Open questions
 
@@ -91,7 +90,9 @@ Commands ([Task](https://taskfile.dev)): `task dev`, `task check`, `task test`, 
 
 The platform source is cached at `%LOCALAPPDATA%/roc/packages/9WyaGWRAjfxQYBS6Q1BkXR3F1mauDvLUzQDaQmLVAWWC/`. Look APIs up there; the doc comments are good. `Request` and `Response` come from the `roc-lang/http` package (in the header of `src/main.roc`), which basic-cli doesn't re-export.
 
-APIs for the roadmap: `Http.send_streaming!` (then `.chunks()`), `Cmd.capture!` / `Cmd.spawn!` (timeouts, stdin), `Signal.catch!` / `Signal.poll!` (Ctrl+C), `Tty.enable_raw_mode!` + `Stdin.bytes!` (single keys), `Path.write_utf8!`. Time: only `Utc.now!()` and `.to_iso_8601()`; there is no local time zone.
+APIs for the roadmap: `Cmd.capture!` / `Cmd.spawn!` (timeouts, stdin), `Tty.enable_raw_mode!` + `Stdin.bytes!` (single keys), `Path.write_utf8!`. Time: only `Utc.now!()` and `.to_iso_8601()`; there is no local time zone.
+
+Ctrl+C: after `Signal.catch!([Interrupt])` (in `main.roc`), Ctrl+C makes the running blocking call return `Interrupted`: `send_streaming!` before the headers, a body chunk, `Stdin.line!`. It stays pending until `Signal.poll!()`, and meanwhile *every* blocking call fails with `Interrupted`, `Stdout`/`Stderr` writes included (a `?` on one then ends the program). So `HttpTransport` acknowledges it right where it returns `Interrupted`, and `Repl` polls before each prompt for one pressed at any other moment. In a console, Ctrl+C also reaches parent processes: `task` kills nido (`task: Signal received`), so try Ctrl+C with `dist/nido.exe` run directly.
 
 Idle timeouts: a `Timeout` while reading the body leaves the response usable (a new `chunks()` continues); one while waiting for the headers loses the request.
 

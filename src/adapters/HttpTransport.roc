@@ -1,4 +1,5 @@
 import pf.Http
+import pf.Signal
 import http.Request
 import http.Response
 import ../llm/Transport
@@ -7,31 +8,34 @@ import ../llm/Transport
 HttpTransport :: [].{
 	send! : Transport.Request => Try(Transport.Response, Str)
 	send! = |req| {
-		response = Http.send!(to_http(req), {}) ? |err| unreachable(req, err)
+		response = Http.send!(to_http(req), {}) ? |err| send_err!(req, err)
 		body = Str.from_utf8(Response.body(response)) ? |_| bad_utf8(req)
 		Ok({ status: Response.status(response), body })
 	}
 
 	## No idle timeout: loading a model or reading a long prompt can take
-	## minutes before the first token.
-	stream! : Transport.Request => Try(Transport.Streamed, Str)
+	## minutes before the first token. On Ctrl+C it acknowledges the signal
+	## before returning `Interrupted`; while one is pending, every blocking
+	## call fails, printing included.
+	stream! : Transport.Request => Try(Transport.Streamed, [Failed(Str), Interrupted])
 	stream! = |req| {
-		response = Http.send_streaming!(to_http(req), { idle_timeout: NoTimeout }) ? |err| unreachable(req, err)
+		response = Http.send_streaming!(to_http(req), { idle_timeout: NoTimeout }) ? |err| stream_err!(req, err)
 		status = response.status()
 		if status != 200 {
-			bytes = response.read_to_end!(NoLimit) ? |err| unreachable(req, err)
-			body = Str.from_utf8(bytes) ? |_| bad_utf8(req)
+			bytes = response.read_to_end!(NoLimit) ? |err| stream_err!(req, err)
+			body = Str.from_utf8(bytes) ? |_| Failed(bad_utf8(req))
 			return Ok(Rejected({ status, body }))
 		}
 		chunks = response.chunks().map(
 			|item|
-				item.map_err(
-					|err|
-						match err {
-							Interrupted => Interrupted
-							HttpErr(http_err) => Failed("The answer from ${req.url} broke off: ${describe(HttpErr(http_err))}")
-						},
-				),
+				match item {
+					Ok(bytes) => Ok(bytes)
+					Err(Interrupted) => {
+						_ = Signal.poll!()
+						Err(Interrupted)
+					}
+					Err(HttpErr(err)) => Err(Failed("The answer from ${req.url} broke off: ${describe(HttpErr(err))}"))
+				},
 		)
 		Ok(Streaming(chunks))
 	}
@@ -49,6 +53,22 @@ to_http = |req|
 
 unreachable = |req, err| "Could not reach ${req.url}: ${describe(err)}"
 
+send_err! = |req, err| {
+	if err == Interrupted {
+		_ = Signal.poll!()
+	}
+	unreachable(req, err)
+}
+
+stream_err! = |req, err|
+	match err {
+		Interrupted => {
+			_ = Signal.poll!()
+			Interrupted
+		}
+		_ => Failed(unreachable(req, err))
+	}
+
 bad_utf8 = |req| "The answer from ${req.url} is not valid UTF-8."
 
 ## Readable text for an HTTP error. `Other` carries a UTF-8 message.
@@ -56,5 +76,6 @@ describe = |err|
 	match err {
 		HttpErr(Other(bytes)) => Str.from_utf8(bytes) ?? "unknown error"
 		HttpErr(Timeout) => "timed out"
+		Interrupted => "interrupted"
 		_ => Str.inspect(err)
 	}
