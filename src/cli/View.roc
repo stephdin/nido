@@ -7,27 +7,36 @@ import ../llm/Models
 ## Everything nido prints, as pure functions returning text.
 View :: [].{
 
-	## Name, model and folder, then the commands (planned ones dim).
+	## Name and model, the folder, then a hint.
 	title : { model : Models.Model, folder : Str } -> Str
 	title = |{ model, folder }|
 		[
-			"${Ansi.bold("nido")}${dot}${model.name}${dot}${Ansi.dim(folder)}",
-			Str.join_with(["/models", "/clear", "/exit"].map(accent).concat(planned.map(Ansi.dim)), dot),
+			"${Ansi.bold("nido")}${dot}${model.name}",
+			Ansi.dim(folder),
+			"",
+			Ansi.dim("Type a message, or /help for commands."),
 			"",
 		]
 			|> Str.join_with("\n")
 
-	## Commands shown at start but not built yet.
-	planned : List(Str)
-	planned = ["/help", "/mode"]
+	## The commands and keys, names aligned.
+	help : Str
+	help = {
+		row = |name, text| "  ${accent(name)}${Ansi.dim(text)}"
+		[
+			"",
+			row("/models   ", "list the models on the server"),
+			row("/clear    ", "start a new conversation"),
+			row("/help     ", "show this"),
+			row("/exit     ", "quit"),
+			row("Ctrl+C    ", "stop an answer, or quit at the prompt"),
+			"",
+		]
+			|> Str.join_with("\n")
+	}
 
 	unknown_command : Str -> Str
-	unknown_command = |command|
-		if planned.contains(command) {
-			Ansi.dim("${command} is not available yet.")
-		} else {
-			Ansi.dim("Unknown command: ${command}. Try /models, /clear or /exit.")
-		}
+	unknown_command = |command| Ansi.dim("Unknown command: ${command}. Try /help.")
 
 	prompt : Str
 	prompt = "${accent("›")} "
@@ -220,11 +229,11 @@ status = |progress| View.event(Streamed(Chat.empty, { delta: no_text, progress, 
 
 expect
 	View.title({ model: { id: "a/b", name: "B", status: "loaded", context_size: Err(Unknown) }, folder: "C:\\x" })
-		== "${Ansi.bold("nido")}${dot}B${dot}${Ansi.dim("C:\\x")}\n${accent("/models")}${dot}${accent("/clear")}${dot}${accent("/exit")}${dot}${Ansi.dim("/help")}${dot}${Ansi.dim("/mode")}\n"
+		== "${Ansi.bold("nido")}${dot}B\n${Ansi.dim("C:\\x")}\n\n${Ansi.dim("Type a message, or /help for commands.")}\n"
 
-expect View.unknown_command("/mode") == Ansi.dim("/mode is not available yet.")
+expect View.help.contains("${accent("/clear    ")}${Ansi.dim("start a new conversation")}")
 
-expect View.unknown_command("/foo") == Ansi.dim("Unknown command: /foo. Try /models, /clear or /exit.")
+expect View.unknown_command("/foo") == Ansi.dim("Unknown command: /foo. Try /help.")
 
 # Streamed text
 

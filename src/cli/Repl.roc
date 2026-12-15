@@ -24,6 +24,9 @@ Repl :: [].{
 					Stdout.line!("")?
 					break
 				}
+				Ok("/help") => {
+					Stdout.line!(View.help)?
+				}
 				Ok("/models") => {
 					show_models!(deps)?
 				}
