@@ -3,16 +3,22 @@ import ./Models
 import ./Sse
 import ./Transport
 
-## A tiny client for OpenAI-compatible servers. All I/O goes through
-## `client.send!`, so this module never touches the platform.
+## A tiny client for OpenAI-compatible servers. All I/O goes through the
+## `Transport.Client` port.
 Llm :: [].{
 
-	## Send the conversation and stream the model's next answer. `on_event!`
-	## gets the reply so far and each event before it is added. `tools` is a
-	## JSON array of tool definitions, or `""` for none. On Ctrl+C it returns
-	## what arrived with `interrupted: True`. Errors after the stream has
-	## started are `Broken`, with the partial reply.
-	stream! : Transport.Client, { model : Str, messages : List(Chat.Message), tools : Str }, (Chat.Reply, Chat.Event => {}) => Try({ reply : Chat.Reply, timings : Try(Chat.Timings, [NoTimings]), interrupted : Bool }, [TransportErr(Str), BadStatus(U16, Str), Broken(Chat.Reply, [Failed(Str), InvalidJson(Str), BadUtf8])])
+	## `tools` is a JSON array of tool definitions, or `""` for none.
+	Input : { model : Str, messages : List(Chat.Message), tools : Str }
+
+	## The reply, the server's timings, and whether Ctrl+C cut it off.
+	Completed : { reply : Chat.Reply, timings : Try(Chat.Timings, [NoTimings]), interrupted : Bool }
+
+	## `Broken` carries the reply received before the stream broke off.
+	StreamErr : [TransportErr(Str), BadStatus(U16, Str), Broken(Chat.Reply, [Failed(Str), InvalidJson(Str), BadUtf8])]
+
+	## Stream the model's next answer. `on_event!` gets the reply so far and
+	## each event before it is added.
+	stream! : Transport.Client, Input, (Chat.Reply, Chat.Event => {}) => Try(Completed, StreamErr)
 	stream! = |client, input, on_event!| {
 		chunks =
 			match (client.stream!)(Chat.request(client.base_url, input)) {
@@ -27,6 +33,7 @@ Llm :: [].{
 					return Ok({ reply: Chat.empty, timings: Err(NoTimings), interrupted: True })
 				}
 			}
+
 		var $rest = []
 		var $reply = Chat.empty
 		var $timings = Err(NoTimings)
@@ -49,6 +56,7 @@ Llm :: [].{
 					}
 				}
 			$rest = fed.rest
+
 			for event in fed.events {
 				parsed =
 					match Chat.parse_event(event) {
@@ -64,10 +72,10 @@ Llm :: [].{
 				}
 			}
 		}
+
 		Ok({ reply: $reply, timings: $timings, interrupted: False })
 	}
 
-	## The models the server offers.
 	list_models! : Transport.Client => Try(List(Models.Model), [TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str)])
 	list_models! = |client| {
 		response = (client.send!)(Models.request(client.base_url)) ? TransportErr

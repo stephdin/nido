@@ -7,8 +7,7 @@ import ../llm/Models
 ## Everything nido prints, as pure functions returning text.
 View :: [].{
 
-	## The lines at start: name, model and folder (dim), then the commands
-	## (planned ones dim), then a blank line.
+	## Name, model and folder, then the commands (planned ones dim).
 	title : { model : Models.Model, folder : Str } -> Str
 	title = |{ model, folder }|
 		[
@@ -22,7 +21,6 @@ View :: [].{
 	planned : List(Str)
 	planned = ["/help", "/mode"]
 
-	## For a `/command` nido doesn't know, or one that isn't built yet.
 	unknown_command : Str -> Str
 	unknown_command = |command|
 		if planned.contains(command) {
@@ -31,15 +29,12 @@ View :: [].{
 			Ansi.dim("Unknown command: ${command}. Try /models, /clear or /exit.")
 		}
 
-	## Before each line the user types.
 	prompt : Str
 	prompt = "${accent("›")} "
 
-	## After `/clear`.
 	cleared : Str
 	cleared = Ansi.dim("Conversation cleared.")
 
-	## The text to print for a session event.
 	event : Session.Event -> Str
 	event = |e|
 		match e {
@@ -49,8 +44,8 @@ View :: [].{
 			ToolCall(call) => "${tool_call(call)}\n"
 		}
 
-	## A blank line, then the status line. The first visible text erases only
-	## the status line, so the blank line separates each step from the last.
+	## A blank line, then the status line. The first text replaces only the
+	## status line, so the blank line separates the steps.
 	waiting : Str
 	waiting = "\n${Ansi.dim("waiting…")}"
 
@@ -63,8 +58,7 @@ View :: [].{
 			delta(before, d)
 		}
 
-	## Reading the prompt, with the share of uncached tokens done, or else
-	## generating.
+	## Reading the prompt (share of uncached tokens done), or else generating.
 	phase : Try(Chat.Progress, [NoProgress]) -> Str
 	phase = |progress|
 		match progress {
@@ -75,10 +69,8 @@ View :: [].{
 			_ => "thinking…"
 		}
 
-	## The text to print for a streamed delta, given the reply before it:
-	## reasoning dimmed, then a blank line, then the answer. Both are printed
-	## trimmed: leading whitespace is dropped, trailing whitespace is held
-	## back until more text follows.
+	## Reasoning dimmed, then a blank line, then the answer. Leading whitespace
+	## is dropped; trailing whitespace waits until more text follows.
 	delta : Chat.Reply, Chat.Delta -> Str
 	delta = |before, d| {
 		reasoning = added(before.reasoning, before.content, d.reasoning, Ansi.dim)
@@ -86,18 +78,11 @@ View :: [].{
 		reasoning.concat(content)
 	}
 
-	## The end of a streamed reply: a newline and a blank line after any text,
-	## or else erase the status line (steps that only call tools may show none).
+	## A blank line after any text, or else erase the status line.
 	finish : Chat.Reply -> Str
-	finish = |reply|
-		if blank(reply) {
-			Ansi.clear_line
-		} else {
-			"\n\n"
-		}
+	finish = |reply| if (blank(reply)) Ansi.clear_line else "\n\n"
 
-	## One line per tool call, e.g. `› reading src/main.roc`: the verb in
-	## the accent color so it stands out from the dim reasoning, the path in normal text.
+	## e.g. `› reading src/main.roc`, the verb in the accent color.
 	tool_call : Chat.ToolCall -> Str
 	tool_call = |call| {
 		s = Tools.summary(call)
@@ -110,7 +95,7 @@ View :: [].{
 		"${accent("› ${verb}")} ${s.detail}"
 	}
 
-	## One dim line after the whole answer, then a blank line.
+	## One dim line after the answer: input, output and context.
 	usage : Try(Session.Usage, [NoTimings]), Try(U64, [Unknown]) -> Str
 	usage = |result, context_size|
 		match result {
@@ -133,14 +118,13 @@ View :: [].{
 	stopped : Str
 	stopped = "Stopped: the model kept calling tools after the step limit."
 
-	## One line per model, between blank lines: the alias with the id in
-	## parentheses (just the id if there is no alias), then the status. An accent-colored
-	## `*` and bold name mark the model in use.
+	## One line per model: alias, id in parentheses, status. `*` marks the one in use.
 	models : Str, List(Models.Model), Str -> Str
 	models = |base_url, list, current_id| {
 		if list.is_empty() {
 			return "\nThe server at ${base_url} lists no models.\n"
 		}
+
 		lines = list.map(
 			|m| {
 				label = if (m.name == m.id) m.id else "${m.name} ${Ansi.dim("(${m.id})")}"
@@ -168,17 +152,30 @@ View :: [].{
 		}
 }
 
-## Whether a reply has no visible text yet.
-blank : Chat.Reply -> Bool
-blank = |reply| reply.reasoning.trim().is_empty() and reply.content.trim().is_empty()
-
-## The one color nido uses to highlight things.
 accent : Str -> Str
 accent = Ansi.yellow
 
-## A dim separator between items on one line.
 dot : Str
 dot = Ansi.dim(" · ")
+
+blank : Chat.Reply -> Bool
+blank = |reply| reply.reasoning.trim().is_empty() and reply.content.trim().is_empty()
+
+## The new visible part of one kind of text once `piece` is added to `old`.
+## If the `other` kind has text, a blank line separates them.
+added : Str, Str, Str, (Str -> Str) -> Str
+added = |old, other, piece, style| {
+	shown = old.trim()
+	now = old.concat(piece).trim()
+	if now == shown {
+		""
+	} else if shown.is_empty() {
+		separator = if (other.trim().is_empty()) Ansi.clear_line else "\n\n"
+		separator.concat(style(now))
+	} else {
+		style(now.drop_prefix(shown))
+	}
+}
 
 ## ` at 12.5 tok/s`, or nothing if no time passed.
 speed : U64, F64 -> Str
@@ -200,15 +197,9 @@ tokens = |n|
 		"${(hundreds // 10).to_str()}.${(hundreds % 10).to_str()}k"
 	}
 
-expect
-	View.title({ model: { id: "a/b", name: "B", status: "loaded", context_size: Err(Unknown) }, folder: "C:\\x" })
-		== "${Ansi.bold("nido")}${dot}B${dot}${Ansi.dim("C:\\x")}\n${accent("/models")}${dot}${accent("/clear")}${dot}${accent("/exit")}${dot}${Ansi.dim("/help")}${dot}${Ansi.dim("/mode")}\n"
+# Tests
 
-expect View.unknown_command("/mode") == Ansi.dim("/mode is not available yet.")
-
-expect View.unknown_command("/foo") == Ansi.dim("Unknown command: /foo. Try /models, /clear or /exit.")
-
-## The text printed for a reply that arrives in these pieces.
+## The text printed for a reply that arrives in these (reasoning, content) pieces.
 printed = |pieces| {
 	var $reply = Chat.empty
 	var $out = ""
@@ -219,6 +210,23 @@ printed = |pieces| {
 	}
 	$out.concat(View.finish($reply))
 }
+
+no_text = { content: "", reasoning: "", tool_calls: [] }
+
+## The status line after an event with nothing shown yet.
+status = |progress| View.event(Streamed(Chat.empty, { delta: no_text, progress, timings: Err(NoTimings) }))
+
+# Start and commands
+
+expect
+	View.title({ model: { id: "a/b", name: "B", status: "loaded", context_size: Err(Unknown) }, folder: "C:\\x" })
+		== "${Ansi.bold("nido")}${dot}B${dot}${Ansi.dim("C:\\x")}\n${accent("/models")}${dot}${accent("/clear")}${dot}${accent("/exit")}${dot}${Ansi.dim("/help")}${dot}${Ansi.dim("/mode")}\n"
+
+expect View.unknown_command("/mode") == Ansi.dim("/mode is not available yet.")
+
+expect View.unknown_command("/foo") == Ansi.dim("Unknown command: /foo. Try /models, /clear or /exit.")
+
+# Streamed text
 
 expect printed([("", " Hi."), ("", " ")]) == "${Ansi.clear_line}Hi.\n\n"
 
@@ -233,24 +241,17 @@ expect printed([("\n", ""), ("", "")]) == Ansi.clear_line
 
 expect printed([]) == Ansi.clear_line
 
-expect View.tool_call({ id: "c1", name: "read_file", arguments: "{\"path\":\"src/main.roc\"}" }) == "${accent("› reading")} src/main.roc"
-
-expect View.tool_call({ id: "c1", name: "list_dir", arguments: "{}" }) == "${accent("› listing")} ."
-
-expect View.event(ToolCall({ id: "c1", name: "list_dir", arguments: "{}" })) == "${accent("› listing")} .\n"
-
 expect View.event(Replied(Chat.empty)) == Ansi.clear_line
 
-no_text = { content: "", reasoning: "", tool_calls: [] }
+expect View.event(Streamed(Chat.empty, { delta: { content: "Hi", reasoning: "", tool_calls: [] }, progress: Err(NoProgress), timings: Err(NoTimings) })) == "${Ansi.clear_line}Hi"
 
-## The status line after an event with nothing shown yet.
-status = |progress| View.event(Streamed(Chat.empty, { delta: no_text, progress, timings: Err(NoTimings) }))
+# Status line
 
 expect status(Err(NoProgress)) == "${Ansi.clear_line}${Ansi.dim("thinking…")}"
 
-# While reading the prompt, the share of the uncached tokens done.
 expect status(Ok({ total: 1335, cache: 0, processed: 819 })) == "${Ansi.clear_line}${Ansi.dim("reading prompt · 61%")}"
 
+# The share counts only the uncached tokens.
 expect status(Ok({ total: 1100, cache: 1000, processed: 1050 })) == "${Ansi.clear_line}${Ansi.dim("reading prompt · 50%")}"
 
 expect status(Ok({ total: 1100, cache: 1000, processed: 0 })) == "${Ansi.clear_line}${Ansi.dim("reading prompt · 0%")}"
@@ -264,8 +265,26 @@ expect {
 	View.event(Streamed(before, { delta: d, progress: Err(NoProgress), timings: Err(NoTimings) })) == "${Ansi.clear_line}${Ansi.dim("thinking…")}"
 }
 
-# Once text shows, events print the text.
-expect View.event(Streamed(Chat.empty, { delta: { content: "Hi", reasoning: "", tool_calls: [] }, progress: Err(NoProgress), timings: Err(NoTimings) })) == "${Ansi.clear_line}Hi"
+# Tool calls
+
+expect View.tool_call({ id: "c1", name: "read_file", arguments: "{\"path\":\"src/main.roc\"}" }) == "${accent("› reading")} src/main.roc"
+
+expect View.event(ToolCall({ id: "c1", name: "list_dir", arguments: "{}" })) == "${accent("› listing")} .\n"
+
+# Usage
+
+expect
+	View.usage(Ok({ generated: 250, generated_ms: 20000.0, prompt: 1030, prompt_ms: 200.0, context: 1280 }), Ok(32768))
+		== "${Ansi.dim("input 1030 tokens at 5150.0 tok/s · output 250 tokens at 12.5 tok/s · context 1.3k of 32.8k (3%)")}\n\n"
+
+# A fully cached prompt has no input; the context size may be unknown.
+expect
+	View.usage(Ok({ generated: 20, generated_ms: 1195.387, prompt: 0, prompt_ms: 0.0, context: 842 }), Err(Unknown))
+		== "${Ansi.dim("output 20 tokens at 16.7 tok/s · context 842")}\n\n"
+
+expect View.usage(Err(NoTimings), Ok(32768)) == ""
+
+# Models and errors
 
 expect
 	View.models("u", [{ id: "a/x", name: "A", status: "loaded", context_size: Err(Unknown) }, { id: "b", name: "b", status: "unloaded", context_size: Err(Unknown) }], "b")
@@ -274,30 +293,3 @@ expect
 expect View.models("u", [], "b") == "\nThe server at u lists no models.\n"
 
 expect View.error(BadStatus(404.U16, "gone")) == "The server answered 404: gone"
-
-## The new visible part of one kind of text after `piece` is added to `old`.
-## `other` is the other kind; if it has text, a blank line separates them.
-added : Str, Str, Str, (Str -> Str) -> Str
-added = |old, other, piece, style| {
-	shown = old.trim()
-	now = old.concat(piece).trim()
-	if now == shown {
-		""
-	} else if shown.is_empty() {
-		separator = if (other.trim().is_empty()) Ansi.clear_line else "\n\n"
-		separator.concat(style(now))
-	} else {
-		style(now.drop_prefix(shown))
-	}
-}
-
-expect
-	View.usage(Ok({ generated: 250, generated_ms: 20000.0, prompt: 1030, prompt_ms: 200.0, context: 1280 }), Ok(32768))
-		== "${Ansi.dim("input 1030 tokens at 5150.0 tok/s · output 250 tokens at 12.5 tok/s · context 1.3k of 32.8k (3%)")}\n\n"
-
-# A fully cached prompt has nothing to report; the context size may be unknown.
-expect
-	View.usage(Ok({ generated: 20, generated_ms: 1195.387, prompt: 0, prompt_ms: 0.0, context: 842 }), Err(Unknown))
-		== "${Ansi.dim("output 20 tokens at 16.7 tok/s · context 842")}\n\n"
-
-expect View.usage(Err(NoTimings), Ok(32768)) == ""

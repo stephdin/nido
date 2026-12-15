@@ -3,12 +3,10 @@ import ./Transport
 ## The model list: `GET /models` (llama.cpp router mode).
 Models :: [].{
 
-	## A model's id, display name, load status (`loaded`, `unloaded`, ...)
-	## and context size, known only while it is loaded.
+	## The context size is known only while the model is loaded.
 	Model : { id : Str, name : Str, status : Str, context_size : Try(U64, [Unknown]) }
 
-	## One entry of the response. `aliases` is missing on some servers, `meta`
-	## on unloaded models.
+	## `aliases` is missing on some servers, `meta` on unloaded models.
 	Entry := { id : Str, aliases : List(Str) ?? [], status : { value : Str }, meta : Try(Try({ n_ctx : U64 }, [Null]), [Missing]) }.{
 		is_eq : _
 		parser_for : _
@@ -17,18 +15,18 @@ Models :: [].{
 	request : Str -> Transport.Request
 	request = |base_url| { method: Get, url: "${base_url}/models", body: "" }
 
-	## Read the server's response to [request]. The name is the first alias, else the id.
+	## The name is the first alias, else the id.
 	parse_response : Transport.Response -> Try(List(Model), [BadStatus(U16, Str), InvalidJson(Str)])
 	parse_response = |response| {
 		if response.status != 200 {
 			return Err(BadStatus(response.status, response.body))
 		}
+
 		parsed : { data : List(Entry) }
 		parsed = Json.parse(response.body)?
 		Ok(parsed.data.map(|m| { id: m.id, name: m.aliases.first() ?? m.id, status: m.status.value, context_size: context_size(m.meta) }))
 	}
 
-	## The first loaded model.
 	first_loaded : List(Model) -> Try(Model, [NoneLoaded])
 	first_loaded = |models| models.keep_if(|m| m.status == "loaded").first().map_err(|_| NoneLoaded)
 }
@@ -38,6 +36,8 @@ context_size = |meta|
 		Ok(Ok({ n_ctx })) => Ok(n_ctx)
 		_ => Err(Unknown)
 	}
+
+# Tests
 
 model = |id, status| { id, name: id, status, context_size: Err(Unknown) }
 

@@ -5,21 +5,21 @@ import pf.Stdout
 import ./View
 import ../agent/Session
 
-## The `> ` loop: read a line, run a command or ask the model.
+## The `› ` loop: read a line, run a command or ask the model.
 Repl :: [].{
 	run! : Session.Deps => Try({}, _)
 	run! = |deps| {
 		var $messages = Session.new_history!(deps)
 		while True {
-			# HttpTransport acknowledges Ctrl+C during requests. This catches one
-			# pressed at any other moment, or the next read is interrupted too.
+			# A Ctrl+C left pending would interrupt the next read too.
 			_ = Signal.poll!()
 			Stdout.write!(View.prompt)?
+
 			match Stdin.line!().map_ok(Str.trim) {
 				Ok("/exit") => {
 					break
 				}
-				# Ctrl+C or Ctrl+D at the prompt: leave quietly, on a new line.
+				# Ctrl+C or Ctrl+D: leave quietly, on a new line.
 				Err(Interrupted) | Err(EndOfInput) => {
 					Stdout.line!("")?
 					break
@@ -47,8 +47,7 @@ Repl :: [].{
 	}
 }
 
-## Ask the model and print each step. Returns the new history, which stays
-## unchanged if a request failed.
+## Returns the new history, or the old one if a request failed.
 ask! = |deps, messages, prompt| {
 	match Session.ask!(deps, messages, prompt, |event| Stdout.write!(View.event(event)) ?? {}) {
 		Ok({ history, ending, usage }) => {

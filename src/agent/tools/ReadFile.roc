@@ -1,0 +1,81 @@
+import ./PathArg
+
+## The `read_file` tool.
+ReadFile :: [].{
+
+	## What `Tools.Files.read_file!` returns.
+	Outcome : Try(Str, [NotFound, IsADirectory, Other(Str)])
+
+	## Longer files are cut off, so small models keep room in their context.
+	max_lines : U64
+	max_lines = 300
+
+	definition : Str
+	definition = Json.to_str({
+		type: "function",
+		function: {
+			name: "read_file",
+			description: "Read a text file from the project. Use a path relative to the project root, like src/main.roc.",
+			parameters: {
+				type: "object",
+				properties: { path: { type: "string", description: "File path relative to the project root." } },
+				required: ["path"],
+			},
+		},
+	})
+
+	## The path to read, or the message for the model.
+	parse : Str -> Try(Str, Str)
+	parse = |arguments|
+		match PathArg.decode(arguments) {
+			Ok(path) => PathArg.check(path)
+			Err(_) => Err("Invalid arguments for read_file. Send {\"path\": \"<file>\"}.")
+		}
+
+	## The text the model gets back.
+	result : Str, Outcome -> Str
+	result = |path, outcome|
+		match outcome {
+			Ok(text) if text.trim().is_empty() => "The file ${path} is empty."
+			Ok(text) => cut_off(text)
+			Err(NotFound) => "File not found: ${path}."
+			Err(IsADirectory) => "${path} is a directory, not a file. Use list_dir to see what is in it."
+			Err(Other(message)) => "Could not read ${path}: ${message}."
+		}
+}
+
+## The first `max_lines` lines, and how many were left out.
+cut_off : Str -> Str
+cut_off = |text| {
+	lines = Str.split_on(text, "\n")
+	if lines.len() <= ReadFile.max_lines {
+		return text
+	}
+
+	kept = Str.join_with(lines.take_first(ReadFile.max_lines), "\n")
+	"${kept}\n[Cut off: showing ${ReadFile.max_lines.to_str()} of ${lines.len().to_str()} lines.]"
+}
+
+# Tests
+
+expect ReadFile.definition.starts_with("{\"function\":{\"description\":\"Read a text file")
+
+expect ReadFile.parse("{\"path\":\"src/main.roc\"}") == Ok("src/main.roc")
+
+expect ReadFile.parse("{\"path\":\"../x\"}").is_err()
+
+expect ReadFile.parse("{\"file\":\"a.roc\"}") == Err("The path is empty. Give a file path like src/main.roc.")
+
+expect ReadFile.parse("not json") == Err("Invalid arguments for read_file. Send {\"path\": \"<file>\"}.")
+
+expect ReadFile.result("a.roc", Ok("x = 1\n")) == "x = 1\n"
+
+expect ReadFile.result("a.roc", Ok("  \n")) == "The file a.roc is empty."
+
+expect ReadFile.result("a.roc", Err(NotFound)) == "File not found: a.roc."
+
+expect ReadFile.result("src", Err(IsADirectory)) == "src is a directory, not a file. Use list_dir to see what is in it."
+
+expect ReadFile.result("a.roc", Ok(Str.repeat("x\n", 300).concat("last"))) == "${Str.repeat("x\n", 300)}[Cut off: showing 300 of 301 lines.]"
+
+expect ReadFile.result("a.roc", Ok("a\nb")) == "a\nb"

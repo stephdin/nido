@@ -4,7 +4,7 @@ import http.Request
 import http.Response
 import ../llm/Transport
 
-## The real `send!` and `stream!` for `Transport.Client`, using basic-cli's Http.
+## `Transport.Client`'s `send!` and `stream!`, using basic-cli's Http.
 HttpTransport :: [].{
 	send! : Transport.Request => Try(Transport.Response, Str)
 	send! = |req| {
@@ -13,25 +13,24 @@ HttpTransport :: [].{
 		Ok({ status: Response.status(response), body })
 	}
 
-	## No idle timeout: loading a model or reading a long prompt can take
-	## minutes before the first token. On Ctrl+C it acknowledges the signal
-	## before returning `Interrupted`; while one is pending, every blocking
-	## call fails, printing included.
+	## No idle timeout: loading a model or reading a long prompt can take minutes.
 	stream! : Transport.Request => Try(Transport.Streamed, [Failed(Str), Interrupted])
 	stream! = |req| {
 		response = Http.send_streaming!(to_http(req), { idle_timeout: NoTimeout }) ? |err| stream_err!(req, err)
+
 		status = response.status()
 		if status != 200 {
 			bytes = response.read_to_end!(NoLimit) ? |err| stream_err!(req, err)
 			body = Str.from_utf8(bytes) ? |_| Failed(bad_utf8(req))
 			return Ok(Rejected({ status, body }))
 		}
+
 		chunks = response.chunks().map(
 			|item|
 				match item {
 					Ok(bytes) => Ok(bytes)
 					Err(Interrupted) => {
-						_ = Signal.poll!()
+						acknowledge!()
 						Err(Interrupted)
 					}
 					Err(HttpErr(err)) => Err(Failed("The answer from ${req.url} broke off: ${describe(HttpErr(err))}"))
@@ -40,6 +39,28 @@ HttpTransport :: [].{
 		Ok(Streaming(chunks))
 	}
 }
+
+## While a Ctrl+C is pending, every blocking call fails, printing included,
+## so it is acknowledged right where it is noticed.
+acknowledge! = || {
+	_ = Signal.poll!()
+}
+
+send_err! = |req, err| {
+	if err == Interrupted {
+		acknowledge!()
+	}
+	unreachable(req, err)
+}
+
+stream_err! = |req, err|
+	match err {
+		Interrupted => {
+			acknowledge!()
+			Interrupted
+		}
+		_ => Failed(unreachable(req, err))
+	}
 
 to_http = |req|
 	match req.method {
@@ -53,25 +74,9 @@ to_http = |req|
 
 unreachable = |req, err| "Could not reach ${req.url}: ${describe(err)}"
 
-send_err! = |req, err| {
-	if err == Interrupted {
-		_ = Signal.poll!()
-	}
-	unreachable(req, err)
-}
-
-stream_err! = |req, err|
-	match err {
-		Interrupted => {
-			_ = Signal.poll!()
-			Interrupted
-		}
-		_ => Failed(unreachable(req, err))
-	}
-
 bad_utf8 = |req| "The answer from ${req.url} is not valid UTF-8."
 
-## Readable text for an HTTP error. `Other` carries a UTF-8 message.
+## `Other` carries a UTF-8 message.
 describe = |err|
 	match err {
 		HttpErr(Other(bytes)) => Str.from_utf8(bytes) ?? "unknown error"

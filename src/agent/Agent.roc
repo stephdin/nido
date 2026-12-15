@@ -21,13 +21,12 @@ Agent :: [].{
 			GiveUp(reply.tool_calls)
 		}
 
-	## The tool result for calls that were not run.
+	## The result for tool calls past the limit.
 	not_run : Str
 	not_run = "Not run: the step limit is reached. Do not call more tools. Answer with what you have."
 
-	## The assistant message for a reply cut off by Ctrl+C: the answer so far
-	## and a note, so the model knows. Its tool calls may be incomplete and
-	## are dropped.
+	## A reply cut off by Ctrl+C: the answer so far, then a note for the model.
+	## Its tool calls may be incomplete, so they are dropped.
 	interrupted : Chat.Reply -> Chat.Message
 	interrupted = |reply| {
 		note = "[Interrupted by the user]"
@@ -35,12 +34,9 @@ Agent :: [].{
 		Assistant({ content: if (answer.is_empty()) note else "${answer}\n\n${note}", tool_calls: [] })
 	}
 
-	## Run the loop. `ports.complete!` sends the history with the tool
-	## definitions and returns the reply, its timings (collected per step) and
-	## whether Ctrl+C cut it off. `ports.run_tool!` runs one call and returns
-	## its result text; `on_tool_call!` lets the caller show each call.
-	## `ending` is `GaveUp` if the model kept calling tools past the limit,
-	## `Interrupted` on Ctrl+C; the history keeps everything up to there.
+	## Run the loop through `ports` (`complete!`, `run_tool!`, `on_tool_call!`).
+	## Returns the history, the timings of each step, and the `ending`:
+	## `Answered`, `GaveUp` (past the step limit) or `Interrupted`.
 	run! = |ports, history, tools, max| {
 		var $history = history
 		var $step = 0.U64
@@ -50,9 +46,11 @@ Agent :: [].{
 			if completed.interrupted {
 				return Ok({ history: $history.append(interrupted(completed.reply)), ending: Interrupted, timings: $timings })
 			}
+
 			reply = completed.reply
 			$timings = $timings.append(completed.timings)
 			$history = $history.append(Assistant({ content: reply.content, tool_calls: reply.tool_calls }))
+
 			match decide(reply, $step, max) {
 				Answer => {
 					return Ok({ history: $history, ending: Answered, timings: $timings })
@@ -76,6 +74,8 @@ Agent :: [].{
 	}
 }
 
+# Tests
+
 reply_with = |calls| { content: "", reasoning: "", tool_calls: calls }
 
 read = { id: "c1", name: "read_file", arguments: "{\"path\":\"a.roc\"}" }
@@ -92,5 +92,5 @@ expect Agent.decide(reply_with([read]), 9, 8) == GiveUp([read])
 
 expect Agent.interrupted({ content: "Hel", reasoning: "Hm", tool_calls: [] }) == Assistant({ content: "Hel\n\n[Interrupted by the user]", tool_calls: [] })
 
-# Interrupted before any answer text, maybe inside a tool call.
+# Before any answer text, maybe inside a tool call.
 expect Agent.interrupted(reply_with([{ id: "c1", name: "read_file", arguments: "{\"pa" }])) == Assistant({ content: "[Interrupted by the user]", tool_calls: [] })

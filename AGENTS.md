@@ -23,7 +23,11 @@ src/
     Llm.roc             public API: stream!, list_models!
   agent/                what makes nido an agent
     Prompt.roc          the system prompt, a template with the start time
-    Tools.roc           the Files port, tool definitions, argument and path checks, result texts; run!
+    Tools.roc           the Files port, the definitions list, run! (dispatch by name), summary for display
+    tools/              one pure module per tool
+      ReadFile.roc      definition, parse (arguments → path or message), result text
+      ListDir.roc       the same for list_dir
+      PathArg.roc       decoding `{"path"}` and the rule for allowed paths
     Agent.roc           the tool loop: pure decide, run! via ports
     Session.roc         the API for user interfaces: Ports, Deps, connect!, new_history!, ask! (reports Events), models!
   adapters/             driven side: implement the ports with basic-cli
@@ -44,6 +48,8 @@ Rules:
 - A port is defined by the module that uses it (`Transport.Client` in `llm/`, `Tools.Files` and `now!` in `agent/`); its adapter lives in `adapters/`. A new port (e.g. `approve!`) goes into `Session.Ports` and `Session.Deps`.
 - Only `main.roc` imports `adapters/`. `cli/` talks to the core only through `Session` (plus `llm/` and `agent/` types for display), and never decides anything: progress comes as `Session.Event`, which `View` renders.
 - Test pure functions with `expect`. An `expect` can't call an effectful function, not even with a fake port.
+- File layout: imports, a short `##` module doc, the exported block, private helpers, then `# Tests` at the end (test helpers included). Doc comments are one or two lines and say what the name doesn't.
+- A new tool gets its own module in `agent/tools/` (`definition`, `parse`, `result`, all pure) plus one branch in `Tools.run!`, a line in `Tools.definitions`, and its port function in `Tools.Files`.
 - Errors are tags (`TransportErr(Str)`, `BadStatus(U16, Str)`, `NoneLoaded`, ...). `View.error` turns them into text.
 - Tool results are always a sentence for the model, never empty. Paths must stay inside the project (no `..`, absolute paths, `~` or drive letters).
 

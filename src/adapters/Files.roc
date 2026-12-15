@@ -1,6 +1,6 @@
 import pf.Path
 
-## The real `Tools.Files` port: file access relative to the working directory.
+## `Tools.Files`: file access relative to the working directory.
 Files :: [].{
 	read_file! : Str => Try(Str, [NotFound, IsADirectory, Other(Str)])
 	read_file! = |path| {
@@ -17,7 +17,7 @@ Files :: [].{
 		}
 	}
 
-	## The entries of a directory, with their names only (no folder).
+	## Entry names only, without the folder.
 	list_dir! : Str => Try(List({ name : Str, is_dir : Bool }), [NotFound, NotADirectory, Other(Str)])
 	list_dir! = |path| {
 		dir = Path.utf8(path)
@@ -26,6 +26,7 @@ Files :: [].{
 			Ok(_) => return Err(NotADirectory)
 			Err(PathErr(err, _)) => return Err(if (err == NotFound) NotFound else Other(err.to_str()))
 		}
+
 		match Path.list!(dir) {
 			Ok(paths) => {
 				var $entries = []

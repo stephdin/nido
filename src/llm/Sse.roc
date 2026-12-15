@@ -1,16 +1,11 @@
-## Server-Sent Events, as OpenAI-compatible servers send them: one
-## `data: <json>` line per event, a blank line after each, and a final
-## `data: [DONE]`.
+## Server-Sent Events as OpenAI-compatible servers send them: `data: <json>`
+## lines with a blank line after each, ending with `data: [DONE]`.
 Sse :: [].{
 
-	## Add `bytes` to the unfinished `rest` of earlier chunks and return the
-	## data of every complete line, plus the new unfinished rest.
-	##
-	## Chunks may end anywhere, even inside a UTF-8 character, so lines are
-	## split as bytes and decoded only once complete. Lines other than `data:`
-	## (blank lines, `:` comments, `event:`, `id:`) and `[DONE]` are skipped.
-	## Each `data:` line counts as one event; these servers never split one
-	## over several lines.
+	## Add `bytes` to the unfinished `rest` and return the data of each complete
+	## line, plus the new rest. Lines are split as bytes and decoded once
+	## complete, since a chunk may end inside a UTF-8 character. Other lines
+	## (blank, `:` comments, `event:`, `id:`) and `[DONE]` are skipped.
 	feed : List(U8), List(U8) -> Try({ events : List(Str), rest : List(U8) }, [BadUtf8])
 	feed = |rest, bytes| {
 		all = rest.concat(bytes)
@@ -44,6 +39,7 @@ data = |bytes| {
 	if !text.starts_with("data:") {
 		return Ok(Skip)
 	}
+
 	payload = text.drop_prefix("data:").drop_prefix(" ")
 	if payload == "[DONE]" {
 		Ok(Skip)
@@ -51,6 +47,8 @@ data = |bytes| {
 		Ok(Event(payload))
 	}
 }
+
+# Tests
 
 feed_str = |rest, text| Sse.feed(Str.to_utf8(rest), Str.to_utf8(text))
 

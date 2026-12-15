@@ -3,8 +3,7 @@ import ../llm/Chat
 ## The system prompt: one short rule per line, for small models.
 Prompt :: [].{
 
-	## The system prompt for a conversation that starts at `now`, an ISO 8601
-	## UTC time like `2026-12-15T09:30:00Z`.
+	## The prompt for a conversation that starts at `now` (ISO 8601 UTC).
 	system : Str -> Str
 	system = |now|
 		[
@@ -17,10 +16,11 @@ Prompt :: [].{
 		]
 			|> Str.join_with("\n")
 
-	## The first message of every conversation.
 	system_message : Str -> Chat.Message
 	system_message = |now| System(system(now))
 }
+
+# Tests
 
 expect Prompt.system("2026-12-15T09:30:00Z").starts_with("You are nido")
 

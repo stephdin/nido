@@ -17,10 +17,11 @@ import ./cli/Ansi
 import ./cli/Repl
 import ./cli/View
 
-## The composition root: plug the adapters into the ports and start the REPL.
+## The composition root: plug the adapters into the ports, start the REPL.
 main! = |_args| {
 	# Ctrl+C interrupts the blocking call instead of ending the program.
 	Signal.catch!([Interrupt]) ?? {}
+
 	Stdout.write!(Ansi.clear_screen)?
 	deps = match start!() {
 		Ok(value) => value
@@ -29,6 +30,7 @@ main! = |_args| {
 			return Err(Exit(1))
 		}
 	}
+
 	folder =
 		match Env.cwd!() {
 			Ok(path) => Path.display(path)
