@@ -51,9 +51,11 @@ Repl :: [].{
 ## unchanged if a request failed.
 ask! = |deps, messages, prompt| {
 	match Session.ask!(deps, messages, prompt, |event| Stdout.write!(View.event(event)) ?? {}) {
-		Ok({ history, finished, usage }) => {
-			if !finished {
-				Stderr.line!(View.stopped)?
+		Ok({ history, ending, usage }) => {
+			match ending {
+				Answered => {}
+				GaveUp => Stderr.line!(View.stopped)?
+				Interrupted => Stdout.line!(View.interrupted)?
 			}
 			Stdout.write!(View.usage(usage, deps.model.context_size))?
 			Ok(history)

@@ -127,6 +127,9 @@ View :: [].{
 			}
 		}
 
+	interrupted : Str
+	interrupted = Ansi.dim("Interrupted.")
+
 	stopped : Str
 	stopped = "Stopped: the model kept calling tools after the step limit."
 
@@ -159,7 +162,6 @@ View :: [].{
 			TransportErr(msg) => msg
 			BadStatus(code, body) => "The server answered ${code.to_str()}: ${body}"
 			InvalidJson(msg) => "Could not decode the server's answer: ${msg}"
-			Interrupted(_) => Ansi.dim("Interrupted.")
 			Broken(_, Failed(msg)) => msg
 			Broken(_, InvalidJson(msg)) => "Could not decode the server's answer: ${msg}"
 			Broken(_, BadUtf8) => "The server's answer is not valid UTF-8."

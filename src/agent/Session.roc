@@ -44,8 +44,8 @@ Session :: [].{
 	models! : Deps => Try(List(Models.Model), [TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str)])
 	models! = |deps| Llm.list_models!(deps.client)
 
-	## Run the agent loop for one prompt. Returns the new history, whether
-	## the model finished within the step limit, and the usage.
+	## Run the agent loop for one prompt. Returns the new history, how the
+	## loop ended (see `Agent.run!`) and the usage.
 	ask! = |deps, messages, prompt, on_event!| {
 		ports = {
 			complete!: |history_so_far, tools| {
@@ -62,7 +62,7 @@ Session :: [].{
 			run_tool!: |call| Tools.run!(deps.files, call),
 		}
 		done = Agent.run!(ports, messages.append(User(prompt)), Tools.definitions, Agent.max_steps)?
-		Ok({ history: done.history, finished: done.finished, usage: usage(done.timings) })
+		Ok({ history: done.history, ending: done.ending, usage: usage(done.timings) })
 	}
 
 	## Add up the timings of each step. The context is the last step's.
@@ -93,18 +93,15 @@ Session :: [].{
 		match result {
 			Ok({ reply, .. }) => reply
 			Err(Broken(partial, _)) => partial
-			Err(Interrupted(partial)) => partial
 			Err(_) => Chat.empty
 		}
 }
 
 partial = { content: "Hel", reasoning: "", tool_calls: [] }
 
-expect Session.received(Ok({ reply: partial, timings: Err(NoTimings) })) == partial
+expect Session.received(Ok({ reply: partial, timings: Err(NoTimings), interrupted: True })) == partial
 
 expect Session.received(Err(Broken(partial, BadUtf8))) == partial
-
-expect Session.received(Err(Interrupted(partial))) == partial
 
 expect Session.received(Err(TransportErr("down"))) == Chat.empty
 
