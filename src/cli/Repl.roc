@@ -42,10 +42,11 @@ Repl :: [].{
 ## unchanged if a request failed.
 ask! = |deps, messages, prompt| {
 	match Session.ask!(deps, messages, prompt, |event| Stdout.write!(View.event(event)) ?? {}) {
-		Ok({ history, finished }) => {
+		Ok({ history, finished, usage }) => {
 			if !finished {
 				Stderr.line!(View.stopped)?
 			}
+			Stdout.write!(View.usage(usage, deps.model.context_size))?
 			Ok(history)
 		}
 		Err(err) => {

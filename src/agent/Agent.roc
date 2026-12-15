@@ -27,17 +27,21 @@ Agent :: [].{
 
 	## Run the loop. `ports.complete!` sends the history with the tool
 	## definitions, `ports.run_tool!` runs one call and returns its result text.
-	## `on_tool_call!` lets the caller show each call.
+	## `on_tool_call!` lets the caller show each call. `complete!` also returns
+	## timings, which `run!` collects per step.
 	## `finished` is `False` if the model kept calling tools past the limit.
 	run! = |ports, history, tools, max| {
 		var $history = history
 		var $step = 0.U64
+		var $timings = []
 		while True {
-			reply = (ports.complete!)($history, tools)?
+			completed = (ports.complete!)($history, tools)?
+			reply = completed.reply
+			$timings = $timings.append(completed.timings)
 			$history = $history.append(Assistant({ content: reply.content, tool_calls: reply.tool_calls }))
 			match decide(reply, $step, max) {
 				Answer => {
-					return Ok({ history: $history, finished: True })
+					return Ok({ history: $history, finished: True, timings: $timings })
 				}
 				RunTools(calls) => {
 					for call in calls {
@@ -50,7 +54,7 @@ Agent :: [].{
 				}
 				GiveUp(calls) => {
 					$history = $history.concat(calls.map(|call| Tool({ call_id: call.id, content: not_run })))
-					return Ok({ history: $history, finished: False })
+					return Ok({ history: $history, finished: False, timings: $timings })
 				}
 			}
 			$step = $step + 1

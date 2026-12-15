@@ -7,15 +7,12 @@ import ./Transport
 ## `client.send!`, so this module never touches the platform.
 Llm :: [].{
 
-	## Send the conversation and stream the model's next answer. Before each
-	## delta is added, `on_delta!` gets the reply so far and the delta, so the
-	## caller can print it. `tools` is a JSON array of tool definitions, or
-	## `""` for none.
-	##
-	## Errors after the stream has started are `Broken`, with the partial
-	## reply received until then.
-	stream! : Transport.Client, { model : Str, messages : List(Chat.Message), tools : Str }, (Chat.Reply, Chat.Delta => {}) => Try(Chat.Reply, [TransportErr(Str), BadStatus(U16, Str), Broken(Chat.Reply, [Failed(Str), Interrupted, InvalidJson(Str), BadUtf8])])
-	stream! = |client, input, on_delta!| {
+	## Send the conversation and stream the model's next answer. `on_event!`
+	## gets the reply so far and each event before it is added. `tools` is a
+	## JSON array of tool definitions, or `""` for none. Errors after the
+	## stream has started are `Broken`, with the partial reply.
+	stream! : Transport.Client, { model : Str, messages : List(Chat.Message), tools : Str }, (Chat.Reply, Chat.Event => {}) => Try({ reply : Chat.Reply, timings : Try(Chat.Timings, [NoTimings]) }, [TransportErr(Str), BadStatus(U16, Str), Broken(Chat.Reply, [Failed(Str), Interrupted, InvalidJson(Str), BadUtf8])])
+	stream! = |client, input, on_event!| {
 		streamed = (client.stream!)(Chat.request(client.base_url, input)) ? TransportErr
 		chunks =
 			match streamed {
@@ -26,6 +23,7 @@ Llm :: [].{
 			}
 		var $rest = []
 		var $reply = Chat.empty
+		var $timings = Err(NoTimings)
 		for! item in chunks {
 			bytes =
 				match item {
@@ -43,18 +41,21 @@ Llm :: [].{
 				}
 			$rest = fed.rest
 			for event in fed.events {
-				delta =
-					match Chat.parse_delta(event) {
-						Ok(d) => d
+				parsed =
+					match Chat.parse_event(event) {
+						Ok(e) => e
 						Err(err) => {
 							return Err(Broken($reply, err))
 						}
 					}
-				on_delta!($reply, delta)
-				$reply = Chat.apply($reply, delta)
+				on_event!($reply, parsed)
+				$reply = Chat.apply($reply, parsed.delta)
+				if parsed.timings.is_ok() {
+					$timings = parsed.timings
+				}
 			}
 		}
-		Ok($reply)
+		Ok({ reply: $reply, timings: $timings })
 	}
 
 	## The models the server offers.

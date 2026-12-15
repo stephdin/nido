@@ -29,6 +29,16 @@ Chat :: [].{
 	## `name`, the rest add pieces of `arguments`.
 	Delta : { content : Str, reasoning : Str, tool_calls : List({ index : U64, id : Str, name : Str, arguments : Str }) }
 
+	## How far llama.cpp has read the prompt, in tokens.
+	Progress : { total : U64, cache : U64, processed : U64 }
+
+	## llama.cpp's `timings`, sent with the last event of a reply.
+	Timings : { cached : U64, prompt : U64, prompt_ms : F64, generated : U64, generated_ms : F64 }
+
+	## One streamed event: a delta, plus the prompt progress or timings if
+	## llama.cpp sent them.
+	Event : { delta : Delta, progress : Try(Progress, [NoProgress]), timings : Try(Timings, [NoTimings]) }
+
 	## A field that may be missing or `null`. Json.parse can't apply a
 	## default for `null` yet (roc#13616), so it decodes like this and
 	## `value_or` picks the default.
@@ -47,6 +57,8 @@ Chat :: [].{
 		tool_calls : Field(List(CallFragment)),
 	}
 
+	RawTimings : { cache_n : U64, prompt_n : U64, prompt_ms : F64, predicted_n : U64, predicted_ms : F64 }
+
 	CallFragment : {
 		index : U64,
 		id : Field(Str),
@@ -61,7 +73,7 @@ Chat :: [].{
 		{
 			method: Post,
 			url: "${base_url}/chat/completions",
-			body: "{\"messages\":[${Str.join_with(messages.map(message_json), ",")}],\"model\":${Json.to_str(model)},\"stream\":true${tools_json}}",
+			body: "{\"messages\":[${Str.join_with(messages.map(message_json), ",")}],\"model\":${Json.to_str(model)},\"stream\":true,\"return_progress\":true${tools_json}}",
 		}
 	}
 
@@ -83,22 +95,31 @@ Chat :: [].{
 		}
 
 	## Decode the data of one streamed event. An event without choices (some
-	## servers send usage that way) is an empty delta.
-	parse_delta : Str -> Try(Delta, [InvalidJson(Str)])
-	parse_delta = |event| {
-		parsed : { choices : List({ delta : DeltaMessage }) }
+	## servers send usage that way) has an empty delta.
+	parse_event : Str -> Try(Event, [InvalidJson(Str)])
+	parse_event = |event| {
+		parsed : { choices : List({ delta : DeltaMessage }), prompt_progress : Field(Progress), timings : Field(RawTimings) }
 		parsed = Json.parse(event)?
-		match parsed.choices.first() {
-			Ok(choice) => {
-				d = choice.delta
-				Ok({
+		delta =
+			match parsed.choices.first() {
+				Ok({ delta: d }) => {
 					content: value_or(d.content, ""),
 					reasoning: value_or(d.reasoning_content, ""),
 					tool_calls: value_or(d.tool_calls, []).map(from_fragment),
-				})
+				}
+				Err(_) => { content: "", reasoning: "", tool_calls: [] }
 			}
-			Err(_) => Ok({ content: "", reasoning: "", tool_calls: [] })
-		}
+		progress =
+			match parsed.prompt_progress {
+				Ok(Ok(p)) => Ok(p)
+				_ => Err(NoProgress)
+			}
+		timings =
+			match parsed.timings {
+				Ok(Ok(t)) => Ok({ cached: t.cache_n, prompt: t.prompt_n, prompt_ms: t.prompt_ms, generated: t.predicted_n, generated_ms: t.predicted_ms })
+				_ => Err(NoTimings)
+			}
+		Ok({ delta, progress, timings })
 	}
 
 	## Add a delta to the reply received so far.
@@ -144,8 +165,8 @@ from_fragment = |f| {
 replay = |events| {
 	var $reply = Chat.empty
 	for event in events {
-		match Chat.parse_delta(event) {
-			Ok(delta) => {
+		match Chat.parse_event(event) {
+			Ok({ delta, .. }) => {
 				$reply = Chat.apply($reply, delta)
 			}
 			Err(_) => {}
@@ -154,18 +175,20 @@ replay = |events| {
 	$reply
 }
 
-expect Chat.parse_delta("{\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null}}]}") == Ok({ content: "", reasoning: "", tool_calls: [] })
+delta_of = |event| Chat.parse_event(event).map_ok(|e| e.delta)
 
-expect Chat.parse_delta("{\"choices\":[{\"delta\":{\"reasoning_content\":\" to\"}}]}") == Ok({ content: "", reasoning: " to", tool_calls: [] })
+expect delta_of("{\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null}}]}") == Ok({ content: "", reasoning: "", tool_calls: [] })
+
+expect delta_of("{\"choices\":[{\"delta\":{\"reasoning_content\":\" to\"}}]}") == Ok({ content: "", reasoning: " to", tool_calls: [] })
 
 # Some servers send `null` for fields they leave out.
-expect Chat.parse_delta("{\"choices\":[{\"delta\":{\"content\":\"a\",\"reasoning_content\":null,\"tool_calls\":null}}]}") == Ok({ content: "a", reasoning: "", tool_calls: [] })
+expect delta_of("{\"choices\":[{\"delta\":{\"content\":\"a\",\"reasoning_content\":null,\"tool_calls\":null}}]}") == Ok({ content: "a", reasoning: "", tool_calls: [] })
 
-expect Chat.parse_delta("{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":null,\"function\":{\"name\":null,\"arguments\":\"}\"}}]}}]}") == Ok({ content: "", reasoning: "", tool_calls: [{ index: 0, id: "", name: "", arguments: "}" }] })
+expect delta_of("{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":null,\"function\":{\"name\":null,\"arguments\":\"}\"}}]}}]}") == Ok({ content: "", reasoning: "", tool_calls: [{ index: 0, id: "", name: "", arguments: "}" }] })
 
-expect Chat.parse_delta("{\"choices\":[],\"usage\":{\"total_tokens\":3}}") == Ok({ content: "", reasoning: "", tool_calls: [] })
+expect delta_of("{\"choices\":[],\"usage\":{\"total_tokens\":3}}") == Ok({ content: "", reasoning: "", tool_calls: [] })
 
-expect Chat.parse_delta("{\"error\":{\"message\":\"boom\"}}").is_err()
+expect Chat.parse_event("{\"error\":{\"message\":\"boom\"}}").is_err()
 
 expect replay(["{\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}", "{\"choices\":[{\"delta\":{\"content\":\" there.\"}}]}"]) == { content: "Hi there.", reasoning: "", tool_calls: [] }
 
@@ -202,7 +225,7 @@ expect {
 
 expect {
 	request = Chat.request("http://x/v1", { model: "m", messages: [User("say \"hi\"")], tools: "" })
-	request == { method: Post, url: "http://x/v1/chat/completions", body: "{\"messages\":[{\"content\":\"say \\\"hi\\\"\",\"role\":\"user\"}],\"model\":\"m\",\"stream\":true}" }
+	request == { method: Post, url: "http://x/v1/chat/completions", body: "{\"messages\":[{\"content\":\"say \\\"hi\\\"\",\"role\":\"user\"}],\"model\":\"m\",\"stream\":true,\"return_progress\":true}" }
 }
 
 expect Chat.message_json(System("Be brief.")) == "{\"content\":\"Be brief.\",\"role\":\"system\"}"
@@ -217,4 +240,14 @@ expect {
 
 expect Chat.message_json(Tool({ call_id: "c1", content: "File not found: a.roc" })) == "{\"content\":\"File not found: a.roc\",\"role\":\"tool\",\"tool_call_id\":\"c1\"}"
 
-expect Chat.request("u", { model: "m", messages: [], tools: "[{}]" }).body == "{\"messages\":[],\"model\":\"m\",\"stream\":true,\"tools\":[{}]}"
+expect Chat.request("u", { model: "m", messages: [], tools: "[{}]" }).body == "{\"messages\":[],\"model\":\"m\",\"stream\":true,\"return_progress\":true,\"tools\":[{}]}"
+
+# Progress arrives with an empty delta while the prompt is read.
+expect Chat.parse_event("{\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content\":null}}],\"prompt_progress\":{\"total\":1335,\"cache\":0,\"processed\":819,\"time_ms\":14742}}").map_ok(|e| e.progress) == Ok(Ok({ total: 1335, cache: 0, processed: 819 }))
+
+# The last event of a real stream from llama.cpp.
+expect
+	Chat.parse_event("{\"choices\":[{\"finish_reason\":\"length\",\"index\":0,\"delta\":{}}],\"object\":\"chat.completion.chunk\",\"timings\":{\"cache_n\":0,\"prompt_n\":11,\"prompt_ms\":351.857,\"prompt_per_token_ms\":31.987000000000002,\"prompt_per_second\":31.262700472066776,\"predicted_n\":20,\"predicted_ms\":1195.387,\"predicted_per_token_ms\":62.91510526315789,\"predicted_per_second\":15.89443418742215}}").map_ok(|e| e.timings)
+		== Ok(Ok({ cached: 0, prompt: 11, prompt_ms: 351.857, generated: 20, generated_ms: 1195.387 }))
+
+expect Chat.parse_event("{\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}") == Ok({ delta: { content: "Hi", reasoning: "", tool_calls: [] }, progress: Err(NoProgress), timings: Err(NoTimings) })

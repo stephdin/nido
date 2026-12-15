@@ -14,7 +14,7 @@ Transport :: [].{
 	## `Rejected` with the status and the whole body.
 	Streamed : [Streaming(Chunks), Rejected(Response)]
 
-	## `base_url` is the OpenAI-compatible root, e.g. `http://localhost:9931/v1`.
+	## `base_url` is the OpenAI-compatible root, e.g. `http://127.0.0.1:9931/v1`.
 	## `send!` and `stream!` return `Err(message)` when the server can't be
 	## reached. `send!` waits for the whole body; `stream!` returns as soon as
 	## the status and headers arrive.

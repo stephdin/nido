@@ -8,7 +8,7 @@ Work only inside this repository. Don't read other projects or folders next to i
 
 ## Status
 
-On start, nido reads `nido.json`, fetches `/models` once, and uses the first loaded model (its first alias, else its id). The `› ` loop runs the agent loop for each line: streamed, full history, system prompt from `Prompt.system` (with the UTC time the conversation started), tools `read_file` and `list_dir`, at most `Agent.max_steps` (8) steps. It streams reasoning dimmed, then the answer, as they arrive, and prints one yellow `› reading <path>` / `› listing <path>` line per tool call. Commands: `/models`, `/clear` (resets the history to the system prompt), `/exit`. `/help` and `/mode` are shown dim as planned (`View.planned`); they and unknown `/commands` print a note instead of going to the model.
+On start, nido reads `nido.json`, fetches `/models` once, and uses the first loaded model (its first alias, else its id). The `› ` loop runs the agent loop for each line: streamed, full history, system prompt from `Prompt.system` (with the UTC time the conversation started), tools `read_file` and `list_dir`, at most `Agent.max_steps` (8) steps. Until text shows, a dim status line says what the server does: `waiting…`, `reading prompt · 61%`, `thinking…`. It streams reasoning dimmed, then the answer, as they arrive, and prints one yellow `› reading <path>` / `› listing <path>` line per tool call. After the answer, a dim line sums up all steps: `input` (prompt tokens read) and tok/s, `output` (tokens generated) and tok/s, context in use of the model's context size. Commands: `/models`, `/clear` (resets the history to the system prompt), `/exit`. `/help` and `/mode` are shown dim as planned (`View.planned`); they and unknown `/commands` print a note instead of going to the model.
 
 ## Layout
 
@@ -64,7 +64,12 @@ Commands ([Task](https://taskfile.dev)): `task dev`, `task check`, `task test`, 
 - `POST /models/load` (server root, not `/v1`) with `{"model": "<id>"}` loads a model.
 - Streaming (`"stream": true`): `data: {json}` lines, a blank line after each, then `data: [DONE]`. Each chunk has `choices[0].delta`; the first delta is `{"role":"assistant","content":null}`, then `reasoning_content` or `content` pieces; the last has `finish_reason` and an empty delta.
 - A reply with tool calls has `"content": ""` and `finish_reason: "tool_calls"`. Each call: `{ "id", "type": "function", "function": { "name", "arguments": "<JSON string>" } }`.
+- `"return_progress": true` adds `prompt_progress: { total, cache, processed, time_ms }` to chunks with an empty delta while the prompt is read: one at 0% when a slot starts, then one per batch (seconds apart on slow machines). `processed` runs from `cache` to `total`. The headers come with that first chunk, so before it the server is silent (connecting, queued, loading a model).
+- The last chunk has `timings`: `cache_n`, `prompt_n` (read, without the cache), `prompt_ms`, `predicted_n`, `predicted_ms` (and `*_per_second`). The context in use after a request is `cache_n + prompt_n + predicted_n`.
+- A loaded model's entry in `/v1/models` has `meta.n_ctx`, the context of one slot (the most one request can use); `context_length` is the training context. Unloaded models have no `meta`.
+- Without other output the server sends a `:` comment every 30 s (`--sse-ping-interval`); `Sse` skips it.
 - No API key is needed.
+- Use `127.0.0.1`, not `localhost`: llama.cpp listens on IPv4 only, and on Windows basic-cli tries `::1` first, which costs about 340 ms per request.
 
 ## Roadmap
 
@@ -74,7 +79,7 @@ Commands ([Task](https://taskfile.dev)): `task dev`, `task check`, `task test`, 
 
 ## Open questions
 
-- **Model loading.** The spinner stays until the first token, so loading and reading the prompt look the same. A `/models` check before every turn was dropped as too noisy. nido also refuses to start while a model is `loading`.
+- **Model loading.** Loading looks like `waiting…`: nothing arrives before a slot starts. A live elapsed time needs a timer, which basic-cli can't give while a call blocks; an idle timeout as a tick fails before the headers (see Idle timeouts). A `/models` check before every turn was dropped as too noisy. nido also refuses to start while a model is `loading`.
 - **Multiline input (postponed).** `Stdin.line!` sends every line as its own message, and Shift+Enter looks like Enter. Options, simplest first: a trailing `\` continues the line; a `"""` line starts and ends a block; bracketed paste (`ESC[?2004h`, untested on Windows); raw mode with our own line editor.
 
 ## Environment
@@ -88,7 +93,9 @@ The platform source is cached at `%LOCALAPPDATA%/roc/packages/9WyaGWRAjfxQYBS6Q1
 
 APIs for the roadmap: `Http.send_streaming!` (then `.chunks()`), `Cmd.capture!` / `Cmd.spawn!` (timeouts, stdin), `Signal.catch!` / `Signal.poll!` (Ctrl+C), `Tty.enable_raw_mode!` + `Stdin.bytes!` (single keys), `Path.write_utf8!`. Time: only `Utc.now!()` and `.to_iso_8601()`; there is no local time zone.
 
-For a line editor, [roc-ansi](https://github.com/lukewilliamboswell/roc-ansi) parses raw key presses. Untested with Roc 0.1.0; for colors, plain ANSI strings are enough.
+Idle timeouts: a `Timeout` while reading the body leaves the response usable (a new `chunks()` continues); one while waiting for the headers loses the request.
+
+For single keys or a line editor, [roc-ansi](https://github.com/lukewilliamboswell/roc-ansi) 0.14.0 (`ANSI.parse_raw_stdin`) is written for Roc 0.1.0.
 
 ## Roc 0.1.0: verified facts
 
@@ -110,7 +117,7 @@ Most material online uses older syntax. Avoid `when ... is`, `List Str`, `f arg`
 - **Strings:** no `"""` strings; use `Str.join_with(list, "\n")` (not `list.join_with`). `"\u(1b)"` escapes work. Interpolated values must already be `Str`.
 - **Records:** a one-field shorthand record needs a trailing comma: `{ path, }`.
 - **Builtins:** there is no `List.range`; `list.set(i, x)` returns a `Try`; `Str.repeat`, `.concat`, `Str.replace_each`, `Str.split_on`, `.contains`, `.keep_if`, `.take_first` work.
-- **Numbers:** literals default to `Dec`; write `404.U16` or `0.U64` where needed.
+- **Numbers:** literals default to `Dec`; write `404.U16`, `0.U64` or `0.F64` where needed. `F64` has no `round`; use `x.round_to_u64_try()` (rounds) or `x.to_u64_wrap()` (truncates). `Dec` has `round` and `round_to`.
 - **basic-cli:** `IOErr` is nominal; compare with `err == NotFound`, describe with `err.to_str()`. `Path.type!` gives `IsFile` / `IsDir` / ...; `Path.list!` returns full paths, so get names with `Path.display(Path.filename(p) ?? p)`.
 - **JSON:**
   - `Json.parse` / `Json.to_str` are built in. Unknown fields are ignored; a missing field fails.
