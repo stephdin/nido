@@ -12,9 +12,10 @@ Transport :: [].{
 
 	## `base_url` is the OpenAI-compatible root, e.g. `http://127.0.0.1:9931/v1`.
 	## `send!` waits for the whole body; `stream!` returns at the headers.
+	## `Unreachable`: no server answers at that address.
 	Client : {
 		base_url : Str,
-		send! : Request => Try(Response, Str),
+		send! : Request => Try(Response, [Unreachable, Failed(Str), Interrupted]),
 		stream! : Request => Try(Streamed, [Failed(Str), Interrupted]),
 	}
 }

@@ -10,11 +10,16 @@ import ../llm/Transport
 ## events, so an interface only reads input and prints.
 Session :: [].{
 
-	## The ports a session uses. `now!` gives the time as ISO 8601 UTC.
-	Ports : { client : Transport.Client, files : Tools.Files, now! : () => Str }
+	## The ports a session uses. `now!` gives the time as ISO 8601 UTC, `ms!`
+	## milliseconds for durations; `sleep!` fails with `Interrupted` on Ctrl+C.
+	Ports : { client : Transport.Client, files : Tools.Files, now! : () => Str, ms! : () => U64, sleep! : U64 => Try({}, [Interrupted]) }
 
 	## The ports plus the model in use.
-	Deps : { client : Transport.Client, files : Tools.Files, now! : () => Str, model : Models.Model }
+	Deps : { client : Transport.Client, files : Tools.Files, now! : () => Str, ms! : () => U64, sleep! : U64 => Try({}, [Interrupted]), model : Models.Model }
+
+	## While connecting: `ServerDown` once, then `StillDown` with the seconds
+	## waited after each check, `ServerUp` once it answers.
+	ConnectEvent : [ServerDown(Str), StillDown(U64), ServerUp]
 
 	## `Thinking` before each request, `Streamed` per event (with the reply
 	## before it), `Replied` with what arrived, even if the stream broke off.
@@ -28,15 +33,40 @@ Session :: [].{
 	new_history! : Deps => List(Chat.Message)
 	new_history! = |deps| [Prompt.system_message((deps.now!)())]
 
-	## Pick the loaded model.
-	connect! : Ports => Try(Deps, [TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str), NoneLoaded])
-	connect! = |ports| {
-		models = Llm.list_models!(ports.client)?
-		model = Models.first_loaded(models)?
-		Ok({ client: ports.client, files: ports.files, now!: ports.now!, model })
+	## Pick the loaded model. While no server answers, check every second
+	## until one does or Ctrl+C.
+	connect! : Ports, (ConnectEvent => {}) => Try(Deps, [TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str), NoneLoaded, Interrupted])
+	connect! = |ports, on_event!| {
+		var $down_since = Err(Up)
+		while True {
+			match Llm.list_models!(ports.client) {
+				Ok(models) => {
+					match $down_since {
+						Ok(_) => on_event!(ServerUp)
+						Err(Up) => {}
+					}
+					model = Models.first_loaded(models)?
+					return Ok({ client: ports.client, files: ports.files, now!: ports.now!, ms!: ports.ms!, sleep!: ports.sleep!, model })
+				}
+				Err(Unreachable(url)) => {
+					match $down_since {
+						Ok(since) => on_event!(StillDown(((ports.ms!)() - since) // 1000))
+						Err(Up) => {
+							on_event!(ServerDown(url))
+							$down_since = Ok((ports.ms!)())
+						}
+					}
+					(ports.sleep!)(1000)?
+				}
+				Err(TransportErr(msg)) => return Err(TransportErr(msg))
+				Err(BadStatus(code, body)) => return Err(BadStatus(code, body))
+				Err(InvalidJson(msg)) => return Err(InvalidJson(msg))
+				Err(Interrupted) => return Err(Interrupted)
+			}
+		}
 	}
 
-	models! : Deps => Try(List(Models.Model), [TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str)])
+	models! : Deps => Try(List(Models.Model), [Unreachable(Str), TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str), Interrupted])
 	models! = |deps| Llm.list_models!(deps.client)
 
 	## Run the agent loop for one prompt. Returns the history, the `ending`

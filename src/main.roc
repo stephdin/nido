@@ -23,9 +23,28 @@ main! = |_args| {
 	Signal.catch!([Interrupt]) ?? {}
 
 	Stdout.write!(Ansi.clear_screen)?
-	deps = match start!() {
+	config = match Config.load!() {
 		Ok(value) => value
 		Err(err) => {
+			Stderr.line!(View.error(err))?
+			return Err(Exit(1))
+		}
+	}
+
+	# The status line shows while connecting; the title or the error replaces it.
+	Stdout.write!(View.connecting(config.url))?
+	client = { base_url: config.url, send!: HttpTransport.send!, stream!: HttpTransport.stream! }
+	files = { read_file!: Files.read_file!, list_dir!: Files.list_dir! }
+	ports = { client, files, now!: Clock.now!, ms!: Clock.ms!, sleep!: Clock.sleep! }
+	deps = match Session.connect!(ports, |event| Stdout.write!(View.connect_event(event)) ?? {}) {
+		Ok(value) => value
+		# Ctrl+C: leave quietly, on a new line.
+		Err(Interrupted) => {
+			Stdout.line!("")?
+			return Ok({})
+		}
+		Err(err) => {
+			Stdout.line!(View.not_connected)?
 			Stderr.line!(View.error(err))?
 			return Err(Exit(1))
 		}
@@ -38,12 +57,4 @@ main! = |_args| {
 		}
 	Stdout.line!(View.title({ model: deps.model, folder }))?
 	Repl.run!(deps)
-}
-
-start! = || {
-	config = Config.load!()?
-	client = { base_url: config.url, send!: HttpTransport.send!, stream!: HttpTransport.stream! }
-	files = { read_file!: Files.read_file!, list_dir!: Files.list_dir! }
-	deps = Session.connect!({ client, files, now!: Clock.now! })?
-	Ok(deps)
 }

@@ -76,9 +76,16 @@ Llm :: [].{
 		Ok({ reply: $reply, timings: $timings, interrupted: False })
 	}
 
-	list_models! : Transport.Client => Try(List(Models.Model), [TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str)])
+	## `Unreachable` carries the base url.
+	list_models! : Transport.Client => Try(List(Models.Model), [Unreachable(Str), TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str), Interrupted])
 	list_models! = |client| {
-		response = (client.send!)(Models.request(client.base_url)) ? TransportErr
+		response =
+			match (client.send!)(Models.request(client.base_url)) {
+				Ok(r) => r
+				Err(Unreachable) => return Err(Unreachable(client.base_url))
+				Err(Failed(msg)) => return Err(TransportErr(msg))
+				Err(Interrupted) => return Err(Interrupted)
+			}
 		models = Models.parse_response(response)?
 		Ok(models)
 	}

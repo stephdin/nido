@@ -47,4 +47,4 @@ expect Config.parse("# nothing\n") == Err(MissingKey("url"))
 
 expect Config.parse("model_url = x") == Err(UnknownKey(1, "model_url"))
 
-expect Config.parse(template) == Ok({ url: "http://127.0.0.1:8080/v1" })
+expect Config.parse(template) == Ok({ url: "http://127.0.0.1:9931/v1" })

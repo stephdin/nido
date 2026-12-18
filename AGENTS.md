@@ -8,7 +8,7 @@ Work only inside this repository. Don't read other projects or folders next to i
 
 ## Status
 
-On start, nido reads `nido.conf` (creating it from `assets/default.conf` if missing), fetches `/models` once, and uses the first loaded model (its first alias, else its id). The `› ` loop runs the agent loop for each line: streamed, full history, system prompt from `Prompt.system` (with the UTC time the conversation started), tools `read_file` and `list_dir`, at most `Agent.max_steps` (8) steps. Until text shows, a dim status line says what the server does: `waiting…`, `reading prompt · 61%`, `thinking…`. It streams reasoning dimmed, then the answer, as they arrive, and prints one yellow `› reading <path>` / `› listing <path>` line per tool call. After the answer, a dim line sums up all steps: `input` (prompt tokens read) and tok/s, `output` (tokens generated) and tok/s, context in use of the model's context size. Ctrl+C stops the answer (dim `Interrupted.`); the history keeps the turn up to there, ending in an assistant message with the answer so far and `[Interrupted by the user]` (`Agent.interrupted`); at the prompt it exits quietly, like `/exit` and Ctrl+D. The start screen shows `nido · <model>`, the folder (dim) and a hint to `/help`. Commands: `/help` (lists commands and keys), `/models`, `/clear` (resets the history to the system prompt), `/exit`. Unknown `/commands` print a note instead of going to the model.
+On start, nido reads `nido.conf` (creating it from `assets/default.conf` if missing), fetches `/models` once, and uses the first loaded model (its first alias, else its id). The `› ` loop runs the agent loop for each line: streamed, full history, system prompt from `Prompt.system` (with the UTC time the conversation started), tools `read_file` and `list_dir`, at most `Agent.max_steps` (8) steps. Until text shows, a dim status line says what the server does: `waiting…`, `reading prompt · 61%`, `thinking…`. It streams reasoning dimmed, then the answer, as they arrive, and prints one yellow `› reading <path>` / `› listing <path>` line per tool call. After the answer, a dim line sums up all steps: `input` (prompt tokens read) and tok/s, `output` (tokens generated) and tok/s, context in use of the model's context size. Ctrl+C stops the answer (dim `Interrupted.`); the history keeps the turn up to there, ending in an assistant message with the answer so far and `[Interrupted by the user]` (`Agent.interrupted`); at the prompt it exits quietly, like `/exit` and Ctrl+D. The start screen shows `nido · connecting to <host>…` (dim) until `/models` answers. If no server answers, it says so and waits (`waiting for the server… 14s`, checking after a 1 s pause each time; Ctrl+C quits), then clears the screen. Then it shows `nido · <model>`, the folder (dim) and a hint to `/help`. Commands: `/help` (lists commands and keys), `/models`, `/clear` (resets the history to the system prompt), `/exit`. Unknown `/commands` print a note instead of going to the model.
 
 ## Layout
 
@@ -16,7 +16,7 @@ On start, nido reads `nido.conf` (creating it from `assets/default.conf` if miss
 src/
   main.roc              composition root: plugs the adapters into the ports, starts the REPL
   llm/                  a tiny AI-SDK-like library; all I/O through the Transport port
-    Transport.roc       port types: Request, Response, Chunks, Streamed, Client { base_url, send!, stream! }
+    Transport.roc       port types: Request, Response, Chunks, Streamed, Client { base_url, send!, stream! }; send! fails with Unreachable, Failed(Str) or Interrupted
     Chat.roc            streamed chat request, delta parsing, joining deltas into a Reply
     Models.roc          /models request + parsing, first_loaded
     Sse.roc             split streamed bytes into `data:` events, pure
@@ -35,7 +35,7 @@ src/
     Files.roc           Tools.Files (basic-cli Path)
     Config.roc          nido.conf: read, or create from assets/default.conf
     Conf.roc            the `key = value` format: parse, get, set; pure
-    Clock.roc           Session.Ports.now! (basic-cli Utc)
+    Clock.roc           Session.Ports.now!, ms!, sleep! (basic-cli Utc, Sleep)
   assets/               texts embedded at compile time (`import "..." as x : Str`)
     system.md           the system prompt; `{now}` becomes the start time
     default.conf        the nido.conf written on first start
@@ -103,7 +103,7 @@ The platform source is cached at `%LOCALAPPDATA%/roc/packages/9WyaGWRAjfxQYBS6Q1
 
 APIs for the roadmap: `Cmd.capture!` / `Cmd.spawn!` (timeouts, stdin), `Tty.enable_raw_mode!` + `Stdin.bytes!` (single keys), `Path.write_utf8!`. Time: only `Utc.now!()` and `.to_iso_8601()`; there is no local time zone.
 
-Ctrl+C: after `Signal.catch!([Interrupt])` (in `main.roc`), Ctrl+C makes the running blocking call return `Interrupted`: `send_streaming!` before the headers, a body chunk, `Stdin.line!`. It stays pending until `Signal.poll!()`, and meanwhile *every* blocking call fails with `Interrupted`, `Stdout`/`Stderr` writes included (a `?` on one then ends the program). So `HttpTransport` acknowledges it right where it returns `Interrupted`, and `Repl` polls before each prompt for one pressed at any other moment. In a console, Ctrl+C also reaches parent processes: `task` kills nido (`task: Signal received`), so try Ctrl+C with `dist/nido.exe` run directly.
+Ctrl+C: after `Signal.catch!([Interrupt])` (in `main.roc`), Ctrl+C makes the running blocking call return `Interrupted`: `send_streaming!` before the headers, a body chunk, `Stdin.line!`, `Sleep.millis!` (returns at once; after `Signal.poll!()` the next sleep runs normally). It stays pending until `Signal.poll!()`, and meanwhile *every* blocking call fails with `Interrupted`, `Stdout`/`Stderr` writes included (a `?` on one then ends the program). So `HttpTransport` acknowledges it right where it returns `Interrupted`, and `Repl` polls before each prompt for one pressed at any other moment. In a console, Ctrl+C also reaches parent processes: `task` kills nido (`task: Signal received`), so try Ctrl+C with `dist/nido.exe` run directly.
 
 Idle timeouts: a `Timeout` while reading the body leaves the response usable (a new `chunks()` continues); one while waiting for the headers loses the request.
 

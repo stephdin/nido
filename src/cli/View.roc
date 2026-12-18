@@ -7,11 +7,37 @@ import ../llm/Models
 ## Everything nido prints, as pure functions returning text.
 View :: [].{
 
-	## Name and model, the folder, then a hint.
+	## The name and a dim status line while nido connects. No newline: the
+	## title or `not_connected` replaces it.
+	connecting : Str -> Str
+	connecting = |url| "${Ansi.bold("nido")}${dot}${Ansi.dim("connecting to ${host(url)}…")}"
+
+	## Just the name, replacing the status line, before an error.
+	not_connected : Str
+	not_connected = "${Ansi.clear_line}${Ansi.bold("nido")}"
+
+	## Server down: the name (replacing the status line), what to do, and a
+	## waiting line that `StillDown` redraws. Back up: a clean screen.
+	connect_event : Session.ConnectEvent -> Str
+	connect_event = |e|
+		match e {
+			ServerDown(url) =>
+				[
+					not_connected,
+					"No llama.cpp server at ${url}",
+					Ansi.dim("Start llama-server, or change url in nido.conf."),
+					waiting_for_server(0),
+				]
+					|> Str.join_with("\n")
+			StillDown(seconds) => "${Ansi.clear_line}${waiting_for_server(seconds)}"
+			ServerUp => Ansi.clear_screen
+		}
+
+	## Name and model (replacing the status line), the folder, then a hint.
 	title : { model : Models.Model, folder : Str } -> Str
 	title = |{ model, folder }|
 		[
-			"${Ansi.bold("nido")}${dot}${model.name}",
+			"${Ansi.clear_line}${Ansi.bold("nido")}${dot}${model.name}",
 			Ansi.dim(folder),
 			"",
 			Ansi.dim("Type a message, or /help for commands."),
@@ -155,9 +181,11 @@ View :: [].{
 			BadConfig(UnknownKey(line, key)) => "${at_line(line)}: unknown setting ${key}."
 			BadConfig(DuplicateKey(line, key)) => "${at_line(line)}: ${key} is set twice."
 			BadConfig(MissingKey(key)) => "nido.conf: ${key} is missing."
+			Unreachable(url) => "No llama.cpp server at ${url}."
+			Interrupted => "Interrupted."
 			NoneLoaded => "No model is loaded. Load one on the server, then start nido again."
 			TransportErr(msg) => msg
-			BadStatus(code, body) => "The server answered ${code.to_str()}: ${body}"
+			BadStatus(code, body) => "The server answered ${status_code(code)}: ${body}"
 			InvalidJson(msg) => "Could not decode the server's answer: ${msg}"
 			Broken(_, Failed(msg)) => msg
 			Broken(_, InvalidJson(msg)) => "Could not decode the server's answer: ${msg}"
@@ -167,6 +195,19 @@ View :: [].{
 
 accent : Str -> Str
 accent = Ansi.yellow
+
+## `http://127.0.0.1:9931/v1` → `127.0.0.1:9931`.
+host : Str -> Str
+host = |url| {
+	rest = url.drop_prefix("http://").drop_prefix("https://")
+	Str.split_on(rest, "/").first() ?? rest
+}
+
+waiting_for_server : U64 -> Str
+waiting_for_server = |seconds| Ansi.dim("waiting for the server… ${seconds.to_str()}s (Ctrl+C to quit)")
+
+status_code : U16 -> Str
+status_code = |code| code.to_str()
 
 at_line : U64 -> Str
 at_line = |line| "nido.conf, line ${line.to_str()}"
@@ -236,7 +277,19 @@ status = |progress| View.event(Streamed(Chat.empty, { delta: no_text, progress, 
 
 expect
 	View.title({ model: { id: "a/b", name: "B", status: "loaded", context_size: Err(Unknown) }, folder: "C:\\x" })
-		== "${Ansi.bold("nido")}${dot}B\n${Ansi.dim("C:\\x")}\n\n${Ansi.dim("Type a message, or /help for commands.")}\n"
+		== "${Ansi.clear_line}${Ansi.bold("nido")}${dot}B\n${Ansi.dim("C:\\x")}\n\n${Ansi.dim("Type a message, or /help for commands.")}\n"
+
+expect View.connecting("http://127.0.0.1:9931/v1") == "${Ansi.bold("nido")}${dot}${Ansi.dim("connecting to 127.0.0.1:9931…")}"
+
+expect
+	View.connect_event(ServerDown("http://x/v1"))
+		== "${View.not_connected}\nNo llama.cpp server at http://x/v1\n${Ansi.dim("Start llama-server, or change url in nido.conf.")}\n${Ansi.dim("waiting for the server… 0s (Ctrl+C to quit)")}"
+
+expect View.connect_event(StillDown(14)) == "${Ansi.clear_line}${Ansi.dim("waiting for the server… 14s (Ctrl+C to quit)")}"
+
+expect host("https://example.org") == "example.org"
+
+expect host("127.0.0.1:9931/v1") == "127.0.0.1:9931"
 
 expect View.help.contains("${accent("/clear    ")}${Ansi.dim("start a new conversation")}")
 

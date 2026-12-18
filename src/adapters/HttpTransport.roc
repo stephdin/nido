@@ -6,10 +6,22 @@ import ../llm/Transport
 
 ## `Transport.Client`'s `send!` and `stream!`, using basic-cli's Http.
 HttpTransport :: [].{
-	send! : Transport.Request => Try(Transport.Response, Str)
+
+	## basic-cli reports a refused connection as `Other`, so `Other` and
+	## `NetworkError` count as unreachable.
+	send! : Transport.Request => Try(Transport.Response, [Unreachable, Failed(Str), Interrupted])
 	send! = |req| {
-		response = Http.send!(to_http(req), {}) ? |err| send_err!(req, err)
-		body = Str.from_utf8(Response.body(response)) ? |_| bad_utf8(req)
+		response =
+			match Http.send!(to_http(req), {}) {
+				Ok(r) => r
+				Err(Interrupted) => {
+					acknowledge!()
+					return Err(Interrupted)
+				}
+				Err(HttpErr(NetworkError)) | Err(HttpErr(Other(_))) => return Err(Unreachable)
+				Err(err) => return Err(Failed(unreachable(req, err)))
+			}
+		body = Str.from_utf8(Response.body(response)) ? |_| Failed(bad_utf8(req))
 		Ok({ status: Response.status(response), body })
 	}
 
@@ -44,13 +56,6 @@ HttpTransport :: [].{
 ## so it is acknowledged right where it is noticed.
 acknowledge! = || {
 	_ = Signal.poll!()
-}
-
-send_err! = |req, err| {
-	if err == Interrupted {
-		acknowledge!()
-	}
-	unreachable(req, err)
 }
 
 stream_err! = |req, err|

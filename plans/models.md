@@ -58,10 +58,10 @@ model = qwen3-8b
 - Blank lines, `#` comments, `key = value`. Keys and values are trimmed, values are raw text (no quotes).
 - Strict: any other line, or an unknown key, is an error with its line number. Later nested settings use dotted keys (`approval.read_file = allow`).
 - Parsing and `set(text, key, value)` are pure, in a new module, with tests. `set` replaces the key's line or appends one, so comments and order survive.
-- Missing `nido.conf`: nido creates it from a built-in template (`url = http://127.0.0.1:8080/v1`, llama-server's default port) and continues. The template is embedded with `import "…" as text`, so `nido.example.conf` isn't needed; `nido.json` and `nido.example.json` go away. `.gitignore`: `nido.conf`.
+- Missing `nido.conf`: nido creates it from a built-in template (`assets/default.conf`, `url = http://127.0.0.1:9931/v1`) and continues. The template is embedded with `import "…" as text`, so `nido.example.conf` isn't needed; `nido.json` and `nido.example.json` go away. `.gitignore`: `nido.conf`.
 - `Config.roc` (adapter) reads and writes the file; the parser stays out of the adapter.
 
-### 1. Show something right away
+### 1. Show something right away (done)
 
 Print the title before connecting, with a dim status line that is then replaced by the model name (the same trick as `waiting…` during an answer):
 
@@ -69,7 +69,7 @@ Print the title before connecting, with a dim status line that is then replaced 
 nido · connecting to 127.0.0.1:9931…
 ```
 
-### 2. A friendly message when the server is down, and wait instead of exiting
+### 2. A friendly message when the server is down, and wait instead of exiting (done)
 
 ```
 nido
@@ -78,7 +78,7 @@ Start llama-server, or change url in nido.conf.
 waiting for the server… 14s (Ctrl+C to quit)
 ```
 
-nido checks `/models` every 2 s and continues once the server answers. The counter updates on each check. The transport error becomes a tag like `Unreachable(url)` instead of a preformatted string, so that View can style it.
+nido checks `/models` with a 1 s pause between checks and continues once the server answers, on a cleared screen. The counter updates on each check; on Windows that is about every 3 s, since a refused connection takes 2 s. `send!` returns `Unreachable` for basic-cli's `NetworkError` and `Other` (a refused connection is `Other("client error (Connect)")`); other errors, like a bad url, still end nido at once. `Session.Ports` gained `ms!` and `sleep!` (both in `Clock.roc`).
 
 ### 3. Preferred model and picker at start
 
@@ -92,7 +92,6 @@ Do 0, then 1 and 2 (small, and they fix the bad first impression), then 3 and 4 
 
 ## What it touches
 
-- **New port `sleep!`** in `Session.Ports`, with a small adapter around basic-cli's `Sleep`. Check first: does Ctrl+C make `Sleep` return `Interrupted` like the other blocking calls, or does it wait the sleep out?
 - **New port to save the preferred model** (`save_model!`, adapter in `Config.roc`), called by Session after a successful load.
 - **`llm/Models.roc`.** A request for `/models/load`, which sits at the server root, so `/v1` is stripped from the url by a pure function. Deciding the start (use / wait / load / pick) and reading a load's status stay pure.
 - **Model as Repl state.** `Deps.model` is fixed at connect today.
