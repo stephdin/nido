@@ -1,6 +1,6 @@
 import ./PathArg
 
-## The `list_dir` tool.
+## The `list_dir` tool: its definition, the argument check and the text for the model.
 ListDir :: [].{
 
 	## One entry of a directory: its name (no folder) and its kind.
@@ -8,10 +8,6 @@ ListDir :: [].{
 
 	## What `Tools.Files.list_dir!` returns.
 	Outcome : Try(List(Entry), [NotFound, NotADirectory, Other(Str)])
-
-	## Longer listings are cut off.
-	max_entries : U64
-	max_entries = 200
 
 	definition : Str
 	definition = Json.to_str({
@@ -61,6 +57,10 @@ ListDir :: [].{
 		}
 }
 
+## Longer listings are cut off.
+max_entries : U64
+max_entries = 200
+
 ## What goes before each name: nothing for the root, else `path/`.
 dir_prefix : Str -> Str
 dir_prefix = |path| {
@@ -81,7 +81,7 @@ expect ListDir.parse("{\"path\":\"..\"}").is_err()
 
 expect ListDir.parse("not json") == Err("Invalid arguments for list_dir. Send {\"path\": \"<directory>\"}.")
 
-expect ListDir.result(".", Ok([{ name: "nido.json", is_dir: False }, { name: "src", is_dir: True }])) == "src/\nnido.json"
+expect ListDir.result(".", Ok([{ name: "nido.conf", is_dir: False }, { name: "src", is_dir: True }])) == "src/\nnido.conf"
 
 expect ListDir.result("src\\cli", Ok([{ name: "View.roc", is_dir: False }])) == "src/cli/View.roc"
 

@@ -8,35 +8,8 @@ Agent :: [].{
 	max_steps : U64
 	max_steps = 8
 
-	## What to do with a reply in round `step` (counting from 0).
-	decide : Chat.Reply, U64, U64 -> [Answer, RunTools(List(Chat.ToolCall)), StepLimit(List(Chat.ToolCall)), GiveUp(List(Chat.ToolCall))]
-	decide = |reply, step, max|
-		if reply.tool_calls.is_empty() {
-			Answer
-		} else if step < max {
-			RunTools(reply.tool_calls)
-		} else if step == max {
-			StepLimit(reply.tool_calls)
-		} else {
-			GiveUp(reply.tool_calls)
-		}
-
-	## The result for tool calls past the limit.
-	not_run : Str
-	not_run = "Not run: the step limit is reached. Do not call more tools. Answer with what you have."
-
-	## A reply cut off by Ctrl+C: the answer so far, then a note for the model.
-	## Its tool calls may be incomplete, so they are dropped.
-	interrupted : Chat.Reply -> Chat.Message
-	interrupted = |reply| {
-		note = "[Interrupted by the user]"
-		answer = reply.content.trim()
-		Assistant({ content: if (answer.is_empty()) note else "${answer}\n\n${note}", tool_calls: [] })
-	}
-
-	## Run the loop through `ports` (`complete!`, `run_tool!`, `on_tool_call!`).
-	## Returns the history, the timings of each step, and the `ending`:
-	## `Answered`, `GaveUp` (past the step limit) or `Interrupted`.
+	## Run the loop through `ports`. Returns the history, the timings of each step and the
+	## `ending`: `Answered`, `GaveUp` (past the step limit) or `Interrupted`.
 	run! = |ports, history, tools, max| {
 		var $history = history
 		var $step = 0.U64
@@ -74,23 +47,49 @@ Agent :: [].{
 	}
 }
 
+## What to do with a reply in round `step` (counting from 0).
+decide : Chat.Reply, U64, U64 -> [Answer, RunTools(List(Chat.ToolCall)), StepLimit(List(Chat.ToolCall)), GiveUp(List(Chat.ToolCall))]
+decide = |reply, step, max|
+	if reply.tool_calls.is_empty() {
+		Answer
+	} else if step < max {
+		RunTools(reply.tool_calls)
+	} else if step == max {
+		StepLimit(reply.tool_calls)
+	} else {
+		GiveUp(reply.tool_calls)
+	}
+
+## The result for tool calls past the limit.
+not_run : Str
+not_run = "Not run: the step limit is reached. Do not call more tools. Answer with what you have."
+
+## A reply cut off by Ctrl+C: the answer so far, then a note for the model.
+## Its tool calls may be incomplete, so they are dropped.
+interrupted : Chat.Reply -> Chat.Message
+interrupted = |reply| {
+	note = "[Interrupted by the user]"
+	answer = reply.content.trim()
+	Assistant({ content: if (answer.is_empty()) note else "${answer}\n\n${note}", tool_calls: [] })
+}
+
 # Tests
 
 reply_with = |calls| { content: "", reasoning: "", tool_calls: calls }
 
 read = { id: "c1", name: "read_file", arguments: "{\"path\":\"a.roc\"}" }
 
-expect Agent.decide(reply_with([]), 0, 8) == Answer
+expect decide(reply_with([]), 0, 8) == Answer
 
-expect Agent.decide(reply_with([read]), 0, 8) == RunTools([read])
+expect decide(reply_with([read]), 0, 8) == RunTools([read])
 
-expect Agent.decide(reply_with([read]), 7, 8) == RunTools([read])
+expect decide(reply_with([read]), 7, 8) == RunTools([read])
 
-expect Agent.decide(reply_with([read]), 8, 8) == StepLimit([read])
+expect decide(reply_with([read]), 8, 8) == StepLimit([read])
 
-expect Agent.decide(reply_with([read]), 9, 8) == GiveUp([read])
+expect decide(reply_with([read]), 9, 8) == GiveUp([read])
 
-expect Agent.interrupted({ content: "Hel", reasoning: "Hm", tool_calls: [] }) == Assistant({ content: "Hel\n\n[Interrupted by the user]", tool_calls: [] })
+expect interrupted({ content: "Hel", reasoning: "Hm", tool_calls: [] }) == Assistant({ content: "Hel\n\n[Interrupted by the user]", tool_calls: [] })
 
 # Before any answer text, maybe inside a tool call.
-expect Agent.interrupted(reply_with([{ id: "c1", name: "read_file", arguments: "{\"pa" }])) == Assistant({ content: "[Interrupted by the user]", tool_calls: [] })
+expect interrupted(reply_with([{ id: "c1", name: "read_file", arguments: "{\"pa" }])) == Assistant({ content: "[Interrupted by the user]", tool_calls: [] })

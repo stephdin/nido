@@ -1,5 +1,5 @@
 ## The line format of nido.conf: blank lines, `#` comments and `key = value` lines.
-## Pure; `Config` reads and writes the file.
+## Pure; `Config` gives the lines their meaning.
 KeyValue :: [].{
 
 	## A setting and its line number, counted from 1.

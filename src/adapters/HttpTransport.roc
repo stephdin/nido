@@ -19,7 +19,7 @@ HttpTransport :: [].{
 					return Err(Interrupted)
 				}
 				Err(HttpErr(NetworkError)) | Err(HttpErr(Other(_))) => return Err(Unreachable)
-				Err(err) => return Err(Failed(unreachable(req, err)))
+				Err(err) => return Err(Failed(failure(req, err)))
 			}
 		body = Str.from_utf8(Response.body(response)) ? |_| Failed(bad_utf8(req))
 		Ok({ status: Response.status(response), body })
@@ -64,7 +64,7 @@ stream_err! = |req, err|
 			acknowledge!()
 			Interrupted
 		}
-		_ => Failed(unreachable(req, err))
+		_ => Failed(failure(req, err))
 	}
 
 to_http = |req|
@@ -77,7 +77,7 @@ to_http = |req|
 				.with_body(Str.to_utf8(req.body))
 	}
 
-unreachable = |req, err| "Could not reach ${req.url}: ${describe(err)}"
+failure = |req, err| "Could not reach ${req.url}: ${describe(err)}"
 
 bad_utf8 = |req| "The answer from ${req.url} is not valid UTF-8."
 

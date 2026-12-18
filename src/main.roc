@@ -7,7 +7,7 @@ import pf.Signal
 import pf.Stderr
 import pf.Stdout
 import ./adapters/Clock
-import ./adapters/Config
+import ./adapters/ConfigFile
 import ./adapters/Files
 import ./adapters/HttpTransport
 import ./cli/Ansi
@@ -20,7 +20,7 @@ main! = |_args| {
 	Signal.catch!([Interrupt]) ?? {}
 
 	Stdout.write!(Ansi.clear_screen)?
-	config = match Config.load!() {
+	config = match ConfigFile.load!() {
 		Ok(value) => value
 		Err(err) => {
 			Stderr.line!(View.error(err))?
@@ -30,6 +30,6 @@ main! = |_args| {
 
 	client = { base_url: config.url, send!: HttpTransport.send!, stream!: HttpTransport.stream! }
 	files = { read_file!: Files.read_file!, list_dir!: Files.list_dir! }
-	ports = { client, files, now!: Clock.now!, ms!: Clock.ms!, sleep!: Clock.sleep!, save_model!: Config.save_model! }
+	ports = { client, files, now!: Clock.now!, ms!: Clock.ms!, sleep!: Clock.sleep!, save_model!: ConfigFile.save_model! }
 	Repl.run!(ports, config.model)
 }

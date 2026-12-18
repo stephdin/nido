@@ -1,14 +1,10 @@
 import ./PathArg
 
-## The `read_file` tool.
+## The `read_file` tool: its definition, the argument check and the text for the model.
 ReadFile :: [].{
 
 	## What `Tools.Files.read_file!` returns.
 	Outcome : Try(Str, [NotFound, IsADirectory, Other(Str)])
-
-	## Longer files are cut off, so small models keep room in their context.
-	max_lines : U64
-	max_lines = 300
 
 	definition : Str
 	definition = Json.to_str({
@@ -44,16 +40,20 @@ ReadFile :: [].{
 		}
 }
 
+## Longer files are cut off, so small models keep room in their context.
+max_lines : U64
+max_lines = 300
+
 ## The first `max_lines` lines, and how many were left out.
 cut_off : Str -> Str
 cut_off = |text| {
 	lines = Str.split_on(text, "\n")
-	if lines.len() <= ReadFile.max_lines {
+	if lines.len() <= max_lines {
 		return text
 	}
 
-	kept = Str.join_with(lines.take_first(ReadFile.max_lines), "\n")
-	"${kept}\n[Cut off: showing ${ReadFile.max_lines.to_str()} of ${lines.len().to_str()} lines.]"
+	kept = Str.join_with(lines.take_first(max_lines), "\n")
+	"${kept}\n[Cut off: showing ${max_lines.to_str()} of ${lines.len().to_str()} lines.]"
 }
 
 # Tests

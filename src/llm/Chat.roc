@@ -45,22 +45,6 @@ Chat :: [].{
 		}
 	}
 
-	## The fields differ per role, so each message is encoded on its own.
-	message_json : Message -> Str
-	message_json = |message|
-		match message {
-			System(content) => Json.to_str({ role: "system", content })
-			User(content) => Json.to_str({ role: "user", content })
-			Assistant({ content, tool_calls: [] }) => Json.to_str({ role: "assistant", content })
-			Assistant({ content, tool_calls }) =>
-				Json.to_str({
-					role: "assistant",
-					content,
-					tool_calls: tool_calls.map(|call| { id: call.id, type: "function", function: { name: call.name, arguments: call.arguments } }),
-				})
-			Tool({ call_id, content }) => Json.to_str({ role: "tool", tool_call_id: call_id, content })
-		}
-
 	## Decode the data of one streamed event. No choices means an empty delta.
 	parse_event : Str -> Try(Event, [InvalidJson(Str)])
 	parse_event = |event| {
@@ -90,7 +74,7 @@ Chat :: [].{
 		Ok({ delta, progress, timings })
 	}
 
-	## Add a delta to the reply so far.
+	## Tool call fragments with the same `index` join into one call.
 	apply : Reply, Delta -> Reply
 	apply = |reply, delta| {
 		var $calls = reply.tool_calls
@@ -125,6 +109,22 @@ Chat :: [].{
 	TimingsJson : { cache_n : U64, prompt_n : U64, prompt_ms : F64, predicted_n : U64, predicted_ms : F64 }
 }
 
+## The fields differ per role, so each message is encoded on its own.
+message_json : Message -> Str
+message_json = |message|
+	match message {
+		System(content) => Json.to_str({ role: "system", content })
+		User(content) => Json.to_str({ role: "user", content })
+		Assistant({ content, tool_calls: [] }) => Json.to_str({ role: "assistant", content })
+		Assistant({ content, tool_calls }) =>
+			Json.to_str({
+				role: "assistant",
+				content,
+				tool_calls: tool_calls.map(|call| { id: call.id, type: "function", function: { name: call.name, arguments: call.arguments } }),
+			})
+		Tool({ call_id, content }) => Json.to_str({ role: "tool", tool_call_id: call_id, content })
+	}
+
 value_or : Chat.Field(a), a -> a
 value_or = |field, default|
 	match field {
@@ -140,7 +140,7 @@ from_fragment = |f| {
 
 # Tests
 
-## Decode events and apply them in order.
+# Decode events and apply them in order.
 replay = |events| {
 	var $reply = Chat.empty
 	for event in events {
@@ -165,17 +165,17 @@ expect {
 
 expect Chat.request("u", { model: "m", messages: [], tools: "[{}]" }).body == "{\"messages\":[],\"model\":\"m\",\"stream\":true,\"return_progress\":true,\"tools\":[{}]}"
 
-expect Chat.message_json(System("Be brief.")) == "{\"content\":\"Be brief.\",\"role\":\"system\"}"
+expect message_json(System("Be brief.")) == "{\"content\":\"Be brief.\",\"role\":\"system\"}"
 
-expect Chat.message_json(Assistant({ content: "Hi.", tool_calls: [] })) == "{\"content\":\"Hi.\",\"role\":\"assistant\"}"
+expect message_json(Assistant({ content: "Hi.", tool_calls: [] })) == "{\"content\":\"Hi.\",\"role\":\"assistant\"}"
 
 expect {
 	call = { id: "c1", name: "read_file", arguments: "{\"path\":\"a.roc\"}" }
-	Chat.message_json(Assistant({ content: "", tool_calls: [call] }))
+	message_json(Assistant({ content: "", tool_calls: [call] }))
 		== "{\"content\":\"\",\"role\":\"assistant\",\"tool_calls\":[{\"function\":{\"arguments\":\"{\\\"path\\\":\\\"a.roc\\\"}\",\"name\":\"read_file\"},\"id\":\"c1\",\"type\":\"function\"}]}"
 }
 
-expect Chat.message_json(Tool({ call_id: "c1", content: "File not found: a.roc" })) == "{\"content\":\"File not found: a.roc\",\"role\":\"tool\",\"tool_call_id\":\"c1\"}"
+expect message_json(Tool({ call_id: "c1", content: "File not found: a.roc" })) == "{\"content\":\"File not found: a.roc\",\"role\":\"tool\",\"tool_call_id\":\"c1\"}"
 
 # parse_event
 

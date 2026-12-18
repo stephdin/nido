@@ -2,10 +2,8 @@
 ## lines with a blank line after each, ending with `data: [DONE]`.
 Sse :: [].{
 
-	## Add `bytes` to the unfinished `rest` and return the data of each complete
-	## line, plus the new rest. Lines are split as bytes and decoded once
-	## complete, since a chunk may end inside a UTF-8 character. Other lines
-	## (blank, `:` comments, `event:`, `id:`) and `[DONE]` are skipped.
+	## Add `bytes` to the unfinished `rest`: the data of each complete `data:` line, and
+	## the new rest. Split as bytes, since a chunk may end inside a UTF-8 character.
 	feed : List(U8), List(U8) -> Try({ events : List(Str), rest : List(U8) }, [BadUtf8])
 	feed = |rest, bytes| {
 		all = rest.concat(bytes)

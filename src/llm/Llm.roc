@@ -80,7 +80,7 @@ Llm :: [].{
 	load_model! : Transport.Client, Str => Try({}, [Unreachable(Str), TransportErr(Str), BadStatus(U16, Str), Interrupted])
 	load_model! = |client, id| {
 		response = send!(client, Models.load_request(client.base_url, id))?
-		Models.parse_load_response(response).map_err(|BadStatus(code, body)| BadStatus(code, body))
+		Models.parse_load_response(response)
 	}
 
 	## `Unreachable` carries the base url.

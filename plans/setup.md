@@ -42,9 +42,9 @@ Defaults: `allow` for `read_file` and `list_dir`, `ask` for the rest. The approv
 
 ### Where things live
 
-- Reading and writing the file stays in `adapters/Config.roc`, which gains a `save!`.
+- The keys and their defaults go in `config/Config.roc` (pure); reading and writing the file stays in `adapters/ConfigFile.roc`, which gains a `save!`.
 - The setup questions are terminal work, so they live in `cli/`, with all text in `View`.
-- The settings reach the core through `Session.Deps`: display preferences for View, approval for the agent.
+- The settings reach the core through `Session.Ports` / `Session.Active`: display preferences for View, approval for the agent.
 
 ## Order
 

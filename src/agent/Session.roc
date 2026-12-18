@@ -23,24 +23,23 @@ Session :: [].{
 	}
 
 	## The ports plus the model in use.
-	Deps : { ports : Ports, model : Models.Model }
+	Active : { ports : Ports, model : Models.Model }
 
-	## While nido waits. For the server: `ServerDown` once, `StillDown` with the
-	## seconds waited after each check, `ServerUp` once it answers. For a model:
-	## `Loading` with its name and the seconds waited.
+	## Waiting for the server (`ServerDown`, then `StillDown` after each check, then
+	## `ServerUp`) or for a model (`Loading`). The numbers are seconds waited.
 	WaitEvent : [ServerDown(Str), StillDown(U64), ServerUp, Loading(Str, U64)]
 
 	## `Thinking` before each request, `Streamed` per event (with the reply
 	## before it), `Replied` with what arrived, even if the stream broke off.
-	Event : [Thinking, Streamed(Chat.Reply, Chat.Event), Replied(Chat.Reply), ToolCall(Chat.ToolCall)]
+	AskEvent : [Thinking, Streamed(Chat.Reply, Chat.Event), Replied(Chat.Reply), ToolCall(Chat.ToolCall)]
 
 	## Tokens read and generated over all steps, and the context in use after the last.
 	Usage : { generated : U64, generated_ms : F64, prompt : U64, prompt_ms : F64, context : U64 }
 
 	## The system prompt with the current time. It stays the same for the
 	## whole conversation, so the server can reuse its cache.
-	new_history! : Deps => List(Chat.Message)
-	new_history! = |deps| [Prompt.system_message((deps.ports.now!)())]
+	new_history! : Active => List(Chat.Message)
+	new_history! = |active| [Prompt.system_message((active.ports.now!)())]
 
 	## The server's models. While no server answers, check every second until
 	## one does or Ctrl+C.
@@ -66,6 +65,7 @@ Session :: [].{
 					}
 					(ports.sleep!)(1000)?
 				}
+				# One by one: `Err(other)` would still include `Unreachable`.
 				Err(TransportErr(msg)) => return Err(TransportErr(msg))
 				Err(BadStatus(code, body)) => return Err(BadStatus(code, body))
 				Err(InvalidJson(msg)) => return Err(InvalidJson(msg))
@@ -101,9 +101,13 @@ Session :: [].{
 
 	## Load the model if needed, wait until it is loaded (checking every second),
 	## then save it as the preferred model. Ctrl+C stops the waiting, not the load.
-	use! : Ports, Models.Model, (WaitEvent => {}) => Try(Deps, [LoadFailed(Str), Unreachable(Str), TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str), Interrupted])
-	use! = |ports, model, on_event!| {
-		requested = model.status == "unloaded"
+	select! : Ports, Models.Model, (WaitEvent => {}) => Try(Active, [LoadFailed(Str), Unreachable(Str), TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str), Interrupted])
+	select! = |ports, model, on_event!| {
+		requested =
+			match model.status {
+				Unloaded => True
+				_ => False
+			}
 		if requested {
 			match Llm.load_model!(ports.client, model.id) {
 				Ok({}) => {}
@@ -134,70 +138,70 @@ Session :: [].{
 		}
 	}
 
-	## A load just `requested` may still show `unloaded` before the first check.
-	load_step : Models.Model, Bool -> [Ready, Wait, Failed]
-	load_step = |model, requested|
-		match model.status {
-			"loaded" => Ready
-			"loading" => Wait
-			_ => if (requested) Wait else Failed
-		}
-
 	models! : Ports => Try(List(Models.Model), [Unreachable(Str), TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str), Interrupted])
 	models! = |ports| Llm.list_models!(ports.client)
 
 	## Run the agent loop for one prompt. Returns the history, the `ending`
 	## (see `Agent.run!`) and the usage.
-	ask! = |deps, messages, prompt, on_event!| {
+	ask! = |active, messages, prompt, on_event!| {
 		ports = {
 			complete!: |history, tools| {
 				on_event!(Thinking)
 				result = Llm.stream!(
-					deps.ports.client,
-					{ model: deps.model.id, messages: history, tools },
+					active.ports.client,
+					{ model: active.model.id, messages: history, tools },
 					|before, event| on_event!(Streamed(before, event)),
 				)
 				on_event!(Replied(received(result)))
 				result
 			},
 			on_tool_call!: |call| on_event!(ToolCall(call)),
-			run_tool!: |call| Tools.run!(deps.ports.files, call),
+			run_tool!: |call| Tools.run!(active.ports.files, call),
 		}
 
 		done = Agent.run!(ports, messages.append(User(prompt)), Tools.definitions, Agent.max_steps)?
 		Ok({ history: done.history, ending: done.ending, usage: usage(done.timings) })
 	}
+}
 
-	## The timings of all steps added up. The context is the last step's.
-	usage : List(Try(Chat.Timings, [NoTimings])) -> Try(Usage, [NoTimings])
-	usage = |steps| {
-		var $total = Err(NoTimings)
-		for step in steps {
-			match step {
-				Ok(t) => {
-					u = $total ?? { generated: 0, generated_ms: 0, prompt: 0, prompt_ms: 0, context: 0 }
-					$total = Ok({
-						generated: u.generated + t.generated,
-						generated_ms: u.generated_ms + t.generated_ms,
-						prompt: u.prompt + t.prompt,
-						prompt_ms: u.prompt_ms + t.prompt_ms,
-						context: t.cached + t.prompt + t.generated,
-					})
-				}
-				Err(NoTimings) => {}
-			}
-		}
-		$total
+## A load just `requested` may still show `unloaded` before the first check.
+load_step : Models.Model, Bool -> [Ready, Wait, Failed]
+load_step = |model, requested|
+	match model.status {
+		Loaded => Ready
+		Loading => Wait
+		_ => if (requested) Wait else Failed
 	}
 
-	## What arrived of a reply: all of it, the part before a break, or nothing.
-	received = |result|
-		match result {
-			Ok({ reply, .. }) => reply
-			Err(Broken(partial, _)) => partial
-			Err(_) => Chat.empty
+## The timings of all steps added up. The context is the last step's.
+usage : List(Try(Chat.Timings, [NoTimings])) -> Try(Usage, [NoTimings])
+usage = |steps| {
+	var $total = Err(NoTimings)
+	for step in steps {
+		match step {
+			Ok(t) => {
+				u = $total ?? { generated: 0, generated_ms: 0, prompt: 0, prompt_ms: 0, context: 0 }
+				$total = Ok({
+					generated: u.generated + t.generated,
+					generated_ms: u.generated_ms + t.generated_ms,
+					prompt: u.prompt + t.prompt,
+					prompt_ms: u.prompt_ms + t.prompt_ms,
+					context: t.cached + t.prompt + t.generated,
+				})
+			}
+			Err(NoTimings) => {}
 		}
+	}
+	$total
 }
+
+## What arrived of a reply: all of it, the part before a break, or nothing.
+received = |result|
+	match result {
+		Ok({ reply, .. }) => reply
+		Err(Broken(partial, _)) => partial
+		Err(_) => Chat.empty
+	}
 
 # Tests
 
@@ -205,40 +209,40 @@ partial = { content: "Hel", reasoning: "", tool_calls: [] }
 
 step = |cached, prompt, generated| Ok({ cached, prompt, prompt_ms: 100.0, generated, generated_ms: 1000.0 })
 
-expect Session.received(Ok({ reply: partial, timings: Err(NoTimings), interrupted: True })) == partial
+expect received(Ok({ reply: partial, timings: Err(NoTimings), interrupted: True })) == partial
 
-expect Session.received(Err(Broken(partial, BadUtf8))) == partial
+expect received(Err(Broken(partial, BadUtf8))) == partial
 
-expect Session.received(Err(TransportErr("down"))) == Chat.empty
+expect received(Err(TransportErr("down"))) == Chat.empty
 
 expect
-	Session.usage([step(0, 1000, 50), Err(NoTimings), step(1050, 30, 200)])
+	usage([step(0, 1000, 50), Err(NoTimings), step(1050, 30, 200)])
 		== Ok({ generated: 250, generated_ms: 2000.0, prompt: 1030, prompt_ms: 200.0, context: 1280 })
 
-expect Session.usage([Err(NoTimings)]) == Err(NoTimings)
+expect usage([Err(NoTimings)]) == Err(NoTimings)
 
 m = |id, status| { id, name: id, status, context_size: Err(Unknown) }
 
-expect Session.start([m("a", "loaded"), m("b", "unloaded")], Ok("b")) == Ok(m("b", "unloaded"))
+expect Session.start([m("a", Loaded), m("b", Unloaded)], Ok("b")) == Ok(m("b", Unloaded))
 
-expect Session.start([m("a", "loaded")], Ok("gone")) == Err(Pick)
+expect Session.start([m("a", Loaded)], Ok("gone")) == Err(Pick)
 
-expect Session.start([m("a", "loaded")], Err(Unset)) == Err(Pick)
+expect Session.start([m("a", Loaded)], Err(Unset)) == Err(Pick)
 
-expect Session.choice([m("a", "loaded"), m("b", "loaded")], " 2 ") == Chosen(m("b", "loaded"))
+expect Session.choice([m("a", Loaded), m("b", Loaded)], " 2 ") == Chosen(m("b", Loaded))
 
-expect Session.choice([m("a", "loaded")], "") == Empty
+expect Session.choice([m("a", Loaded)], "") == Empty
 
-expect Session.choice([m("a", "loaded")], "0") == Invalid
+expect Session.choice([m("a", Loaded)], "0") == Invalid
 
-expect Session.choice([m("a", "loaded")], "2") == Invalid
+expect Session.choice([m("a", Loaded)], "2") == Invalid
 
-expect Session.choice([m("a", "loaded")], "a") == Invalid
+expect Session.choice([m("a", Loaded)], "a") == Invalid
 
-expect Session.load_step(m("a", "loaded"), False) == Ready
+expect load_step(m("a", Loaded), False) == Ready
 
-expect Session.load_step(m("a", "loading"), False) == Wait
+expect load_step(m("a", Loading), False) == Wait
 
-expect Session.load_step(m("a", "unloaded"), True) == Wait
+expect load_step(m("a", Unloaded), True) == Wait
 
-expect Session.load_step(m("a", "unloaded"), False) == Failed
+expect load_step(m("a", Unloaded), False) == Failed

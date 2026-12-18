@@ -1,0 +1,76 @@
+import pf.Stderr
+import pf.Stdout
+import ./Ansi
+import ./Picker
+import ./View
+import ../agent/Session
+
+## Start-up: wait for the server, then use the preferred model or let the user pick one.
+Start :: [].{
+
+	## Errors are printed here. `Quit` is Ctrl+C or Ctrl+D.
+	run! : Session.Ports, Try(Str, [Unset]) => Try(Session.Active, [Quit, Failed])
+	run! = |ports, preferred| {
+		Stdout.write!(View.connecting(ports.client.base_url)) ?? {}
+		models =
+			match Session.connect!(ports, on_wait!) {
+				Ok(list) => list
+				Err(Interrupted) => return Err(Quit)
+				Err(err) => {
+					Stdout.line!(View.not_connected) ?? {}
+					return failed!(err)
+				}
+			}
+
+		var $next = Session.start(models, preferred)
+		var $picked = False
+		while True {
+			model =
+				match $next {
+					Ok(m) => m
+					Err(Pick) => {
+						# The first time, the name replaces the connecting line.
+						if !$picked {
+							Stdout.write!(View.not_connected) ?? {}
+						}
+						$picked = True
+						match Picker.pick!(ports, Err(None)) {
+							Ok(m) => m
+							Err(Failed) => return Err(Failed)
+							Err(Quit) | Err(Cancelled) => return Err(Quit)
+						}
+					}
+				}
+
+			match Session.select!(ports, model, on_wait!) {
+				Ok(active) => {
+					# After a pick, the title starts on a clean screen.
+					if $picked {
+						Stdout.write!(Ansi.clear_screen) ?? {}
+					}
+					return Ok(active)
+				}
+				Err(Interrupted) => return Err(Quit)
+				Err(LoadFailed(name)) => {
+					Stdout.write!(Ansi.clear_line) ?? {}
+					Stderr.line!(View.error(LoadFailed(name))) ?? {}
+					$picked = True
+					$next = Err(Pick)
+				}
+				Err(err) => {
+					Stdout.write!(Ansi.clear_line) ?? {}
+					return failed!(err)
+				}
+			}
+		}
+	}
+
+	## Prints the status line for each `Session.WaitEvent`.
+	on_wait! : Session.WaitEvent => {}
+	on_wait! = |event| Stdout.write!(View.wait_event(event)) ?? {}
+}
+
+failed! = |err| {
+	Stderr.line!(View.error(err)) ?? {}
+	Err(Failed)
+}

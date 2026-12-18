@@ -3,8 +3,11 @@ import ./Transport
 ## The model list (`GET /models`) and loading a model (llama.cpp router mode).
 Models :: [].{
 
+	## `Other` holds a status this version doesn't know.
+	Status : [Loaded, Loading, Unloaded, Other(Str)]
+
 	## The context size is known only while the model is loaded.
-	Model : { id : Str, name : Str, status : Str, context_size : Try(U64, [Unknown]) }
+	Model : { id : Str, name : Str, status : Status, context_size : Try(U64, [Unknown]) }
 
 	## `aliases` is missing on some servers, `meta` on unloaded models.
 	Entry := { id : Str, aliases : List(Str) ?? [], status : { value : Str }, meta : Try(Try({ n_ctx : U64 }, [Null]), [Missing]) }.{
@@ -24,7 +27,7 @@ Models :: [].{
 
 		parsed : { data : List(Entry) }
 		parsed = Json.parse(response.body)?
-		Ok(parsed.data.map(|m| { id: m.id, name: m.aliases.first() ?? m.id, status: m.status.value, context_size: context_size(m.meta) }))
+		Ok(parsed.data.map(|m| { id: m.id, name: m.aliases.first() ?? m.id, status: status_of(m.status.value), context_size: context_size(m.meta) }))
 	}
 
 	find : List(Model), Str -> Try(Model, [Missing])
@@ -43,6 +46,15 @@ Models :: [].{
 root : Str -> Str
 root = |base_url| base_url.drop_suffix("/").drop_suffix("/v1")
 
+status_of : Str -> Models.Status
+status_of = |value|
+	match value {
+		"loaded" => Loaded
+		"loading" => Loading
+		"unloaded" => Unloaded
+		other => Other(other)
+	}
+
 context_size = |meta|
 	match meta {
 		Ok(Ok({ n_ctx })) => Ok(n_ctx)
@@ -58,9 +70,9 @@ expect {
 	body = "{\"object\":\"list\",\"data\":[{\"id\":\"a/b:Q8\",\"aliases\":[\"B\",\"B2\"],\"status\":{\"value\":\"loaded\",\"args\":[\"--jinja\"]},\"context_length\":262144,\"meta\":{\"n_ctx\":4096,\"n_ctx_train\":262144}},{\"id\":\"c\",\"aliases\":[],\"status\":{\"value\":\"unloaded\"}},{\"id\":\"d\",\"status\":{\"value\":\"unloaded\"}}]}"
 	Models.parse_response({ status: 200, body })
 		== Ok([
-			{ id: "a/b:Q8", name: "B", status: "loaded", context_size: Ok(4096) },
-			{ id: "c", name: "c", status: "unloaded", context_size: Err(Unknown) },
-			{ id: "d", name: "d", status: "unloaded", context_size: Err(Unknown) },
+			{ id: "a/b:Q8", name: "B", status: Loaded, context_size: Ok(4096) },
+			{ id: "c", name: "c", status: Unloaded, context_size: Err(Unknown) },
+			{ id: "d", name: "d", status: Unloaded, context_size: Err(Unknown) },
 		])
 }
 
@@ -68,9 +80,9 @@ expect Models.parse_response({ status: 500, body: "down" }) == Err(BadStatus(500
 
 expect Models.request("http://x/v1") == { method: Get, url: "http://x/v1/models", body: "" }
 
-expect Models.find([model("a", "unloaded"), model("b", "loaded")], "b") == Ok(model("b", "loaded"))
+expect Models.find([model("a", Unloaded), model("b", Loaded)], "b") == Ok(model("b", Loaded))
 
-expect Models.find([model("a", "unloaded")], "b") == Err(Missing)
+expect Models.find([model("a", Unloaded)], "b") == Err(Missing)
 
 expect Models.load_request("http://x/v1", "q") == { method: Post, url: "http://x/models/load", body: "{\"model\":\"q\"}" }
 

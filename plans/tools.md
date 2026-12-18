@@ -56,7 +56,7 @@ approval.run_command = ask
 
 ## Architecture
 
-- **New port `approve!`** in `Session.Ports` and `Session.Deps`. The CLI implements it: print the preview, read the answer.
+- **New port `approve!`** in `Session.Ports`. The CLI implements it: print the preview, read the answer.
 - **The decision is pure.** `Agent` decides whether a call needs asking from the tool, its setting and what was allowed this session, then calls `approve!` before `run_tool!`.
 - **Previews are View text,** pure and tested.
 - **Denied calls still get a tool result** (AGENTS.md rule: never empty).
