@@ -4,8 +4,8 @@ dist/
 .zig-cache/
 *.log
 
-# local config (copy nido.example.json)
-nido.json
+# local config (nido creates it on first start)
+nido.conf
 
 # editor and OS files
 .claude/settings.local.json

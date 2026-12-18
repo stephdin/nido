@@ -42,10 +42,14 @@ Every tool has one of three settings, including the read-only ones:
 - `ask`: the flow above.
 - `deny`: never runs. Leave the tool out of the tool definitions sent to the model, so a small model doesn't try it at all. If it calls the tool anyway, the result is "This tool is turned off."
 
-Defaults: `allow` for `read_file` and `list_dir`, `ask` for `write_file`, `edit_file` and `run_command`. Stored in `nido.json`:
+Defaults: `allow` for `read_file` and `list_dir`, `ask` for `write_file`, `edit_file` and `run_command`. Stored in `nido.conf`:
 
-```json
-"approval": { "read_file": "allow", "list_dir": "allow", "write_file": "ask", "edit_file": "ask", "run_command": "ask" }
+```
+approval.read_file = allow
+approval.list_dir = allow
+approval.write_file = ask
+approval.edit_file = ask
+approval.run_command = ask
 ```
 
 `/setup` asks for these; see [setup.md](setup.md). Until then everything uses the defaults.

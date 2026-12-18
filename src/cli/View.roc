@@ -149,8 +149,12 @@ View :: [].{
 
 	error = |err|
 		match err {
-			ConfigMissing => "Could not read nido.json. Copy nido.example.json to get started."
-			ConfigInvalid(msg) => "nido.json is invalid: ${msg}"
+			ConfigUnreadable(msg) => "Could not read nido.conf: ${msg}"
+			ConfigUnwritable(msg) => "Could not create nido.conf: ${msg}"
+			BadConfig(BadLine(line)) => "${at_line(line)}: write key = value, or start a comment with #."
+			BadConfig(UnknownKey(line, key)) => "${at_line(line)}: unknown setting ${key}."
+			BadConfig(DuplicateKey(line, key)) => "${at_line(line)}: ${key} is set twice."
+			BadConfig(MissingKey(key)) => "nido.conf: ${key} is missing."
 			NoneLoaded => "No model is loaded. Load one on the server, then start nido again."
 			TransportErr(msg) => msg
 			BadStatus(code, body) => "The server answered ${code.to_str()}: ${body}"
@@ -163,6 +167,9 @@ View :: [].{
 
 accent : Str -> Str
 accent = Ansi.yellow
+
+at_line : U64 -> Str
+at_line = |line| "nido.conf, line ${line.to_str()}"
 
 dot : Str
 dot = Ansi.dim(" · ")

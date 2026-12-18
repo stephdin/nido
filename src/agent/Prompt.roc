@@ -1,20 +1,12 @@
 import ../llm/Chat
+import "../assets/system.md" as template : Str
 
-## The system prompt: one short rule per line, for small models.
+## The system prompt from `assets/system.md`: one short rule per line, for small models.
 Prompt :: [].{
 
-	## The prompt for a conversation that starts at `now` (ISO 8601 UTC).
+	## The prompt for a conversation that starts at `now` (ISO 8601 UTC), filled in for `{now}`.
 	system : Str -> Str
-	system = |now|
-		[
-			"You are nido, a coding assistant in a terminal.",
-			"Answer briefly and directly.",
-			"Use plain text. Use Markdown only for code blocks.",
-			"Say so when you don't know something.",
-			"Reply in the language the user writes in.",
-			"The conversation started at ${now} (UTC).",
-		]
-			|> Str.join_with("\n")
+	system = |now| Str.replace_each(template, "{now}", now).trim()
 
 	system_message : Str -> Chat.Message
 	system_message = |now| System(system(now))

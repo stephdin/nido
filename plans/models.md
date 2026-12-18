@@ -45,7 +45,7 @@ The 2 s come from Windows, not nido (it retries a refused connection on localhos
 
 ## Steps
 
-### 0. Config file `nido.conf`
+### 0. Config file `nido.conf` (done)
 
 Replace `nido.json` with a line format of our own, no behaviour change:
 

@@ -42,7 +42,7 @@ main! = |_args| {
 
 start! = || {
 	config = Config.load!()?
-	client = { base_url: config.model_url, send!: HttpTransport.send!, stream!: HttpTransport.stream! }
+	client = { base_url: config.url, send!: HttpTransport.send!, stream!: HttpTransport.stream! }
 	files = { read_file!: Files.read_file!, list_dir!: Files.list_dir! }
 	deps = Session.connect!({ client, files, now!: Clock.now! })?
 	Ok(deps)

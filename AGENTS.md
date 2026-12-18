@@ -8,7 +8,7 @@ Work only inside this repository. Don't read other projects or folders next to i
 
 ## Status
 
-On start, nido reads `nido.json`, fetches `/models` once, and uses the first loaded model (its first alias, else its id). The `› ` loop runs the agent loop for each line: streamed, full history, system prompt from `Prompt.system` (with the UTC time the conversation started), tools `read_file` and `list_dir`, at most `Agent.max_steps` (8) steps. Until text shows, a dim status line says what the server does: `waiting…`, `reading prompt · 61%`, `thinking…`. It streams reasoning dimmed, then the answer, as they arrive, and prints one yellow `› reading <path>` / `› listing <path>` line per tool call. After the answer, a dim line sums up all steps: `input` (prompt tokens read) and tok/s, `output` (tokens generated) and tok/s, context in use of the model's context size. Ctrl+C stops the answer (dim `Interrupted.`); the history keeps the turn up to there, ending in an assistant message with the answer so far and `[Interrupted by the user]` (`Agent.interrupted`); at the prompt it exits quietly, like `/exit` and Ctrl+D. The start screen shows `nido · <model>`, the folder (dim) and a hint to `/help`. Commands: `/help` (lists commands and keys), `/models`, `/clear` (resets the history to the system prompt), `/exit`. Unknown `/commands` print a note instead of going to the model.
+On start, nido reads `nido.conf` (creating it from `assets/default.conf` if missing), fetches `/models` once, and uses the first loaded model (its first alias, else its id). The `› ` loop runs the agent loop for each line: streamed, full history, system prompt from `Prompt.system` (with the UTC time the conversation started), tools `read_file` and `list_dir`, at most `Agent.max_steps` (8) steps. Until text shows, a dim status line says what the server does: `waiting…`, `reading prompt · 61%`, `thinking…`. It streams reasoning dimmed, then the answer, as they arrive, and prints one yellow `› reading <path>` / `› listing <path>` line per tool call. After the answer, a dim line sums up all steps: `input` (prompt tokens read) and tok/s, `output` (tokens generated) and tok/s, context in use of the model's context size. Ctrl+C stops the answer (dim `Interrupted.`); the history keeps the turn up to there, ending in an assistant message with the answer so far and `[Interrupted by the user]` (`Agent.interrupted`); at the prompt it exits quietly, like `/exit` and Ctrl+D. The start screen shows `nido · <model>`, the folder (dim) and a hint to `/help`. Commands: `/help` (lists commands and keys), `/models`, `/clear` (resets the history to the system prompt), `/exit`. Unknown `/commands` print a note instead of going to the model.
 
 ## Layout
 
@@ -22,7 +22,7 @@ src/
     Sse.roc             split streamed bytes into `data:` events, pure
     Llm.roc             public API: stream!, list_models!
   agent/                what makes nido an agent
-    Prompt.roc          the system prompt, a template with the start time
+    Prompt.roc          the system prompt from assets/system.md, with the start time
     Tools.roc           the Files port, the definitions list, run! (dispatch by name), summary for display
     tools/              one pure module per tool
       ReadFile.roc      definition, parse (arguments → path or message), result text
@@ -33,8 +33,12 @@ src/
   adapters/             driven side: implement the ports with basic-cli
     HttpTransport.roc   Transport.Client's send! and stream! (basic-cli Http)
     Files.roc           Tools.Files (basic-cli Path)
-    Config.roc          nido.json
+    Config.roc          nido.conf: read, or create from assets/default.conf
+    Conf.roc            the `key = value` format: parse, get, set; pure
     Clock.roc           Session.Ports.now! (basic-cli Utc)
+  assets/               texts embedded at compile time (`import "..." as x : Str`)
+    system.md           the system prompt; `{now}` becomes the start time
+    default.conf        the nido.conf written on first start
   cli/                  driving side: the terminal interface
     Ansi.roc            escape codes
     View.roc            all printed text, including View.event for Session events; pure
@@ -62,7 +66,7 @@ Commands ([Task](https://taskfile.dev)): `task dev`, `task check`, `task test`, 
 - **Keep the core pure.** Request building, response decoding, the tool loop's decisions and all printed text are pure and tested.
 - **Use basic-cli.** Build a custom platform only if basic-cli lacks something concrete (e.g. sandboxing).
 - **Small local models.** Prompts and tool descriptions are short imperative lines, one rule each.
-- **Configuration.** `nido.json` (gitignored; copy `nido.example.json`): `{ "model_url": "http://.../v1" }`. The model is not configured; nido uses the loaded one.
+- **Configuration.** `nido.conf` (gitignored; created on first start): blank lines, `#` comments, `key = value` (values raw, trimmed). Strict: bad lines, unknown or repeated keys are errors with the line number. Nested settings use dotted keys. Only key today: `url = http://.../v1`. The model is not configured yet; nido uses the loaded one.
 
 ## llama.cpp server
 
@@ -81,7 +85,7 @@ Commands ([Task](https://taskfile.dev)): `task dev`, `task check`, `task test`, 
 ## Roadmap
 
 1. **More tools:** `write_file` / `edit_file`, `run_command`.
-2. **Approval:** between receiving a tool call and running it, through an `approve!` port (single key: y/n/a). A denied call still gets a result ("The user denied this command."). Later per tool in `nido.json`: `"approval": { "read_file": "allow", "run_command": "ask" }` with `allow` / `ask` / `deny`; unlisted tools default to `ask`, except read-only ones.
+2. **Approval:** between receiving a tool call and running it, through an `approve!` port (single key: y/n/a). A denied call still gets a result ("The user denied this command."). Later per tool in `nido.conf`: `approval.read_file = allow`, `approval.run_command = ask` with `allow` / `ask` / `deny`; unlisted tools default to `ask`, except read-only ones.
 
 ## Open questions
 
@@ -120,6 +124,7 @@ Most material online uses older syntax. Avoid `when ... is`, `List Str`, `f arg`
 - **Errors:**
   - `?` on a function's last expression is a type error; bind it and return `Ok(x)`, or use `.map_err`.
   - `expr ? Tag` wraps the error in a tag. `effect!(x) ?? {}` ignores an effect's error.
+- **Unannotated functions:** a method call on a tag payload (`BadLine(n) => n.to_str()`) fails at call sites that never pass that tag ("type never resolved"). Move it into an annotated helper (`at_line : U64 -> Str`).
 - **Tags are not functions:** write `map_ok(|x| ReadFile(x))`, not `map_ok(ReadFile)`.
 - **Ports:** pass functions in a record and call them as `(ports.send!)(req)`; the parentheses are required.
 - **Strings:** no `"""` strings; use `Str.join_with(list, "\n")` (not `list.join_with`). `"\u(1b)"` escapes work. Interpolated values must already be `Str`.
