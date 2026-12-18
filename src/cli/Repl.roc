@@ -7,15 +7,28 @@ import pf.Stdout
 import ./Ansi
 import ./ChatView
 import ./Picker
+import ./Setup
 import ./Start
 import ./View
 import ../agent/Session
 
 ## The `› ` loop: read a line, run a command or ask the model.
 Repl :: [].{
-	run! : Session.Ports, Try(Str, [Unset]) => Try({}, _)
-	run! = |ports, preferred| {
-		var $active = match Start.run!(ports, preferred) {
+
+	## `fresh`: there is no `nido.conf` yet, so the setup runs first.
+	run! : Session.Ports, { preferred : Try(Str, [Unset]), display : ChatView.Display, fresh : Bool } => Try({}, _)
+	run! = |given, start| {
+		ready = if (start.fresh) Setup.first!(given, start.display) else Ok({ ports: given, display: start.display })
+		{ ports, display } = match ready {
+			Ok(r) => r
+			Err(Quit) => {
+				Stdout.line!("")?
+				return Ok({})
+			}
+		}
+
+		var $display = display
+		var $active = match Start.run!(ports, start.preferred) {
 			Ok(active) => active
 			# Ctrl+C or Ctrl+D: leave quietly, on a new line.
 			Err(Quit) => {
@@ -52,16 +65,22 @@ Repl :: [].{
 				Ok("/model") => {
 					$active = switch!($active)?
 				}
-				Ok("/clear") => {
+				Ok("/setup") => {
+					changed = Setup.change!($active, $display)
+					$active = changed.active
+					$display = changed.display
+				}
+				Ok("/new") => {
 					$messages = Session.new_history!($active)
-					Stdout.line!(View.cleared)?
+					Stdout.write!(Ansi.clear_screen)?
+					Stdout.line!(View.title({ model: $active.model, folder }))?
 				}
 				Ok("") => {}
 				Ok(command) if command.starts_with("/") and !command.contains(" ") => {
 					Stdout.line!(View.unknown_command(command))?
 				}
 				Ok(prompt) => {
-					$messages = ask!($active, $messages, prompt)?
+					$messages = ask!($active, $display, $messages, prompt)?
 				}
 				Err(err) => {
 					return Err(err)
@@ -73,15 +92,17 @@ Repl :: [].{
 }
 
 ## Returns the new history, or the old one if a request failed.
-ask! = |active, messages, prompt| {
-	match Session.ask!(active, messages, prompt, |event| Stdout.write!(ChatView.event(event)) ?? {}) {
+ask! = |active, display, messages, prompt| {
+	match Session.ask!(active, messages, prompt, |event| Stdout.write!(ChatView.event(display.thinking, event)) ?? {}) {
 		Ok({ history, ending, usage }) => {
 			match ending {
 				Answered => {}
 				GaveUp => Stderr.line!(ChatView.stopped)?
 				Interrupted => Stdout.line!(ChatView.interrupted)?
 			}
-			Stdout.write!(ChatView.usage(usage, active.model.context_size))?
+			if display.statistics {
+				Stdout.write!(ChatView.usage(usage, active.model.context_size))?
+			}
 			Ok(history)
 		}
 		Err(err) => {

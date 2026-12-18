@@ -10,17 +10,22 @@ import ../llm/Transport
 ## comes as events, so an interface only reads input and prints.
 Session :: [].{
 
-	## The ports a session uses. `now!` gives the time as ISO 8601 UTC, `ms!`
-	## milliseconds for durations; `sleep!` fails with `Interrupted` on Ctrl+C.
-	## `save_model!` stores the preferred model.
+	## The ports a session uses. `client_for` makes a client for another server URL.
+	## `now!` gives the time as ISO 8601 UTC, `ms!` milliseconds for durations;
+	## `sleep!` fails with `Interrupted` on Ctrl+C. The `save_*!` write `nido.conf`.
 	Ports : {
 		client : Transport.Client,
+		client_for : Str -> Transport.Client,
 		files : Tools.Files,
 		now! : () => Str,
 		ms! : () => U64,
 		sleep! : U64 => Try({}, [Interrupted]),
 		save_model! : Str => Try({}, [SaveFailed(Str)]),
+		save_settings! : Settings => Try({}, [SaveFailed(Str)]),
 	}
+
+	## What `/setup` asks for. `statistics` shows the usage line after an answer.
+	Settings : { url : Str, statistics : Bool, thinking : [Full, Collapsed] }
 
 	## The ports plus the model in use.
 	Active : { ports : Ports, model : Models.Model }
@@ -31,7 +36,11 @@ Session :: [].{
 
 	## `Thinking` before each request, `Streamed` per event (with the reply
 	## before it), `Replied` with what arrived, even if the stream broke off.
-	AskEvent : [Thinking, Streamed(Chat.Reply, Chat.Event), Replied(Chat.Reply), ToolCall(Chat.ToolCall)]
+	AskEvent : [Thinking, Streamed(Chat.Reply, Chat.Event, Thought), Replied(Chat.Reply), ToolCall(Chat.ToolCall)]
+
+	## A step's reasoning so far: pieces received (about one token each) and
+	## milliseconds since the first.
+	Thought : { tokens : U64, ms : U64 }
 
 	## Tokens read and generated over all steps, and the context in use after the last.
 	Usage : { generated : U64, generated_ms : F64, prompt : U64, prompt_ms : F64, context : U64 }
@@ -82,16 +91,27 @@ Session :: [].{
 			Err(Unset) => Err(Pick)
 		}
 
-	## What the user typed in the picker: a listed number (from 1), nothing, or anything else.
-	choice : List(Models.Model), Str -> [Chosen(Models.Model), Empty, Invalid]
-	choice = |models, input| {
+	## A server URL as typed, with the gaps filled: `127.0.0.1:9931` →
+	## `http://127.0.0.1:9931/v1`. A URL with a path stays as it is.
+	server_url : Str -> Str
+	server_url = |input| {
+		text = input.trim()
+		url = if (text.contains("://")) text else "http://${text}"
+		host_and_path = (Str.split_on(url, "://").get(1) ?? "").drop_suffix("/")
+		has_path = host_and_path.contains("/")
+		if (has_path) url else "${url.drop_suffix("/")}/v1"
+	}
+
+	## What the user typed at a numbered list: a listed number (from 1), nothing, or anything else.
+	choice : List(item), Str -> [Chosen(item), Empty, Invalid]
+	choice = |items, input| {
 		text = input.trim()
 		if text.is_empty() {
 			return Empty
 		}
 		match U64.from_str(text) {
 			Ok(n) if n >= 1 =>
-				match models.get(n - 1) {
+				match items.get(n - 1) {
 					Ok(m) => Chosen(m)
 					Err(_) => Invalid
 				}
@@ -150,7 +170,13 @@ Session :: [].{
 				result = Llm.stream!(
 					active.ports.client,
 					{ model: active.model.id, messages: history, tools },
-					|before, event| on_event!(Streamed(before, event)),
+					{ tokens: 0, since: Err(NotYet) },
+					|counted, before, event| {
+						now = (active.ports.ms!)()
+						next = count(counted, event.delta, now)
+						on_event!(Streamed(before, event, thought(next, now)))
+						next
+					},
 				)
 				on_event!(Replied(received(result)))
 				result
@@ -171,6 +197,25 @@ load_step = |model, requested|
 		Loaded => Ready
 		Loading => Wait
 		_ => if (requested) Wait else Failed
+	}
+
+## A step's reasoning pieces so far, and when the first arrived.
+Counted : { tokens : U64, since : Try(U64, [NotYet]) }
+
+## Counts a delta with reasoning; the time starts with the first.
+count : Counted, Chat.Delta, U64 -> Counted
+count = |counted, delta, now|
+	if delta.reasoning.is_empty() {
+		counted
+	} else {
+		{ tokens: counted.tokens + 1, since: Ok(counted.since ?? now) }
+	}
+
+thought : Counted, U64 -> Thought
+thought = |counted, now|
+	match counted.since {
+		Ok(since) => { tokens: counted.tokens, ms: now - since }
+		Err(NotYet) => { tokens: counted.tokens, ms: 0 }
 	}
 
 ## The timings of all steps added up. The context is the last step's.
@@ -220,6 +265,27 @@ expect
 		== Ok({ generated: 250, generated_ms: 2000.0, prompt: 1030, prompt_ms: 200.0, context: 1280 })
 
 expect usage([Err(NoTimings)]) == Err(NoTimings)
+
+# A delta with only reasoning.
+reasoning = |text| { content: "", reasoning: text, tool_calls: [] }
+
+expect count({ tokens: 0, since: Err(NotYet) }, reasoning("Hm"), 500) == { tokens: 1, since: Ok(500) }
+
+expect count({ tokens: 1, since: Ok(500) }, reasoning(" ok"), 900) == { tokens: 2, since: Ok(500) }
+
+expect count({ tokens: 2, since: Ok(500) }, { content: "Hi", reasoning: "", tool_calls: [] }, 950) == { tokens: 2, since: Ok(500) }
+
+expect thought({ tokens: 2, since: Ok(500) }, 2600) == { tokens: 2, ms: 2100 }
+
+expect thought({ tokens: 0, since: Err(NotYet) }, 2600) == { tokens: 0, ms: 0 }
+
+expect Session.server_url("127.0.0.1:9931") == "http://127.0.0.1:9931/v1"
+
+expect Session.server_url(" http://host:9931/ ") == "http://host:9931/v1"
+
+expect Session.server_url("https://example.com/api/v1") == "https://example.com/api/v1"
+
+expect Session.server_url("http://192.168.2.153:9931/v1") == "http://192.168.2.153:9931/v1"
 
 m = |id, status| { id, name: id, status, context_size: Err(Unknown) }
 

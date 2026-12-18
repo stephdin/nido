@@ -73,6 +73,72 @@ View :: [].{
 		Str.join_with($lines.append(Ansi.dim(hint)), "\n")
 	}
 
+	## The heading of `/setup` and the setup on first start.
+	setup_title : Str
+	setup_title =
+		[
+			"${Ansi.bold("nido")}${dot}${Ansi.dim("setup")}",
+			Ansi.dim("Enter keeps the current value, Ctrl+C cancels."),
+		]
+			|> Str.join_with("\n")
+
+	url_question : Str -> Str
+	url_question = |current| "\nllama.cpp server url ${Ansi.dim("(Enter keeps ${current})")}"
+
+	## The prompt for every setup question.
+	setup_prompt : Str
+	setup_prompt = "${Ansi.dim("setup")} ${accent("›")} "
+
+	## A status line, no newline: `connected` or a wait event replaces it.
+	checking : Str -> Str
+	checking = |url| Ansi.dim("checking ${host(url)}…")
+
+	connected : Str, U64 -> Str
+	connected = |url, count| {
+		unit = if (count == 1) "model" else "models"
+		"${Ansi.clear_line}${Ansi.dim("Connected to ${url} · ${count.to_str()} ${unit}.")}"
+	}
+
+	## Like `wait_event`, but Ctrl+C goes back to the url question.
+	setup_wait_event : Session.WaitEvent -> Str
+	setup_wait_event = |e|
+		match e {
+			ServerDown(url) => "${Ansi.clear_line}No llama.cpp server at ${url}\n${waiting_in_setup(0)}"
+			StillDown(seconds) => "${Ansi.clear_line}${waiting_in_setup(seconds)}"
+			ServerUp | Loading(_, _) => Ansi.clear_line
+		}
+
+	## The setup's lists: the question, then label, note and value of each option.
+	statistics_options : { question : Str, items : List((Str, Str, Bool)) }
+	statistics_options = { question: "show statistics after answer", items: [("yes", "", True), ("no", "", False)] }
+
+	thinking_options : { question : Str, items : List((Str, Str, [Full, Collapsed])) }
+	thinking_options = {
+		question: "thinking",
+		items: [("full", "reasoning streams dimmed", Full), ("collapsed", "one line shows progress", Collapsed)],
+	}
+
+	## A setup question as a numbered list: label, dim note, `•` before the current label.
+	options : Str, List((Str, Str)), Str -> Str
+	options = |question, items, current| {
+		label_width = widest(items.map(|(label, _)| label))
+		var $lines = ["", question]
+		var $n = 0.U64
+		for (label, note) in items {
+			$n = $n + 1
+			marker = if (label == current) accent("•") else " "
+			text = if (note.is_empty()) label else "${pad_right(label, label_width)}  ${Ansi.dim(note)}"
+			$lines = $lines.append("${marker} ${$n.to_str()}  ${text}")
+		}
+		Str.join_with($lines, "\n")
+	}
+
+	setup_canceled : Str
+	setup_canceled = Ansi.dim("Setup canceled.")
+
+	settings_saved : Str
+	settings_saved = Ansi.dim("Settings saved in nido.conf.")
+
 	## Unlike the chat prompt, so it's clear the line goes to the picker.
 	pick_prompt : Str
 	pick_prompt = "${Ansi.dim("model")} ${accent("›")} "
@@ -87,6 +153,10 @@ View :: [].{
 	switched : Str -> Str
 	switched = |name| "${Ansi.clear_line}${Ansi.dim("Switched to ${name}. The conversation continues.")}"
 
+	## After `/setup` moved to a new server that has the current model too.
+	moved : Str, Str -> Str
+	moved = |name, url| "${Ansi.clear_line}${Ansi.dim("Using ${name} at ${host(url)}. The conversation continues.")}"
+
 	already_using : Str -> Str
 	already_using = |name| Ansi.dim("Already using ${name}.")
 
@@ -100,8 +170,9 @@ View :: [].{
 		row = |name, text| "  ${accent(pad_right(name, 10))}${Ansi.dim(text)}"
 		[
 			"",
+			row("/new", "start a new conversation"),
 			row("/model", "pick another model"),
-			row("/clear", "start a new conversation"),
+			row("/setup", "change the settings"),
 			row("/help", "show this"),
 			row("/exit", "quit"),
 			row("Ctrl+C", "stop an answer, or quit at the prompt"),
@@ -116,22 +187,19 @@ View :: [].{
 	prompt : Str
 	prompt = "${accent("›")} "
 
-	cleared : Str
-	cleared = Ansi.dim("Conversation cleared.")
-
 	error = |err|
 		match err {
 			ConfigUnreadable(msg) => "Could not read nido.conf: ${msg}"
-			ConfigUnwritable(msg) => "Could not create nido.conf: ${msg}"
 			BadConfig(BadLine(line)) => "${at_line(line)}: write key = value, or start a comment with #."
 			BadConfig(UnknownKey(line, key)) => "${at_line(line)}: unknown setting ${key}."
 			BadConfig(DuplicateKey(line, key)) => "${at_line(line)}: ${key} is set twice."
 			BadConfig(MissingKey(key)) => "nido.conf: ${key} is missing."
+			BadConfig(BadValue(line, key, words)) => "${at_line(line)}: ${key} is ${Str.join_with(words, " or ")}."
 			Unreachable(url) => "No llama.cpp server at ${url}."
 			Interrupted => "Interrupted."
 			NoModels(url) => "The server at ${url} lists no models."
 			LoadFailed(name) => "Could not load ${name}. The llama-server log says why."
-			SaveFailed(msg) => "Could not save the model in nido.conf: ${msg}"
+			SaveFailed(msg) => "Could not save nido.conf: ${msg}"
 			TransportErr(msg) => msg
 			BadStatus(code, body) => "The server answered ${status_code(code)}: ${body}"
 			InvalidJson(msg) => "Could not decode the server's answer: ${msg}"
@@ -150,6 +218,9 @@ host = |url| {
 	rest = url.drop_prefix("http://").drop_prefix("https://")
 	Str.split_on(rest, "/").first() ?? rest
 }
+
+waiting_in_setup : U64 -> Str
+waiting_in_setup = |seconds| Ansi.dim("waiting… ${seconds.to_str()}s (Ctrl+C to change the url)")
 
 waiting_for_server : U64 -> Str
 waiting_for_server = |seconds| Ansi.dim("waiting for the server… ${seconds.to_str()}s (Ctrl+C to quit)")
@@ -227,10 +298,20 @@ expect
 
 expect View.picker([model("a", Loading)], Err(None)) == "\n  1  a  ${Ansi.dim("loading")}\n${Ansi.dim("Pick a model by number.")}"
 
+# Setup
+
+expect View.options("thinking", [("full", "streamed"), ("collapsed", "one line")], "collapsed") == "\nthinking\n  1  full       ${Ansi.dim("streamed")}\n${View.accent("•")} 2  collapsed  ${Ansi.dim("one line")}"
+
+expect View.options("statistics", [("yes", ""), ("no", "")], "yes") == "\nstatistics\n${View.accent("•")} 1  yes\n  2  no"
+
+expect View.connected("http://h/v1", 1) == "${Ansi.clear_line}${Ansi.dim("Connected to http://h/v1 · 1 model.")}"
+
 # Commands and errors
 
-expect View.help.contains("${View.accent("/clear    ")}${Ansi.dim("start a new conversation")}")
+expect View.help.contains("${View.accent("/new      ")}${Ansi.dim("start a new conversation")}")
 
 expect View.unknown_command("/foo") == Ansi.dim("Unknown command: /foo. Try /help.")
+
+expect View.error(BadConfig(BadValue(3, "statistics", ["yes", "no"]))) == "nido.conf, line 3: statistics is yes or no."
 
 expect View.error(BadStatus(404.U16, "gone")) == "The server answered 404: gone"

@@ -20,7 +20,7 @@ main! = |_args| {
 	Signal.catch!([Interrupt]) ?? {}
 
 	Stdout.write!(Ansi.clear_screen)?
-	config = match ConfigFile.load!() {
+	loaded = match ConfigFile.load!() {
 		Ok(value) => value
 		Err(err) => {
 			Stderr.line!(View.error(err))?
@@ -28,8 +28,18 @@ main! = |_args| {
 		}
 	}
 
-	client = { base_url: config.url, send!: HttpTransport.send!, stream!: HttpTransport.stream! }
-	files = { read_file!: Files.read_file!, list_dir!: Files.list_dir! }
-	ports = { client, files, now!: Clock.now!, ms!: Clock.ms!, sleep!: Clock.sleep!, save_model!: ConfigFile.save_model! }
-	Repl.run!(ports, config.model)
+	config = loaded.settings
+	client_for = |url| { base_url: url, send!: HttpTransport.send!, stream!: HttpTransport.stream! }
+	ports = {
+		client: client_for(config.url),
+		client_for,
+		files: { read_file!: Files.read_file!, list_dir!: Files.list_dir! },
+		now!: Clock.now!,
+		ms!: Clock.ms!,
+		sleep!: Clock.sleep!,
+		save_model!: ConfigFile.save_model!,
+		save_settings!: ConfigFile.save_settings!,
+	}
+	display = { statistics: config.statistics, thinking: config.thinking }
+	Repl.run!(ports, { preferred: config.model, display, fresh: loaded.fresh })
 }

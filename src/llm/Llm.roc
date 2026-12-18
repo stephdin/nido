@@ -16,10 +16,10 @@ Llm :: [].{
 	## `Broken` carries the reply received before the stream broke off.
 	StreamErr : [TransportErr(Str), BadStatus(U16, Str), Broken(Chat.Reply, [Failed(Str), InvalidJson(Str), BadUtf8])]
 
-	## Stream the model's next answer. `on_event!` gets the reply so far and
-	## each event before it is added.
-	stream! : Transport.Client, Input, (Chat.Reply, Chat.Event => {}) => Try(Completed, StreamErr)
-	stream! = |client, input, on_event!| {
+	## Stream the model's next answer. `on_event!` gets a state, the reply so far
+	## and each event before it is added, and returns the next state.
+	stream! : Transport.Client, Input, state, (state, Chat.Reply, Chat.Event => state) => Try(Completed, StreamErr)
+	stream! = |client, input, state, on_event!| {
 		chunks =
 			match (client.stream!)(Chat.request(client.base_url, input)) {
 				Ok(Streaming(body)) => body
@@ -35,6 +35,7 @@ Llm :: [].{
 			}
 
 		var $rest = []
+		var $state = state
 		var $reply = Chat.empty
 		var $timings = Err(NoTimings)
 		for! item in chunks {
@@ -65,7 +66,7 @@ Llm :: [].{
 							return Err(Broken($reply, err))
 						}
 					}
-				on_event!($reply, parsed)
+				$state = on_event!($state, $reply, parsed)
 				$reply = Chat.apply($reply, parsed.delta)
 				if parsed.timings.is_ok() {
 					$timings = parsed.timings

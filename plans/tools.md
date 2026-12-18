@@ -52,7 +52,7 @@ approval.edit_file = ask
 approval.run_command = ask
 ```
 
-`/setup` asks for these; see [setup.md](setup.md). Until then everything uses the defaults.
+`/setup` (`cli/Setup.roc`) asks for these, as numbered lists like the other settings. Until then everything uses the defaults.
 
 ## Architecture
 

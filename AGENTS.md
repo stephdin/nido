@@ -8,7 +8,7 @@ Work only inside this repository. Don't read other projects or folders next to i
 
 ## Status
 
-On start, nido reads `nido.conf` (creating it from `assets/default.conf` if missing), fetches `/models`, and uses the preferred model (`model` in `nido.conf`) if the server lists it: right away if loaded, else after loading it or waiting for it (`loading <name>… 12s`, checking every second). Without one, or if it's gone, a numbered picker asks at a `model › ` prompt (server order, dim `loaded`, `•` before the current model); picking loads the model and saves it as preferred. A failed load prints the error and shows the picker again. Models are shown by their first alias, else their id. The `› ` loop runs the agent loop for each line: streamed, full history, system prompt from `Prompt.system` (with the UTC time the conversation started), tools `read_file` and `list_dir`, at most `Agent.max_steps` (8) steps. Until text shows, a dim status line says what the server does: `waiting…`, `reading prompt · 61%`, `thinking…`. It streams reasoning dimmed, then the answer, as they arrive, and prints one yellow `› reading <path>` / `› listing <path>` line per tool call. After the answer, a dim line sums up all steps: `input` (prompt tokens read) and tok/s, `output` (tokens generated) and tok/s, context in use of the model's context size. Ctrl+C stops the answer (dim `Interrupted.`); the history keeps the turn up to there, ending in an assistant message with the answer so far and `[Interrupted by the user]` (`interrupted` in `Agent.roc`); at the prompt it exits quietly, like `/exit` and Ctrl+D. The start screen shows `nido · connecting to <host>…` (dim) until `/models` answers. If no server answers, it says so and waits (`waiting for the server… 14s`, checking after a 1 s pause each time; Ctrl+C quits), then clears the screen. Then it shows `nido · <model>`, the folder (dim) and a hint to `/help`. Commands: `/help` (lists commands and keys), `/model` (the picker; Enter, Ctrl+C or Ctrl+D keep the current model with a dim `Model selection canceled.`, the conversation is kept; Ctrl+C while loading stops waiting and keeps the old one), `/clear` (resets the history to the system prompt), `/exit`. Unknown `/commands` print a note instead of going to the model.
+On start, nido reads `nido.conf`. Without one, a setup asks for the server URL (gaps filled: `127.0.0.1:9931` → `http://127.0.0.1:9931/v1`; checked right away, waiting while no server answers, Ctrl+C there asks again), then statistics and thinking as numbered lists at a `setup › ` prompt; it writes `assets/default.conf` with the answers set (Ctrl+C or Ctrl+D quits and writes nothing). Then it fetches `/models` and uses the preferred model (`model` in `nido.conf`) if the server lists it: right away if loaded, else after loading it or waiting for it (`loading <name>… 12s`, checking every second). Without one, or if it's gone, a numbered picker asks at a `model › ` prompt (server order, dim `loaded`, `•` before the current model); picking loads the model and saves it as preferred. A failed load prints the error and shows the picker again. Models are shown by their first alias, else their id. The `› ` loop runs the agent loop for each line: streamed, full history, system prompt from `Prompt.system` (with the UTC time the conversation started), tools `read_file` and `list_dir`, at most `Agent.max_steps` (8) steps. Until text shows, a dim status line says what the server does: `waiting…`, `reading prompt · 61%`, `thinking…`. It streams reasoning dimmed (or, with `thinking = collapsed`, one dim line per step that counts, `thinking for 2s · 340 tokens`, and becomes `thought for 12s · 340 tokens` when the answer starts or the step ends), then the answer, as they arrive, and prints one yellow `› reading <path>` / `› listing <path>` line per tool call. After the answer (unless `statistics = no`), a dim line sums up all steps: `input` (prompt tokens read) and tok/s, `output` (tokens generated) and tok/s, context in use of the model's context size. Ctrl+C stops the answer (dim `Interrupted.`); the history keeps the turn up to there, ending in an assistant message with the answer so far and `[Interrupted by the user]` (`interrupted` in `Agent.roc`); at the prompt it exits quietly, like `/exit` and Ctrl+D. The start screen shows `nido · connecting to <host>…` (dim) until `/models` answers. If no server answers, it says so and waits (`waiting for the server… 14s`, checking after a 1 s pause each time; Ctrl+C quits), then clears the screen. Then it shows `nido · <model>`, the folder (dim) and a hint to `/help`. Commands: `/help` (lists commands and keys), `/setup` (the same questions with the current values; applies at once; a new URL keeps the current model if that server lists it, else the picker shows; Ctrl+C cancels without saving), `/model` (the picker; Enter, Ctrl+C or Ctrl+D keep the current model with a dim `Model selection canceled.`, the conversation is kept; Ctrl+C while loading stops waiting and keeps the old one), `/new` (resets the history to the system prompt, clears the screen and shows the title again), `/exit`. Unknown `/commands` print a note instead of going to the model.
 
 ## Layout
 
@@ -20,7 +20,7 @@ src/
     Chat.roc            streamed chat request, delta parsing, joining deltas into a Reply
     Models.roc          /models and /models/load: requests, parsing, Status
     Sse.roc             split streamed bytes into `data:` events
-    Llm.roc             public API: stream!, list_models!, load_model!
+    Llm.roc             public API: stream! (passes a state from event to event), list_models!, load_model!
   agent/                what makes nido an agent; pure, effects through ports
     Prompt.roc          the system prompt from assets/system.md, with the start time
     Tools.roc           the Files port, the definitions list, run! (dispatch by name), summary for display
@@ -29,14 +29,14 @@ src/
       ListDir.roc       the same for list_dir
       PathArg.roc       decoding `{"path"}` and the rule for allowed paths
     Agent.roc           the tool loop: pure decide, run! via ports
-    Session.roc         the API for user interfaces: Ports, Active, connect!, start, choice, select! (report WaitEvents), new_history!, ask! (reports AskEvents), models!
+    Session.roc         the API for user interfaces: Ports, Active, Settings, connect!, start, server_url, choice, select! (report WaitEvents), new_history!, ask! (reports AskEvents, with a step's Thought), models!
   config/               nido.conf as text; pure
     KeyValue.roc        the line format: parse, get, set
-    Config.roc          the keys: Settings, parse, with_model, template (assets/default.conf)
+    Config.roc          the keys: Settings, parse (defaults, allowed words), with_model, with_settings, template (assets/default.conf)
   adapters/             effects only: implement the ports and read the config with basic-cli
     HttpTransport.roc   Transport.Client's send! and stream! (basic-cli Http)
     Files.roc           Tools.Files (basic-cli Path)
-    ConfigFile.roc      load! and save_model! for nido.conf (basic-cli Path)
+    ConfigFile.roc      load! (or `fresh` if missing), save_model!, save_settings! for nido.conf (basic-cli Path)
     Clock.roc           Session.Ports.now!, ms!, sleep! (basic-cli Utc, Sleep)
   assets/               texts embedded at compile time (`import "..." as x : Str`)
     system.md           the system prompt; `{now}` becomes the start time
@@ -44,10 +44,11 @@ src/
   cli/                  driving side: the terminal interface
     Ansi.roc            escape codes
     View.roc            text for start-up, the picker, commands and errors; pure
-    ChatView.roc        text while the model answers (ChatView.event for AskEvents); pure
+    ChatView.roc        text while the model answers (ChatView.event for AskEvents), Display; pure
     Start.roc           start-up: connect, preferred model or picker, load
+    Setup.roc           first! and change! (/setup): url, statistics, thinking; saves at the end
     Picker.roc          pick!: the numbered list and the `model › ` prompt
-    Repl.roc            the `› ` loop and its commands (/model, /clear, ...)
+    Repl.roc            the `› ` loop and its commands (/model, /new, ...)
 ```
 
 Dependencies point inward: `cli/` → `agent/` → `llm/`; `adapters/` → port types in `agent/` and `llm/`, and `config/`; only `main.roc` sees everything. Only `adapters/` and `cli/` (and `main.roc`) touch `pf.*`.
@@ -72,7 +73,7 @@ Commands ([Task](https://taskfile.dev)): `task dev`, `task check`, `task test`, 
 - **Keep the core pure.** Request building, response decoding, the tool loop's decisions and all printed text are pure and tested.
 - **Use basic-cli.** Build a custom platform only if basic-cli lacks something concrete (e.g. sandboxing).
 - **Small local models.** Prompts and tool descriptions are short imperative lines, one rule each.
-- **Configuration.** `nido.conf` (gitignored; created on first start): blank lines, `#` comments, `key = value` (values raw, trimmed). Strict: bad lines, unknown or repeated keys are errors with the line number. Nested settings use dotted keys. Keys: `url = http://.../v1` and `model = <id>` (the preferred model; nido rewrites only that line with `KeyValue.set`, and only when it changes). nido never unloads models; the router evicts when full.
+- **Configuration.** `nido.conf` (gitignored; written by the setup on first start, `/setup` changes it): blank lines, `#` comments, `key = value` (values raw, trimmed). Strict: bad lines, unknown or repeated keys are errors with the line number. Nested settings use dotted keys. Keys: `url = http://.../v1`, `model = <id>` (the preferred model; nido rewrites only that line with `KeyValue.set`, and only when it changes), `statistics = yes|no` and `thinking = full|collapsed`. A missing key gets its default (except `url`); a word not allowed is an error (`BadValue`). nido never unloads models; the router evicts when full.
 
 ## llama.cpp server
 
@@ -132,7 +133,11 @@ Most material online uses older syntax. Avoid `when ... is`, `List Str`, `f arg`
   - A catch-all `Err(other) => return Err(other)` doesn't narrow: `other` keeps the tags matched above, so forward them one by one.
   - `expr ? Tag` wraps the error in a tag. `effect!(x) ?? {}` ignores an effect's error.
 - **Unannotated functions:** a method call on a tag payload (`BadLine(n) => n.to_str()`) fails at call sites that never pass that tag ("type never resolved"). Move it into an annotated helper (`at_line : U64 -> Str`).
+- **Generic `==`:** `==` on a type variable (`a`) fails in an annotated function ("doesn't have a is_eq method"); leave such helpers unannotated.
+- **Closed error unions:** a value typed `[SaveFailed(Str)]` can't be passed where a larger closed union is expected (e.g. `View.error`); rebuild it in a match: `Err(SaveFailed(msg)) => View.error(SaveFailed(msg))`.
+- **Record update:** `{ ..ports, client: other }` copies a record with fields replaced.
 - **Tags are not functions:** write `map_ok(|x| ReadFile(x))`, not `map_ok(ReadFile)`.
+- **Closures** can't reassign a `var` of the enclosing function. To keep state across callbacks, pass it in and return it (as `Llm.stream!` does).
 - **Ports:** pass functions in a record and call them as `(ports.send!)(req)`; the parentheses are required.
 - **Strings:** no `"""` strings; use `Str.join_with(list, "\n")` (not `list.join_with`). `"\u(1b)"` escapes work. Interpolated values must already be `Str`.
 - **Records:** a one-field shorthand record needs a trailing comma: `{ path, }`.

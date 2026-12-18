@@ -32,7 +32,11 @@ KeyValue :: [].{
 	}
 
 	get : List(Entry), Str -> Try(Str, [Missing])
-	get = |entries, key| entries.keep_if(|e| e.key == key).first().map_ok(|e| e.value).map_err(|_| Missing)
+	get = |entries, key| find(entries, key).map_ok(|e| e.value)
+
+	## The whole entry, for errors that need its line.
+	find : List(Entry), Str -> Try(Entry, [Missing])
+	find = |entries, key| entries.keep_if(|e| e.key == key).first().map_err(|_| Missing)
 
 	## Replace the key's line, or append one. Comments, order and line endings stay.
 	set : Str, Str, Str -> Str
@@ -105,6 +109,8 @@ expect KeyValue.parse("url = a\nurl = b", keys) == Err(DuplicateKey(2, "url"))
 expect KeyValue.get([{ line: 1, key: "url", value: "a" }], "url") == Ok("a")
 
 expect KeyValue.get([], "url") == Err(Missing)
+
+expect KeyValue.find([{ line: 3, key: "url", value: "a" }], "url") == Ok({ line: 3, key: "url", value: "a" })
 
 expect KeyValue.set("# c\nurl = a\nmodel = old\n", "model", "new") == "# c\nurl = a\nmodel = new\n"
 
