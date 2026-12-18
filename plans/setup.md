@@ -1,16 +1,16 @@
 # Plan: setting up nido.conf from inside nido
 
-nido asks for its settings instead of you editing `nido.conf` by hand. Not started yet. Do it after [models.md](models.md) (server and models), since the setup asks for the server URL and can reuse that plan's server check.
+nido asks for its settings instead of you editing `nido.conf` by hand. Not started yet. The setup asks for the server URL and can reuse the server check from start-up (`Session.connect!`).
 
 ## How it works
 
 - **First start.** If there is no `nido.conf`, nido starts a short setup instead of writing the default template (today's behaviour). `/setup` runs the same steps again at any time.
 - **One question per line,** each with a default you accept with Enter:
-  - the server URL, checked right away (with step 2 of models.md the setup can also wait for the server)
+  - the server URL, checked right away (`Session.connect!` can also wait for the server)
   - whether to show the usage line after an answer
   - how to show thinking (see below)
   - which tools need your permission (see below)
-- **Saving.** At the end nido writes each answer with `Conf.set`, which keeps comments and other settings.
+- **Saving.** At the end nido writes each answer with `KeyValue.set`, which keeps comments and other settings.
 
 ## Things to keep in mind
 
@@ -48,6 +48,5 @@ Defaults: `allow` for `read_file` and `list_dir`, `ask` for the rest. The approv
 
 ## Order
 
-1. Finish models.md (server and models).
-2. `/setup` with the URL, the usage line and the thinking display.
-3. The `approval` settings, after the flow in tools.md works.
+1. `/setup` with the URL, the usage line and the thinking display.
+2. The `approval` settings, after the flow in tools.md works.

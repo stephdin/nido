@@ -6,20 +6,29 @@ import ../llm/Llm
 import ../llm/Models
 import ../llm/Transport
 
-## The API for user interfaces: connect, ask, list models. Progress comes as
-## events, so an interface only reads input and prints.
+## The API for user interfaces: connect, pick and load a model, ask. Progress
+## comes as events, so an interface only reads input and prints.
 Session :: [].{
 
 	## The ports a session uses. `now!` gives the time as ISO 8601 UTC, `ms!`
 	## milliseconds for durations; `sleep!` fails with `Interrupted` on Ctrl+C.
-	Ports : { client : Transport.Client, files : Tools.Files, now! : () => Str, ms! : () => U64, sleep! : U64 => Try({}, [Interrupted]) }
+	## `save_model!` stores the preferred model.
+	Ports : {
+		client : Transport.Client,
+		files : Tools.Files,
+		now! : () => Str,
+		ms! : () => U64,
+		sleep! : U64 => Try({}, [Interrupted]),
+		save_model! : Str => Try({}, [SaveFailed(Str)]),
+	}
 
 	## The ports plus the model in use.
-	Deps : { client : Transport.Client, files : Tools.Files, now! : () => Str, ms! : () => U64, sleep! : U64 => Try({}, [Interrupted]), model : Models.Model }
+	Deps : { ports : Ports, model : Models.Model }
 
-	## While connecting: `ServerDown` once, then `StillDown` with the seconds
-	## waited after each check, `ServerUp` once it answers.
-	ConnectEvent : [ServerDown(Str), StillDown(U64), ServerUp]
+	## While nido waits. For the server: `ServerDown` once, `StillDown` with the
+	## seconds waited after each check, `ServerUp` once it answers. For a model:
+	## `Loading` with its name and the seconds waited.
+	WaitEvent : [ServerDown(Str), StillDown(U64), ServerUp, Loading(Str, U64)]
 
 	## `Thinking` before each request, `Streamed` per event (with the reply
 	## before it), `Replied` with what arrived, even if the stream broke off.
@@ -31,11 +40,11 @@ Session :: [].{
 	## The system prompt with the current time. It stays the same for the
 	## whole conversation, so the server can reuse its cache.
 	new_history! : Deps => List(Chat.Message)
-	new_history! = |deps| [Prompt.system_message((deps.now!)())]
+	new_history! = |deps| [Prompt.system_message((deps.ports.now!)())]
 
-	## Pick the loaded model. While no server answers, check every second
-	## until one does or Ctrl+C.
-	connect! : Ports, (ConnectEvent => {}) => Try(Deps, [TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str), NoneLoaded, Interrupted])
+	## The server's models. While no server answers, check every second until
+	## one does or Ctrl+C.
+	connect! : Ports, (WaitEvent => {}) => Try(List(Models.Model), [TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str), Interrupted])
 	connect! = |ports, on_event!| {
 		var $down_since = Err(Up)
 		while True {
@@ -45,8 +54,7 @@ Session :: [].{
 						Ok(_) => on_event!(ServerUp)
 						Err(Up) => {}
 					}
-					model = Models.first_loaded(models)?
-					return Ok({ client: ports.client, files: ports.files, now!: ports.now!, ms!: ports.ms!, sleep!: ports.sleep!, model })
+					return Ok(models)
 				}
 				Err(Unreachable(url)) => {
 					match $down_since {
@@ -66,8 +74,77 @@ Session :: [].{
 		}
 	}
 
-	models! : Deps => Try(List(Models.Model), [Unreachable(Str), TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str), Interrupted])
-	models! = |deps| Llm.list_models!(deps.client)
+	## The preferred model if the server has it, whatever its status. Else the user picks.
+	start : List(Models.Model), Try(Str, [Unset]) -> Try(Models.Model, [Pick])
+	start = |models, preferred|
+		match preferred {
+			Ok(id) => Models.find(models, id).map_err(|_| Pick)
+			Err(Unset) => Err(Pick)
+		}
+
+	## What the user typed in the picker: a listed number (from 1), nothing, or anything else.
+	choice : List(Models.Model), Str -> [Chosen(Models.Model), Empty, Invalid]
+	choice = |models, input| {
+		text = input.trim()
+		if text.is_empty() {
+			return Empty
+		}
+		match U64.from_str(text) {
+			Ok(n) if n >= 1 =>
+				match models.get(n - 1) {
+					Ok(m) => Chosen(m)
+					Err(_) => Invalid
+				}
+			_ => Invalid
+		}
+	}
+
+	## Load the model if needed, wait until it is loaded (checking every second),
+	## then save it as the preferred model. Ctrl+C stops the waiting, not the load.
+	use! : Ports, Models.Model, (WaitEvent => {}) => Try(Deps, [LoadFailed(Str), Unreachable(Str), TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str), Interrupted])
+	use! = |ports, model, on_event!| {
+		requested = model.status == "unloaded"
+		if requested {
+			match Llm.load_model!(ports.client, model.id) {
+				Ok({}) => {}
+				# Loaded or loading meanwhile: the checks below see it.
+				Err(BadStatus(400, _)) => {}
+				Err(err) => return Err(err)
+			}
+		}
+
+		started = (ports.ms!)()
+		var $current = model
+		var $requested = requested
+		while True {
+			match load_step($current, $requested) {
+				Ready => {
+					(ports.save_model!)(model.id) ?? {}
+					return Ok({ ports, model: $current })
+				}
+				Failed => return Err(LoadFailed(model.name))
+				Wait => {
+					on_event!(Loading(model.name, ((ports.ms!)() - started) // 1000))
+					(ports.sleep!)(1000)?
+					models = Llm.list_models!(ports.client)?
+					$current = Models.find(models, model.id) ? |_| LoadFailed(model.name)
+					$requested = False
+				}
+			}
+		}
+	}
+
+	## A load just `requested` may still show `unloaded` before the first check.
+	load_step : Models.Model, Bool -> [Ready, Wait, Failed]
+	load_step = |model, requested|
+		match model.status {
+			"loaded" => Ready
+			"loading" => Wait
+			_ => if (requested) Wait else Failed
+		}
+
+	models! : Ports => Try(List(Models.Model), [Unreachable(Str), TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str), Interrupted])
+	models! = |ports| Llm.list_models!(ports.client)
 
 	## Run the agent loop for one prompt. Returns the history, the `ending`
 	## (see `Agent.run!`) and the usage.
@@ -76,7 +153,7 @@ Session :: [].{
 			complete!: |history, tools| {
 				on_event!(Thinking)
 				result = Llm.stream!(
-					deps.client,
+					deps.ports.client,
 					{ model: deps.model.id, messages: history, tools },
 					|before, event| on_event!(Streamed(before, event)),
 				)
@@ -84,7 +161,7 @@ Session :: [].{
 				result
 			},
 			on_tool_call!: |call| on_event!(ToolCall(call)),
-			run_tool!: |call| Tools.run!(deps.files, call),
+			run_tool!: |call| Tools.run!(deps.ports.files, call),
 		}
 
 		done = Agent.run!(ports, messages.append(User(prompt)), Tools.definitions, Agent.max_steps)?
@@ -139,3 +216,29 @@ expect
 		== Ok({ generated: 250, generated_ms: 2000.0, prompt: 1030, prompt_ms: 200.0, context: 1280 })
 
 expect Session.usage([Err(NoTimings)]) == Err(NoTimings)
+
+m = |id, status| { id, name: id, status, context_size: Err(Unknown) }
+
+expect Session.start([m("a", "loaded"), m("b", "unloaded")], Ok("b")) == Ok(m("b", "unloaded"))
+
+expect Session.start([m("a", "loaded")], Ok("gone")) == Err(Pick)
+
+expect Session.start([m("a", "loaded")], Err(Unset)) == Err(Pick)
+
+expect Session.choice([m("a", "loaded"), m("b", "loaded")], " 2 ") == Chosen(m("b", "loaded"))
+
+expect Session.choice([m("a", "loaded")], "") == Empty
+
+expect Session.choice([m("a", "loaded")], "0") == Invalid
+
+expect Session.choice([m("a", "loaded")], "2") == Invalid
+
+expect Session.choice([m("a", "loaded")], "a") == Invalid
+
+expect Session.load_step(m("a", "loaded"), False) == Ready
+
+expect Session.load_step(m("a", "loading"), False) == Wait
+
+expect Session.load_step(m("a", "unloaded"), True) == Wait
+
+expect Session.load_step(m("a", "unloaded"), False) == Failed

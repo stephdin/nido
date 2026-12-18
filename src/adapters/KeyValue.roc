@@ -1,6 +1,6 @@
-## The config format: blank lines, `#` comments and `key = value` lines.
+## The line format of nido.conf: blank lines, `#` comments and `key = value` lines.
 ## Pure; `Config` reads and writes the file.
-Conf :: [].{
+KeyValue :: [].{
 
 	## A setting and its line number, counted from 1.
 	Entry : { line : U64, key : Str, value : Str }
@@ -85,33 +85,33 @@ key_value = |raw| {
 keys = ["url", "model"]
 
 expect
-	Conf.parse("# server\n\nurl = http://x/v1?a=b\r\n  model=q  \n", keys)
+	KeyValue.parse("# server\n\nurl = http://x/v1?a=b\r\n  model=q  \n", keys)
 		== Ok([{ line: 3, key: "url", value: "http://x/v1?a=b" }, { line: 4, key: "model", value: "q" }])
 
-expect Conf.parse("", keys) == Ok([])
+expect KeyValue.parse("", keys) == Ok([])
 
-expect Conf.parse("url = a\nmodel = \n", keys) == Ok([{ line: 1, key: "url", value: "a" }, { line: 2, key: "model", value: "" }])
+expect KeyValue.parse("url = a\nmodel = \n", keys) == Ok([{ line: 1, key: "url", value: "a" }, { line: 2, key: "model", value: "" }])
 
-expect Conf.parse("url = a\njust text\n", keys) == Err(BadLine(2))
+expect KeyValue.parse("url = a\njust text\n", keys) == Err(BadLine(2))
 
-expect Conf.parse("= a", keys) == Err(BadLine(1))
+expect KeyValue.parse("= a", keys) == Err(BadLine(1))
 
-expect Conf.parse("my url = a", keys) == Err(BadLine(1))
+expect KeyValue.parse("my url = a", keys) == Err(BadLine(1))
 
-expect Conf.parse("\nuri = a", keys) == Err(UnknownKey(2, "uri"))
+expect KeyValue.parse("\nuri = a", keys) == Err(UnknownKey(2, "uri"))
 
-expect Conf.parse("url = a\nurl = b", keys) == Err(DuplicateKey(2, "url"))
+expect KeyValue.parse("url = a\nurl = b", keys) == Err(DuplicateKey(2, "url"))
 
-expect Conf.get([{ line: 1, key: "url", value: "a" }], "url") == Ok("a")
+expect KeyValue.get([{ line: 1, key: "url", value: "a" }], "url") == Ok("a")
 
-expect Conf.get([], "url") == Err(Missing)
+expect KeyValue.get([], "url") == Err(Missing)
 
-expect Conf.set("# c\nurl = a\nmodel = old\n", "model", "new") == "# c\nurl = a\nmodel = new\n"
+expect KeyValue.set("# c\nurl = a\nmodel = old\n", "model", "new") == "# c\nurl = a\nmodel = new\n"
 
-expect Conf.set("url = a\r\nmodel = old\r\n", "model", "new") == "url = a\r\nmodel = new\r\n"
+expect KeyValue.set("url = a\r\nmodel = old\r\n", "model", "new") == "url = a\r\nmodel = new\r\n"
 
-expect Conf.set("# model = x\nurl = a\n", "model", "q") == "# model = x\nurl = a\nmodel = q\n"
+expect KeyValue.set("# model = x\nurl = a\n", "model", "q") == "# model = x\nurl = a\nmodel = q\n"
 
-expect Conf.set("url = a", "model", "q") == "url = a\nmodel = q\n"
+expect KeyValue.set("url = a", "model", "q") == "url = a\nmodel = q\n"
 
-expect Conf.set("", "model", "q") == "model = q\n"
+expect KeyValue.set("", "model", "q") == "model = q\n"

@@ -8,7 +8,7 @@ Work only inside this repository. Don't read other projects or folders next to i
 
 ## Status
 
-On start, nido reads `nido.conf` (creating it from `assets/default.conf` if missing), fetches `/models` once, and uses the first loaded model (its first alias, else its id). The `› ` loop runs the agent loop for each line: streamed, full history, system prompt from `Prompt.system` (with the UTC time the conversation started), tools `read_file` and `list_dir`, at most `Agent.max_steps` (8) steps. Until text shows, a dim status line says what the server does: `waiting…`, `reading prompt · 61%`, `thinking…`. It streams reasoning dimmed, then the answer, as they arrive, and prints one yellow `› reading <path>` / `› listing <path>` line per tool call. After the answer, a dim line sums up all steps: `input` (prompt tokens read) and tok/s, `output` (tokens generated) and tok/s, context in use of the model's context size. Ctrl+C stops the answer (dim `Interrupted.`); the history keeps the turn up to there, ending in an assistant message with the answer so far and `[Interrupted by the user]` (`Agent.interrupted`); at the prompt it exits quietly, like `/exit` and Ctrl+D. The start screen shows `nido · connecting to <host>…` (dim) until `/models` answers. If no server answers, it says so and waits (`waiting for the server… 14s`, checking after a 1 s pause each time; Ctrl+C quits), then clears the screen. Then it shows `nido · <model>`, the folder (dim) and a hint to `/help`. Commands: `/help` (lists commands and keys), `/models`, `/clear` (resets the history to the system prompt), `/exit`. Unknown `/commands` print a note instead of going to the model.
+On start, nido reads `nido.conf` (creating it from `assets/default.conf` if missing), fetches `/models`, and uses the preferred model (`model` in `nido.conf`) if the server lists it: right away if loaded, else after loading it or waiting for it (`loading <name>… 12s`, checking every second). Without one, or if it's gone, a numbered picker asks at a `model › ` prompt (server order, dim `loaded`, `•` before the current model); picking loads the model and saves it as preferred. A failed load prints the error and shows the picker again. Models are shown by their first alias, else their id. The `› ` loop runs the agent loop for each line: streamed, full history, system prompt from `Prompt.system` (with the UTC time the conversation started), tools `read_file` and `list_dir`, at most `Agent.max_steps` (8) steps. Until text shows, a dim status line says what the server does: `waiting…`, `reading prompt · 61%`, `thinking…`. It streams reasoning dimmed, then the answer, as they arrive, and prints one yellow `› reading <path>` / `› listing <path>` line per tool call. After the answer, a dim line sums up all steps: `input` (prompt tokens read) and tok/s, `output` (tokens generated) and tok/s, context in use of the model's context size. Ctrl+C stops the answer (dim `Interrupted.`); the history keeps the turn up to there, ending in an assistant message with the answer so far and `[Interrupted by the user]` (`Agent.interrupted`); at the prompt it exits quietly, like `/exit` and Ctrl+D. The start screen shows `nido · connecting to <host>…` (dim) until `/models` answers. If no server answers, it says so and waits (`waiting for the server… 14s`, checking after a 1 s pause each time; Ctrl+C quits), then clears the screen. Then it shows `nido · <model>`, the folder (dim) and a hint to `/help`. Commands: `/help` (lists commands and keys), `/model` (the picker; Enter, Ctrl+C or Ctrl+D keep the current model with a dim `Model selection canceled.`, the conversation is kept; Ctrl+C while loading stops waiting and keeps the old one), `/clear` (resets the history to the system prompt), `/exit`. Unknown `/commands` print a note instead of going to the model.
 
 ## Layout
 
@@ -29,12 +29,12 @@ src/
       ListDir.roc       the same for list_dir
       PathArg.roc       decoding `{"path"}` and the rule for allowed paths
     Agent.roc           the tool loop: pure decide, run! via ports
-    Session.roc         the API for user interfaces: Ports, Deps, connect!, new_history!, ask! (reports Events), models!
+    Session.roc         the API for user interfaces: Ports, Deps, connect!, start, choice, use! (reports WaitEvents), new_history!, ask! (reports Events), models!
   adapters/             driven side: implement the ports with basic-cli
     HttpTransport.roc   Transport.Client's send! and stream! (basic-cli Http)
     Files.roc           Tools.Files (basic-cli Path)
-    Config.roc          nido.conf: read, or create from assets/default.conf
-    Conf.roc            the `key = value` format: parse, get, set; pure
+    Config.roc          nido.conf: read, or create from assets/default.conf; save_model!
+    KeyValue.roc        the `key = value` format: parse, get, set; pure
     Clock.roc           Session.Ports.now!, ms!, sleep! (basic-cli Utc, Sleep)
   assets/               texts embedded at compile time (`import "..." as x : Str`)
     system.md           the system prompt; `{now}` becomes the start time
@@ -42,7 +42,7 @@ src/
   cli/                  driving side: the terminal interface
     Ansi.roc            escape codes
     View.roc            all printed text, including View.event for Session events; pure
-    Repl.roc            the `› ` loop: reads lines, calls Session, prints View output
+    Repl.roc            start-up (connect, picker) and the `› ` loop: reads lines, calls Session, prints View output
 ```
 
 Dependencies point inward: `cli/` → `agent/` → `llm/`; `adapters/` → port types in `agent/` and `llm/`; only `main.roc` sees everything.
@@ -66,7 +66,7 @@ Commands ([Task](https://taskfile.dev)): `task dev`, `task check`, `task test`, 
 - **Keep the core pure.** Request building, response decoding, the tool loop's decisions and all printed text are pure and tested.
 - **Use basic-cli.** Build a custom platform only if basic-cli lacks something concrete (e.g. sandboxing).
 - **Small local models.** Prompts and tool descriptions are short imperative lines, one rule each.
-- **Configuration.** `nido.conf` (gitignored; created on first start): blank lines, `#` comments, `key = value` (values raw, trimmed). Strict: bad lines, unknown or repeated keys are errors with the line number. Nested settings use dotted keys. Only key today: `url = http://.../v1`. The model is not configured yet; nido uses the loaded one.
+- **Configuration.** `nido.conf` (gitignored; created on first start): blank lines, `#` comments, `key = value` (values raw, trimmed). Strict: bad lines, unknown or repeated keys are errors with the line number. Nested settings use dotted keys. Keys: `url = http://.../v1` and `model = <id>` (the preferred model; nido rewrites only that line with `KeyValue.set`, and only when it changes). nido never unloads models; the router evicts when full.
 
 ## llama.cpp server
 
@@ -89,7 +89,7 @@ Commands ([Task](https://taskfile.dev)): `task dev`, `task check`, `task test`, 
 
 ## Open questions
 
-- **Model loading.** Loading looks like `waiting…`: nothing arrives before a slot starts. A live elapsed time needs a timer, which basic-cli can't give while a call blocks; an idle timeout as a tick fails before the headers (see Idle timeouts). A `/models` check before every turn was dropped as too noisy. nido also refuses to start while a model is `loading`. For loads nido starts itself, `plans/models.md` checks `/models` every second, which gives a live counter.
+- **Model loading.** Loading looks like `waiting…`: nothing arrives before a slot starts. A live elapsed time needs a timer, which basic-cli can't give while a call blocks; an idle timeout as a tick fails before the headers (see Idle timeouts). A `/models` check before every turn was dropped as too noisy. Answered for loads nido starts or waits for (start-up, `/model`): it checks `/models` every second, which gives a live counter. Still open for the autoload a chat request triggers.
 - **Multiline input (postponed).** `Stdin.line!` sends every line as its own message, and Shift+Enter looks like Enter. Options, simplest first: a trailing `\` continues the line; a `"""` line starts and ends a block; bracketed paste (`ESC[?2004h`, untested on Windows); raw mode with our own line editor.
 
 ## Environment
@@ -129,8 +129,8 @@ Most material online uses older syntax. Avoid `when ... is`, `List Str`, `f arg`
 - **Ports:** pass functions in a record and call them as `(ports.send!)(req)`; the parentheses are required.
 - **Strings:** no `"""` strings; use `Str.join_with(list, "\n")` (not `list.join_with`). `"\u(1b)"` escapes work. Interpolated values must already be `Str`.
 - **Records:** a one-field shorthand record needs a trailing comma: `{ path, }`.
-- **Builtins:** there is no `List.range`; `list.set(i, x)` returns a `Try`; `Str.repeat`, `.concat`, `Str.replace_each`, `Str.split_on`, `.contains`, `.keep_if`, `.take_first` work.
-- **Numbers:** literals default to `Dec`; write `404.U16`, `0.U64` or `0.F64` where needed. `F64` has no `round`; use `x.round_to_u64_try()` (rounds) or `x.to_u64_wrap()` (truncates). `Dec` has `round` and `round_to`.
+- **Builtins:** there is no `List.range`; `list.set(i, x)` returns a `Try`; `Str.repeat`, `.concat`, `Str.replace_each`, `Str.split_on`, `.contains`, `.keep_if`, `.take_first`, `.count_utf8_bytes()`, `U64.from_str` work. There is no `List.walk`; use a `for` loop.
+- **Numbers:** literals default to `Dec`, also in `var $n = 0` (so `$n.to_str()` isn't `"1"`; write `0.U64`); write `404.U16`, `0.U64` or `0.F64` where needed. `F64` has no `round`; use `x.round_to_u64_try()` (rounds) or `x.to_u64_wrap()` (truncates). `Dec` has `round` and `round_to`.
 - **basic-cli:** `IOErr` is nominal; compare with `err == NotFound`, describe with `err.to_str()`. `Path.type!` gives `IsFile` / `IsDir` / ...; `Path.list!` returns full paths, so get names with `Path.display(Path.filename(p) ?? p)`.
 - **JSON:**
   - `Json.parse` / `Json.to_str` are built in. Unknown fields are ignored; a missing field fails.

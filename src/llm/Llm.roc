@@ -76,17 +76,27 @@ Llm :: [].{
 		Ok({ reply: $reply, timings: $timings, interrupted: False })
 	}
 
+	## Ask the server to load a model. It answers at once; see `Models.parse_load_response`.
+	load_model! : Transport.Client, Str => Try({}, [Unreachable(Str), TransportErr(Str), BadStatus(U16, Str), Interrupted])
+	load_model! = |client, id| {
+		response = send!(client, Models.load_request(client.base_url, id))?
+		Models.parse_load_response(response).map_err(|BadStatus(code, body)| BadStatus(code, body))
+	}
+
 	## `Unreachable` carries the base url.
 	list_models! : Transport.Client => Try(List(Models.Model), [Unreachable(Str), TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str), Interrupted])
 	list_models! = |client| {
-		response =
-			match (client.send!)(Models.request(client.base_url)) {
-				Ok(r) => r
-				Err(Unreachable) => return Err(Unreachable(client.base_url))
-				Err(Failed(msg)) => return Err(TransportErr(msg))
-				Err(Interrupted) => return Err(Interrupted)
-			}
+		response = send!(client, Models.request(client.base_url))?
 		models = Models.parse_response(response)?
 		Ok(models)
 	}
 }
+
+## `send!` with the errors as `Llm` reports them.
+send! = |client, request|
+	match (client.send!)(request) {
+		Ok(response) => Ok(response)
+		Err(Unreachable) => Err(Unreachable(client.base_url))
+		Err(Failed(msg)) => Err(TransportErr(msg))
+		Err(Interrupted) => Err(Interrupted)
+	}

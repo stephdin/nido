@@ -18,8 +18,9 @@ View :: [].{
 
 	## Server down: the name (replacing the status line), what to do, and a
 	## waiting line that `StillDown` redraws. Back up: a clean screen.
-	connect_event : Session.ConnectEvent -> Str
-	connect_event = |e|
+	## Loading: a status line, replaced by whatever comes next.
+	wait_event : Session.WaitEvent -> Str
+	wait_event = |e|
 		match e {
 			ServerDown(url) =>
 				[
@@ -31,7 +32,57 @@ View :: [].{
 					|> Str.join_with("\n")
 			StillDown(seconds) => "${Ansi.clear_line}${waiting_for_server(seconds)}"
 			ServerUp => Ansi.clear_screen
+			Loading(name, seconds) => "${Ansi.clear_line}${Ansi.dim("loading ${name}… ${seconds.to_str()}s")}"
 		}
+
+	## Numbered in server order, names aligned, `•` before the current model,
+	## and how to answer: at start a number, in `/model` Enter keeps the current one.
+	picker : List(Models.Model), Try(Models.Model, [None]) -> Str
+	picker = |models, current| {
+		var $width = 0.U64
+		for m in models {
+			$width = if (m.name.count_utf8_bytes() > $width) m.name.count_utf8_bytes() else $width
+		}
+		number_width = models.len().to_str().count_utf8_bytes()
+		var $lines = [""]
+		var $n = 0.U64
+		for m in models {
+			$n = $n + 1
+			number = $n.to_str()
+			marker = if (current.map_ok(|c| c.id) == Ok(m.id)) accent("•") else " "
+			padded_number = "${Str.repeat(" ", number_width - number.count_utf8_bytes())}${number}"
+			state = if (m.status == "unloaded") "" else "${Str.repeat(" ", $width - m.name.count_utf8_bytes())}  ${Ansi.dim(m.status)}"
+			$lines = $lines.append("${marker} ${padded_number}  ${m.name}${state}")
+		}
+		hint =
+			match current {
+				Ok(c) => "Pick a model by number, or press Enter to keep ${c.name}."
+				Err(None) => "Pick a model by number."
+			}
+		Str.join_with($lines.append(Ansi.dim(hint)), "\n")
+	}
+
+	## The picker's prompt, so it doesn't look like the chat prompt.
+	pick_prompt : Str
+	pick_prompt = "${Ansi.dim("model")} ${accent("›")} "
+
+	## Leaving `/model`'s picker without a pick: Enter, Ctrl+C or Ctrl+D.
+	pick_canceled : Str
+	pick_canceled = Ansi.dim("Model selection canceled.")
+
+	not_listed : Str
+	not_listed = Ansi.dim("Type one of the numbers above.")
+
+	## After `/model`; the status line from loading is replaced.
+	switched : Str -> Str
+	switched = |name| "${Ansi.clear_line}${Ansi.dim("Switched to ${name}. The conversation continues.")}"
+
+	already_using : Str -> Str
+	already_using = |name| Ansi.dim("Already using ${name}.")
+
+	## Ctrl+C while a model loads from `/model`.
+	still_using : Str -> Str
+	still_using = |name| "${Ansi.clear_line}${Ansi.dim("Stopped waiting. Still using ${name}.")}"
 
 	## Name and model (replacing the status line), the folder, then a hint.
 	title : { model : Models.Model, folder : Str } -> Str
@@ -51,7 +102,7 @@ View :: [].{
 		row = |name, text| "  ${accent(name)}${Ansi.dim(text)}"
 		[
 			"",
-			row("/models   ", "list the models on the server"),
+			row("/model    ", "pick another model"),
 			row("/clear    ", "start a new conversation"),
 			row("/help     ", "show this"),
 			row("/exit     ", "quit"),
@@ -153,26 +204,6 @@ View :: [].{
 	stopped : Str
 	stopped = "Stopped: the model kept calling tools after the step limit."
 
-	## One line per model: alias, id in parentheses, status. `*` marks the one in use.
-	models : Str, List(Models.Model), Str -> Str
-	models = |base_url, list, current_id| {
-		if list.is_empty() {
-			return "\nThe server at ${base_url} lists no models.\n"
-		}
-
-		lines = list.map(
-			|m| {
-				label = if (m.name == m.id) m.id else "${m.name} ${Ansi.dim("(${m.id})")}"
-				if m.id == current_id {
-					"${accent("*")} ${Ansi.bold(label)} ${Ansi.dim("· ${m.status}")}"
-				} else {
-					"  ${label} ${Ansi.dim("· ${m.status}")}"
-				}
-			},
-		)
-		"\n${Ansi.bold("Models at ${base_url}")}\n${Str.join_with(lines, "\n")}\n"
-	}
-
 	error = |err|
 		match err {
 			ConfigUnreadable(msg) => "Could not read nido.conf: ${msg}"
@@ -183,7 +214,9 @@ View :: [].{
 			BadConfig(MissingKey(key)) => "nido.conf: ${key} is missing."
 			Unreachable(url) => "No llama.cpp server at ${url}."
 			Interrupted => "Interrupted."
-			NoneLoaded => "No model is loaded. Load one on the server, then start nido again."
+			NoModels(url) => "The server at ${url} lists no models."
+			LoadFailed(name) => "Could not load ${name}. The llama-server log says why."
+			SaveFailed(msg) => "Could not save the model in nido.conf: ${msg}"
 			TransportErr(msg) => msg
 			BadStatus(code, body) => "The server answered ${status_code(code)}: ${body}"
 			InvalidJson(msg) => "Could not decode the server's answer: ${msg}"
@@ -282,10 +315,10 @@ expect
 expect View.connecting("http://127.0.0.1:9931/v1") == "${Ansi.bold("nido")}${dot}${Ansi.dim("connecting to 127.0.0.1:9931…")}"
 
 expect
-	View.connect_event(ServerDown("http://x/v1"))
+	View.wait_event(ServerDown("http://x/v1"))
 		== "${View.not_connected}\nNo llama.cpp server at http://x/v1\n${Ansi.dim("Start llama-server, or change url in nido.conf.")}\n${Ansi.dim("waiting for the server… 0s (Ctrl+C to quit)")}"
 
-expect View.connect_event(StillDown(14)) == "${Ansi.clear_line}${Ansi.dim("waiting for the server… 14s (Ctrl+C to quit)")}"
+expect View.wait_event(StillDown(14)) == "${Ansi.clear_line}${Ansi.dim("waiting for the server… 14s (Ctrl+C to quit)")}"
 
 expect host("https://example.org") == "example.org"
 
@@ -355,10 +388,23 @@ expect View.usage(Err(NoTimings), Ok(32768)) == ""
 
 # Models and errors
 
-expect
-	View.models("u", [{ id: "a/x", name: "A", status: "loaded", context_size: Err(Unknown) }, { id: "b", name: "b", status: "unloaded", context_size: Err(Unknown) }], "b")
-		== "\n${Ansi.bold("Models at u")}\n  A ${Ansi.dim("(a/x)")} ${Ansi.dim("· loaded")}\n${accent("*")} ${Ansi.bold("b")} ${Ansi.dim("· unloaded")}\n"
+model = |name, state| { id: "id-${name}", name, status: state, context_size: Err(Unknown) }
 
-expect View.models("u", [], "b") == "\nThe server at u lists no models.\n"
+expect
+	View.picker([model("lfm", "loaded"), model("qwen3-8b", "loaded"), model("mini", "unloaded")], Ok(model("qwen3-8b", "loaded")))
+		== Str.join_with(
+			[
+				"",
+				"  1  lfm       ${Ansi.dim("loaded")}",
+				"${accent("•")} 2  qwen3-8b  ${Ansi.dim("loaded")}",
+				"  3  mini",
+				Ansi.dim("Pick a model by number, or press Enter to keep qwen3-8b."),
+			],
+			"\n",
+		)
+
+expect View.picker([model("a", "loading")], Err(None)) == "\n  1  a  ${Ansi.dim("loading")}\n${Ansi.dim("Pick a model by number.")}"
+
+expect View.wait_event(Loading("q", 12)) == "${Ansi.clear_line}${Ansi.dim("loading q… 12s")}"
 
 expect View.error(BadStatus(404.U16, "gone")) == "The server answered 404: gone"

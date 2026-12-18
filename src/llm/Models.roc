@@ -1,6 +1,6 @@
 import ./Transport
 
-## The model list: `GET /models` (llama.cpp router mode).
+## The model list (`GET /models`) and loading a model (llama.cpp router mode).
 Models :: [].{
 
 	## The context size is known only while the model is loaded.
@@ -27,9 +27,21 @@ Models :: [].{
 		Ok(parsed.data.map(|m| { id: m.id, name: m.aliases.first() ?? m.id, status: m.status.value, context_size: context_size(m.meta) }))
 	}
 
-	first_loaded : List(Model) -> Try(Model, [NoneLoaded])
-	first_loaded = |models| models.keep_if(|m| m.status == "loaded").first().map_err(|_| NoneLoaded)
+	find : List(Model), Str -> Try(Model, [Missing])
+	find = |models, id| models.keep_if(|m| m.id == id).first().map_err(|_| Missing)
+
+	## `POST /models/load` sits at the server root, not under `/v1`.
+	load_request : Str, Str -> Transport.Request
+	load_request = |base_url, id| { method: Post, url: "${root(base_url)}/models/load", body: Json.to_str({ model: id }) }
+
+	## The server answers at once; the model's status then goes `loading` → `loaded`.
+	parse_load_response : Transport.Response -> Try({}, [BadStatus(U16, Str)])
+	parse_load_response = |response| if (response.status == 200) Ok({}) else Err(BadStatus(response.status, response.body))
 }
+
+## `http://x:9931/v1` → `http://x:9931`.
+root : Str -> Str
+root = |base_url| base_url.drop_suffix("/").drop_suffix("/v1")
 
 context_size = |meta|
 	match meta {
@@ -56,6 +68,14 @@ expect Models.parse_response({ status: 500, body: "down" }) == Err(BadStatus(500
 
 expect Models.request("http://x/v1") == { method: Get, url: "http://x/v1/models", body: "" }
 
-expect Models.first_loaded([model("a", "unloaded"), model("b", "loaded"), model("c", "loaded")]) == Ok(model("b", "loaded"))
+expect Models.find([model("a", "unloaded"), model("b", "loaded")], "b") == Ok(model("b", "loaded"))
 
-expect Models.first_loaded([model("a", "unloaded")]) == Err(NoneLoaded)
+expect Models.find([model("a", "unloaded")], "b") == Err(Missing)
+
+expect Models.load_request("http://x/v1", "q") == { method: Post, url: "http://x/models/load", body: "{\"model\":\"q\"}" }
+
+expect root("http://x/v1/") == "http://x"
+
+expect Models.parse_load_response({ status: 200, body: "{\"success\":true}" }) == Ok({})
+
+expect Models.parse_load_response({ status: 404, body: "nope" }) == Err(BadStatus(404, "nope"))
