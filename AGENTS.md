@@ -67,7 +67,8 @@ Commands ([Task](https://taskfile.dev)): `task dev`, `task check`, `task test`, 
 ## llama.cpp server
 
 - Router mode: the model is picked per request. `GET /v1/models` lists models with `status.value` (`loaded`, `unloaded`, `loading`) and `aliases` (may be empty).
-- `POST /models/load` (server root, not `/v1`) with `{"model": "<id>"}` loads a model.
+- `POST /models/load` (server root, not `/v1`) with `{"model": "<id>"}` returns at once with `{"success":true}`; the status then goes `loading` → `loaded`. Already loaded: 400 `model is already running`; unknown id: 404. `POST /models/unload` works the same way (400 `model is not running`).
+- Loading a model leaves the others loaded. `GET /props` (root) has `max_instances` (4 by default) and `models_autoload: true`: a chat request naming an unloaded model loads it first, silently.
 - Streaming (`"stream": true`): `data: {json}` lines, a blank line after each, then `data: [DONE]`. Each chunk has `choices[0].delta`; the first delta is `{"role":"assistant","content":null}`, then `reasoning_content` or `content` pieces; the last has `finish_reason` and an empty delta.
 - A reply with tool calls has `"content": ""` and `finish_reason: "tool_calls"`. Each call: `{ "id", "type": "function", "function": { "name", "arguments": "<JSON string>" } }`.
 - `"return_progress": true` adds `prompt_progress: { total, cache, processed, time_ms }` to chunks with an empty delta while the prompt is read: one at 0% when a slot starts, then one per batch (seconds apart on slow machines). `processed` runs from `cache` to `total`. The headers come with that first chunk, so before it the server is silent (connecting, queued, loading a model).
@@ -84,7 +85,7 @@ Commands ([Task](https://taskfile.dev)): `task dev`, `task check`, `task test`, 
 
 ## Open questions
 
-- **Model loading.** Loading looks like `waiting…`: nothing arrives before a slot starts. A live elapsed time needs a timer, which basic-cli can't give while a call blocks; an idle timeout as a tick fails before the headers (see Idle timeouts). A `/models` check before every turn was dropped as too noisy. nido also refuses to start while a model is `loading`.
+- **Model loading.** Loading looks like `waiting…`: nothing arrives before a slot starts. A live elapsed time needs a timer, which basic-cli can't give while a call blocks; an idle timeout as a tick fails before the headers (see Idle timeouts). A `/models` check before every turn was dropped as too noisy. nido also refuses to start while a model is `loading`. For loads nido starts itself, `plans/models.md` checks `/models` every second, which gives a live counter.
 - **Multiline input (postponed).** `Stdin.line!` sends every line as its own message, and Shift+Enter looks like Enter. Options, simplest first: a trailing `\` continues the line; a `"""` line starts and ends a block; bracketed paste (`ESC[?2004h`, untested on Windows); raw mode with our own line editor.
 
 ## Environment
