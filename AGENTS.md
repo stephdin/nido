@@ -72,7 +72,9 @@ Commands ([Task](https://taskfile.dev)): `task dev`, `task check`, `task test`, 
 - **Everything by hand.** No SDK: nido does the tool loop, SSE parsing and joining of streamed tool calls itself.
 - **Keep the core pure.** Request building, response decoding, the tool loop's decisions and all printed text are pure and tested.
 - **Use basic-cli.** Build a custom platform only if basic-cli lacks something concrete (e.g. sandboxing).
-- **Small local models.** Prompts and tool descriptions are short imperative lines, one rule each.
+- **Local models, small to large.** Prompts and tool descriptions are short imperative lines, one rule each, so small models (tried on the development machine) cope. The real target is bigger models on a separate machine over the network, so don't rule out a feature only because tiny models can't handle it.
+- **llama.cpp only, for now.** Other local engines (vLLM, Ollama, LM Studio, ...) may come later: a plain OpenAI-compatible baseline in `llm/` (optional `status`, `stream_options.include_usage`, both reasoning field names, an optional API key), with llama.cpp's extras (loading, progress, timings, context size) as an optional engine layer.
+- **Not planned:** MCP, subagents, skills. Each is a project of its own; the core agent comes first.
 - **Configuration.** `nido.conf` (gitignored; written by the setup on first start, `/setup` changes it): blank lines, `#` comments, `key = value` (values raw, trimmed). Strict: bad lines, unknown or repeated keys are errors with the line number. Nested settings use dotted keys. Keys: `url = http://.../v1`, `model = <id>` (the preferred model; nido rewrites only that line with `KeyValue.set`, and only when it changes), `statistics = yes|no` and `thinking = full|collapsed`. A missing key gets its default (except `url`); a word not allowed is an error (`BadValue`). nido never unloads models; the router evicts when full.
 
 ## llama.cpp server
@@ -93,6 +95,13 @@ Commands ([Task](https://taskfile.dev)): `task dev`, `task check`, `task test`, 
 
 1. **More tools:** `write_file` / `edit_file`, `run_command`.
 2. **Approval:** between receiving a tool call and running it, through an `approve!` port (single key: y/n/a). A denied call still gets a result ("The user denied this command."). Later per tool in `nido.conf`: `approval.read_file = allow`, `approval.run_command = ask` with `allow` / `ask` / `deny`; unlisted tools default to `ask`, except read-only ones.
+3. **Search:** a `search` tool (text or regex across the project, results as `path:line: text`), so the model finds code without walking folders. Pure Roc over `Tools.Files`, or `rg` through `Cmd` if installed.
+4. **Project instructions:** `AGENTS.md` from the working directory in the system prompt, plus OS, shell and project folder.
+5. **Context management:** warn near the model's context size, then shorten old tool results in the history, later summarize older turns.
+6. **Files in parts:** `offset` / `limit` (lines) for `read_file`, so large files can be read past `max_lines`.
+7. **Safety for edits:** warn when the folder isn't a git repository; maybe show `git diff` after a turn that changed files.
+8. **Step limit:** raise `Agent.max_steps` (8) once edit and test loops exist.
+9. **Sessions:** save each conversation to disk as it goes (one JSON line per message), list and resume earlier ones, search them. Open: where they live (in the project, gitignored, or per user), and how a resumed session fits the model's context (see 5).
 
 ## Open questions
 
