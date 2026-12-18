@@ -6,10 +6,10 @@ A small coding agent for the terminal, written in [Roc](https://www.roc-lang.org
 
 ## Getting started
 
-You need Roc 0.1.0, [Task](https://taskfile.dev) and a running `llama-server`.
+You need Roc 0.1.0 and a running `llama-server`.
 
 ```sh
-task build
+roc build src/main.roc --output=dist/nido
 cd your/project
 path/to/nido/dist/nido
 ```
