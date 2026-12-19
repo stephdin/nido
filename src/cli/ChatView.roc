@@ -44,6 +44,12 @@ ChatView :: [].{
 				header = "${View.accent("› write")} ${w.path}  ${Ansi.dim("(${size})")}"
 				Str.join_with([header].concat(numbered(w.content, w.lines)), "\n").concat("\n")
 			}
+			Edit(e) => {
+				places = if (e.count > 1) "  ${Ansi.dim("(${e.count.to_str()} places)")}" else ""
+				header = "${View.accent("› edit")} ${e.path}:${e.line.to_str()}${places}"
+				lines = [header].concat(marked(e.old_text, "-", Ansi.red)).concat(marked(e.new_text, "+", Ansi.green))
+				Str.join_with(lines, "\n").concat("\n")
+			}
 			_ => "${ran(action)}\n"
 		}
 
@@ -178,6 +184,7 @@ ran = |action|
 		Read(path) => tool_line("reading", path)
 		Listing(path) => tool_line("listing", path)
 		Write(w) => tool_line("writing", w.path)
+		Edit(e) => tool_line("editing", e.path)
 	}
 
 ## A call that can't run, as the model sent it.
@@ -189,6 +196,7 @@ refused = |call| {
 			"read_file" => "reading"
 			"list_dir" => "listing"
 			"write_file" => "write"
+			"edit_file" => "edit"
 			other => other
 		}
 	tool_line(verb, s.detail)
@@ -203,6 +211,7 @@ skipped = |call| {
 			"read_file" => "read"
 			"list_dir" => "list"
 			"write_file" => "write"
+			"edit_file" => "edit"
 			other => other
 		}
 	Ansi.dim("› skipped ${verb} ${s.detail}")
@@ -231,6 +240,22 @@ numbered = |content, count| {
 		$lines = $lines.append(Ansi.dim("  … ${lines_text(rest)} more"))
 	}
 	$lines
+}
+
+## The removed or added lines of an edit, each after `sign`, colored; at most
+## `preview_lines`. Empty text (a deletion's new text) shows nothing.
+marked : Str, Str, (Str -> Str) -> List(Str)
+marked = |text, sign, color| {
+	if text.is_empty() {
+		return []
+	}
+	all = Str.split_on(Str.replace_each(text, "\r\n", "\n").drop_suffix("\n"), "\n")
+	shown = all.take_first(preview_lines).map(|line| "  ${color("${sign} ${line}")}")
+	if all.len() > preview_lines {
+		shown.append(Ansi.dim("  … ${lines_text(all.len() - preview_lines)} more"))
+	} else {
+		shown
+	}
 }
 
 preview_lines : U64
@@ -448,6 +473,15 @@ expect {
 	shown = Str.split_on(ChatView.preview(write(content, 12, New)), "\n")
 	shown.get(1) == Ok("  ${Ansi.dim(" 1")}  a") and shown.get(10) == Ok("  ${Ansi.dim("10")}  j") and shown.get(11) == Ok(Ansi.dim("  … 2 lines more"))
 }
+
+# An edit: where, then the old lines in red and the new ones in green.
+expect
+	ChatView.preview(Edit({ path: "a.roc", old_text: "x = 1\n", new_text: "x = 2\ny = 3", line: 58, count: 1, text: "" }))
+		== "${View.accent("› edit")} a.roc:58\n  ${Ansi.red("- x = 1")}\n  ${Ansi.green("+ x = 2")}\n  ${Ansi.green("+ y = 3")}\n"
+
+expect
+	ChatView.preview(Edit({ path: "a.roc", old_text: "foo", new_text: "", line: 3, count: 5, text: "" }))
+		== "${View.accent("› edit")} a.roc:3  ${Ansi.dim("(5 places)")}\n  ${Ansi.red("- foo")}\n"
 
 expect size(999) == "999 B"
 

@@ -16,7 +16,7 @@ WriteFile :: [].{
 		type: "function",
 		function: {
 			name: "write_file",
-			description: "Create a file, or replace a whole file. Give the complete content. Use a path relative to the project root, like src/main.roc.",
+			description: "Create a file, or replace a whole file. Give the complete content. Use edit_file to change part of a file. Use a path relative to the project root, like src/main.roc.",
 			parameters: {
 				type: "object",
 				properties: {

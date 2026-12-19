@@ -15,6 +15,12 @@ Ansi :: [].{
 	yellow : Str -> Str
 	yellow = |text| "\u(1b)[33m${text}\u(1b)[0m"
 
+	red : Str -> Str
+	red = |text| "\u(1b)[31m${text}\u(1b)[0m"
+
+	green : Str -> Str
+	green = |text| "\u(1b)[32m${text}\u(1b)[0m"
+
 	dim : Str -> Str
 	dim = |text| "\u(1b)[2m${text}\u(1b)[0m"
 }

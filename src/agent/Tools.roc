@@ -1,3 +1,4 @@
+import ./tools/EditFile
 import ./tools/ListDir
 import ./tools/PathArg
 import ./tools/ReadFile
@@ -21,14 +22,17 @@ Tools :: [].{
 		Read(Str),
 		Listing(Str),
 		Write({ path : Str, content : Str, lines : U64, existing : WriteFile.Existing }),
+
+		## `text`: the whole file after the edit; `line` of the first match, `count` places.
+		Edit({ path : Str, old_text : Str, new_text : Str, line : U64, count : U64, text : Str }),
 	]
 
 	## The tool definitions for the request, as a JSON array.
 	definitions : Str
-	definitions = "[${Str.join_with([ReadFile.definition, ListDir.definition, WriteFile.definition], ",")}]"
+	definitions = "[${Str.join_with([ReadFile.definition, ListDir.definition, WriteFile.definition, EditFile.definition], ",")}]"
 
-	## Check a call before it runs (or is shown for approval); a write reads
-	## the file first. `Err` holds the message for the model.
+	## Check a call before it runs (or is shown for approval); a write or edit
+	## reads the file first. `Err` holds the message for the model.
 	prepare! : Files, Chat.ToolCall => Try(Action, Str)
 	prepare! = |files, call|
 		match call.name {
@@ -41,7 +45,14 @@ Tools :: [].{
 							.map_ok(|existing| Write({ path, content, lines: WriteFile.line_count(content), existing }))
 					Err(message) => Err(message)
 				}
-			unknown => Err("Unknown tool: ${unknown}. Available tools: read_file, list_dir, write_file.")
+			"edit_file" =>
+				match EditFile.parse(call.arguments) {
+					Ok(e) =>
+						EditFile.apply(e.path, (files.read_file!)(e.path), { old_text: e.old_text, new_text: e.new_text, replace_all: e.replace_all })
+							.map_ok(|applied| Edit({ path: e.path, old_text: e.old_text, new_text: e.new_text, line: applied.line, count: applied.count, text: applied.text }))
+					Err(message) => Err(message)
+				}
+			unknown => Err("Unknown tool: ${unknown}. Available tools: read_file, list_dir, write_file, edit_file.")
 		}
 
 	## Run a checked call and return the text the model gets back.
@@ -51,6 +62,7 @@ Tools :: [].{
 			Read(path) => ReadFile.result(path, (files.read_file!)(path))
 			Listing(path) => ListDir.result(path, (files.list_dir!)(path))
 			Write(w) => WriteFile.result(w.path, w.lines, w.existing, (files.write_file!)(w.path, WriteFile.text(w.content, w.existing)))
+			Edit(e) => EditFile.result(e.path, e.count, (files.write_file!)(e.path, e.text))
 		}
 
 	## Whether the action changes the project, so the user approves it first.
@@ -58,7 +70,7 @@ Tools :: [].{
 	changes = |action|
 		match action {
 			Read(_) | Listing(_) => False
-			Write(_) => True
+			Write(_) | Edit(_) => True
 		}
 
 	## The tool an action came from, as the model calls it.
@@ -68,6 +80,7 @@ Tools :: [].{
 			Read(_) => "read_file"
 			Listing(_) => "list_dir"
 			Write(_) => "write_file"
+			Edit(_) => "edit_file"
 		}
 
 	## What the user sees for a call that didn't pass `prepare!`: the tool and
