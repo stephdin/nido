@@ -46,6 +46,8 @@ Repl :: [].{
 		Stdout.line!(View.title({ model: $active.model, folder }))?
 
 		var $messages = Session.new_history!($active)
+		# Tools the user said "always" to; `/new` forgets them.
+		var $allowed = []
 		while True {
 			# A Ctrl+C left pending would interrupt the next read too.
 			_ = Signal.poll!()
@@ -72,6 +74,7 @@ Repl :: [].{
 				}
 				Ok("/new") => {
 					$messages = Session.new_history!($active)
+					$allowed = []
 					Stdout.write!(Ansi.clear_screen)?
 					Stdout.line!(View.title({ model: $active.model, folder }))?
 				}
@@ -80,7 +83,9 @@ Repl :: [].{
 					Stdout.line!(View.unknown_command(command))?
 				}
 				Ok(prompt) => {
-					$messages = ask!($active, $display, $messages, prompt)?
+					asked = ask!($active, $display, { messages: $messages, allowed: $allowed }, prompt)?
+					$messages = asked.messages
+					$allowed = asked.allowed
 				}
 				Err(err) => {
 					return Err(err)
@@ -91,10 +96,10 @@ Repl :: [].{
 	}
 }
 
-## Returns the new history, or the old one if a request failed.
-ask! = |active, display, messages, prompt| {
-	match Session.ask!(active, messages, prompt, |event| Stdout.write!(ChatView.event(display.thinking, event)) ?? {}) {
-		Ok({ history, ending, usage }) => {
+## Returns the new history and allowed tools, or the old ones if a request failed.
+ask! = |active, display, conversation, prompt| {
+	match Session.ask!(active, conversation.messages, conversation.allowed, prompt, |event| Stdout.write!(ChatView.event(display.thinking, event)) ?? {}) {
+		Ok({ history, ending, usage, allowed }) => {
 			match ending {
 				Answered => {}
 				GaveUp => Stderr.line!(ChatView.stopped)?
@@ -103,11 +108,11 @@ ask! = |active, display, messages, prompt| {
 			if display.statistics {
 				Stdout.write!(ChatView.usage(usage, active.model.context_size))?
 			}
-			Ok(history)
+			Ok({ messages: history, allowed })
 		}
 		Err(err) => {
 			Stderr.line!(View.error(err))?
-			Ok(messages)
+			Ok(conversation)
 		}
 	}
 }

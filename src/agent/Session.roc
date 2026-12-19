@@ -13,6 +13,8 @@ Session :: [].{
 	## The ports a session uses. `client_for` makes a client for another server URL.
 	## `now!` gives the time as ISO 8601 UTC, `ms!` milliseconds for durations;
 	## `sleep!` fails with `Interrupted` on Ctrl+C. The `save_*!` write `nido.conf`.
+	## `approve!` shows a change and asks the user (`AllowAlways`: for the rest
+	## of the session; `Deny` with the reason, maybe empty; `Stop`: Ctrl+C).
 	Ports : {
 		client : Transport.Client,
 		client_for : Str -> Transport.Client,
@@ -22,6 +24,7 @@ Session :: [].{
 		sleep! : U64 => Try({}, [Interrupted]),
 		save_model! : Str => Try({}, [SaveFailed(Str)]),
 		save_settings! : Settings => Try({}, [SaveFailed(Str)]),
+		approve! : Tools.Action => [Allow, AllowAlways, Deny(Str), Stop],
 	}
 
 	## What `/setup` asks for. `statistics` shows the usage line after an answer.
@@ -36,7 +39,9 @@ Session :: [].{
 
 	## `Thinking` before each request, `Streamed` per event (with the reply
 	## before it), `Replied` with what arrived, even if the stream broke off.
-	AskEvent : [Thinking, Streamed(Chat.Reply, Chat.Event, Thought), Replied(Chat.Reply), ToolCall(Chat.ToolCall)]
+	## `Ran` for a call run without asking, `Refused` (with the message for the
+	## model) for one that can't run, `Skipped` for one after a denied call.
+	AskEvent : [Thinking, Streamed(Chat.Reply, Chat.Event, Thought), Replied(Chat.Reply), Ran(Tools.Action), Refused(Chat.ToolCall, Str), Skipped(Chat.ToolCall)]
 
 	## A step's reasoning so far: pieces received (about one token each) and
 	## milliseconds since the first.
@@ -119,6 +124,16 @@ Session :: [].{
 		}
 	}
 
+	## What the user typed at an approval question.
+	answer : Str -> [Yes, No, Always, Invalid]
+	answer = |input|
+		match input.trim().with_ascii_lowercased() {
+			"y" | "yes" => Yes
+			"n" | "no" => No
+			"a" | "always" => Always
+			_ => Invalid
+		}
+
 	## Load the model if needed, wait until it is loaded (checking every second),
 	## then save it as the preferred model. Ctrl+C stops the waiting, not the load.
 	select! : Ports, Models.Model, (WaitEvent => {}) => Try(Active, [LoadFailed(Str), Unreachable(Str), TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str), Interrupted])
@@ -161,9 +176,10 @@ Session :: [].{
 	models! : Ports => Try(List(Models.Model), [Unreachable(Str), TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str), Interrupted])
 	models! = |ports| Llm.list_models!(ports.client)
 
-	## Run the agent loop for one prompt. Returns the history, the `ending`
-	## (see `Agent.run!`) and the usage.
-	ask! = |active, messages, prompt, on_event!| {
+	## Run the agent loop for one prompt. `allowed`: tools the user said
+	## "always" to in this conversation. Returns the history, the `ending`
+	## (see `Agent.run!`), the usage and `allowed`, maybe with more tools.
+	ask! = |active, messages, allowed, prompt, on_event!| {
 		ports = {
 			complete!: |history, tools| {
 				on_event!(Thinking)
@@ -181,12 +197,14 @@ Session :: [].{
 				on_event!(Replied(received(result)))
 				result
 			},
-			on_tool_call!: |call| on_event!(ToolCall(call)),
-			run_tool!: |call| Tools.run!(active.ports.files, call),
+			prepare!: |call| Tools.prepare!(active.ports.files, call),
+			approve!: active.ports.approve!,
+			perform!: |action| Tools.perform!(active.ports.files, action),
+			on_tool!: |event| on_event!(event),
 		}
 
-		done = Agent.run!(ports, messages.append(User(prompt)), Tools.definitions, Agent.max_steps)?
-		Ok({ history: done.history, ending: done.ending, usage: usage(done.timings) })
+		done = Agent.run!(ports, messages.append(User(prompt)), Tools.definitions, Agent.max_steps, allowed)?
+		Ok({ history: done.history, ending: done.ending, usage: usage(done.timings), allowed: done.allowed })
 	}
 }
 
@@ -304,6 +322,16 @@ expect Session.choice([m("a", Loaded)], "0") == Invalid
 expect Session.choice([m("a", Loaded)], "2") == Invalid
 
 expect Session.choice([m("a", Loaded)], "a") == Invalid
+
+expect Session.answer(" Y ") == Yes
+
+expect Session.answer("no") == No
+
+expect Session.answer("") == Invalid
+
+expect Session.answer("a") == Always
+
+expect Session.answer("x") == Invalid
 
 expect load_step(m("a", Loaded), False) == Ready
 

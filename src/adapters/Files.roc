@@ -17,6 +17,26 @@ Files :: [].{
 		}
 	}
 
+	## Creates missing folders first.
+	write_file! : Str, Str => Try({}, [Other(Str)])
+	write_file! = |path, text| {
+		# `Path.parent` only splits at `/`.
+		file = Path.utf8(Str.replace_each(path, "\\", "/"))
+		match Path.parent(file) {
+			Ok(dir) if !Path.display(dir).is_empty() => {
+				match Path.create_all!(dir) {
+					Ok({}) => {}
+					Err(PathErr(err, _)) => return Err(Other(err.to_str()))
+				}
+			}
+			_ => {}
+		}
+		match Path.write_utf8!(file, text) {
+			Ok({}) => Ok({})
+			Err(PathErr(err, _)) => Err(Other(err.to_str()))
+		}
+	}
+
 	## Entry names only, without the folder.
 	list_dir! : Str => Try(List({ name : Str, is_dir : Bool }), [NotFound, NotADirectory, Other(Str)])
 	list_dir! = |path| {

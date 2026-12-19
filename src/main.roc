@@ -11,6 +11,7 @@ import ./adapters/ConfigFile
 import ./adapters/Files
 import ./adapters/HttpTransport
 import ./cli/Ansi
+import ./cli/Approve
 import ./cli/Repl
 import ./cli/View
 
@@ -33,12 +34,13 @@ main! = |_args| {
 	ports = {
 		client: client_for(config.url),
 		client_for,
-		files: { read_file!: Files.read_file!, list_dir!: Files.list_dir! },
+		files: { read_file!: Files.read_file!, list_dir!: Files.list_dir!, write_file!: Files.write_file! },
 		now!: Clock.now!,
 		ms!: Clock.ms!,
 		sleep!: Clock.sleep!,
 		save_model!: ConfigFile.save_model!,
 		save_settings!: ConfigFile.save_settings!,
+		approve!: Approve.ask!,
 	}
 	display = { statistics: config.statistics, thinking: config.thinking }
 	Repl.run!(ports, { preferred: config.model, display, fresh: loaded.fresh })

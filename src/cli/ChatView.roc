@@ -26,8 +26,34 @@ ChatView :: [].{
 					Full => finish(reply)
 					Collapsed => collapsed_finish(reply)
 				}
-			ToolCall(call) => "${tool_call(call)}\n"
+			Ran(action) => "${ran(action)}\n"
+			Refused(call, message) => "${refused(call)}\n  ${Ansi.dim(message)}\n"
+			Skipped(call) => "${skipped(call)}\n"
 		}
+
+	## A change to approve: what it does, then the start of the content.
+	preview : Tools.Action -> Str
+	preview = |action|
+		match action {
+			Write(w) => {
+				size =
+					match w.existing {
+						New => "new file, ${lines_text(w.lines)}"
+						Replaces(file) => "${lines_text(w.lines)}, replaces ${file.lines.to_str()}"
+					}
+				header = "${View.accent("› write")} ${w.path}  ${Ansi.dim("(${size})")}"
+				Str.join_with([header].concat(numbered(w.content, w.lines)), "\n").concat("\n")
+			}
+			_ => "${ran(action)}\n"
+		}
+
+	## The question after a preview; the answer is typed after it.
+	approve_prompt : Str
+	approve_prompt = "${View.accent("allow?")} ${Ansi.dim("y yes · n no · a always (this session)")} "
+
+	## After n: the reason goes to the model.
+	why_prompt : Str
+	why_prompt = "${View.accent("why?")} ${Ansi.dim("(Enter to skip)")} "
 
 	## One dim line after the answer: input, output and context.
 	usage : Try(Session.Usage, [NoTimings]), Try(U64, [Unknown]) -> Str
@@ -58,14 +84,33 @@ ChatView :: [].{
 waiting : Str
 waiting = "\n${Ansi.dim("waiting…")}"
 
-## Until text shows, each event redraws the status line.
+## Until text shows, each event redraws the status line. Once a tool call
+## streams in, the status line shows it, after the text and a blank line.
 streamed : Chat.Reply, Chat.Delta, Try(Chat.Progress, [NoProgress]) -> Str
-streamed = |before, d, progress|
-	if blank(Chat.apply(before, d)) {
+streamed = |before, d, progress| {
+	after = Chat.apply(before, d)
+	if !after.tool_calls.is_empty() {
+		text = if (blank(after)) "" else delta(before, d)
+		text.concat(tool_status(before, after))
+	} else if blank(after) {
 		status_line(phase(progress))
 	} else {
 		delta(before, d)
 	}
+}
+
+## The status line for a streaming tool call: `writing a tool call · write_file · 3.2 kB`.
+## A blank line first if text came before the first call.
+tool_status : Chat.Reply, Chat.Reply -> Str
+tool_status = |before, after| {
+	separator = if (before.tool_calls.is_empty() and has_text(after.content.concat(after.reasoning))) "\n\n" else ""
+	parts =
+		match after.tool_calls.last() {
+			Ok(call) if !call.name.is_empty() => ["writing a tool call", call.name, size(call.arguments.count_utf8_bytes())]
+			_ => ["writing a tool call"]
+		}
+	separator.concat(status_line(Str.join_with(parts, " · ")))
+}
 
 ## Until the answer starts, the status line, then one line counting the
 ## reasoning. It turns into a summary when the answer starts or the step ends.
@@ -73,12 +118,16 @@ collapsed : Chat.Reply, Chat.Event, Session.Thought -> Str
 collapsed = |before, ev, thought| {
 	after = Chat.apply(before, ev.delta)
 	reasoned = has_text(after.reasoning)
-	if has_text(after.content) {
+	# The last event of a step has the timings.
+	if !after.tool_calls.is_empty() and ev.timings.is_err() {
+		# The reasoning shows only as a status line, which the tool call's replaces.
+		text = if (has_text(after.content)) added(before.content, after.reasoning, ev.delta.content, |t| t) else ""
+		text.concat(tool_status(before, { ..after, reasoning: "" }))
+	} else if has_text(after.content) {
 		starts = !has_text(before.content)
 		summary = if (reasoned and starts) status_line(thought_line("thought", thought)) else ""
 		summary.concat(added(before.content, after.reasoning, ev.delta.content, |text| text))
 	} else if reasoned {
-		# The last event of a step has the timings.
 		verb = if (ev.timings.is_ok()) "thought" else "thinking"
 		status_line(thought_line(verb, thought))
 	} else {
@@ -113,26 +162,89 @@ delta = |before, d| {
 	reasoning.concat(content)
 }
 
-## A blank line after any text, or else erase the status line.
+## A blank line after any text, or else erase the status line (also the
+## one for tool calls, which comes after a blank line).
 finish : Chat.Reply -> Str
-finish = |reply| if (blank(reply)) Ansi.clear_line else "\n\n"
+finish = |reply| if (blank(reply) or !reply.tool_calls.is_empty()) Ansi.clear_line else "\n\n"
 
 ## A summary line without an answer ends the step, so tool calls follow it directly.
 collapsed_finish : Chat.Reply -> Str
 collapsed_finish = |reply| if (has_text(reply.reasoning) and !has_text(reply.content)) "\n" else finish(reply)
 
 ## e.g. `› reading src/main.roc`, the verb in the accent color.
-tool_call : Chat.ToolCall -> Str
-tool_call = |call| {
+ran : Tools.Action -> Str
+ran = |action|
+	match action {
+		Read(path) => tool_line("reading", path)
+		Listing(path) => tool_line("listing", path)
+		Write(w) => tool_line("writing", w.path)
+	}
+
+## A call that can't run, as the model sent it.
+refused : Chat.ToolCall -> Str
+refused = |call| {
 	s = Tools.summary(call)
 	verb =
 		match s.tool {
 			"read_file" => "reading"
 			"list_dir" => "listing"
+			"write_file" => "write"
 			other => other
 		}
-	"${View.accent("› ${verb}")} ${s.detail}"
+	tool_line(verb, s.detail)
 }
+
+## A call not run because the user denied an earlier one: `› skipped write a.roc`, dim.
+skipped : Chat.ToolCall -> Str
+skipped = |call| {
+	s = Tools.summary(call)
+	verb =
+		match s.tool {
+			"read_file" => "read"
+			"list_dir" => "list"
+			"write_file" => "write"
+			other => other
+		}
+	Ansi.dim("› skipped ${verb} ${s.detail}")
+}
+
+tool_line : Str, Str -> Str
+tool_line = |verb, detail| "${View.accent("› ${verb}")} ${detail}"
+
+## The first `preview_lines` lines, numbered, and how many more there are.
+numbered : Str, U64 -> List(Str)
+numbered = |content, count| {
+	if count == 0 {
+		return [Ansi.dim("  (empty file)")]
+	}
+	shown = Str.split_on(Str.replace_each(content, "\r\n", "\n"), "\n").take_first(min(count, preview_lines))
+	width = shown.len().to_str().count_utf8_bytes()
+	var $lines = []
+	var $n = 0.U64
+	for line in shown {
+		$n = $n + 1
+		number = Str.repeat(" ", width - $n.to_str().count_utf8_bytes()).concat($n.to_str())
+		$lines = $lines.append("  ${Ansi.dim(number)}  ${line}")
+	}
+	if count > preview_lines {
+		rest = count - preview_lines
+		$lines = $lines.append(Ansi.dim("  … ${lines_text(rest)} more"))
+	}
+	$lines
+}
+
+preview_lines : U64
+preview_lines = 10
+
+min : U64, U64 -> U64
+min = |a, b| if (a < b) a else b
+
+lines_text : U64 -> Str
+lines_text = |n| if (n == 1) "1 line" else "${n.to_str()} lines"
+
+## `840 B`, `3.2 kB`.
+size : U64 -> Str
+size = |bytes| if (bytes < 1000) "${bytes.to_str()} B" else "${tokens(bytes).drop_suffix("k")} kB"
 
 blank : Chat.Reply -> Bool
 blank = |reply| !has_text(reply.reasoning) and !has_text(reply.content)
@@ -234,12 +346,34 @@ expect status(Ok({ total: 1100, cache: 1000, processed: 0 })) == "${Ansi.clear_l
 
 expect status(Ok({ total: 1335, cache: 0, processed: 1335 })) == "${Ansi.clear_line}${Ansi.dim("thinking…")}"
 
-# A tool call shows no text, so the status line stays.
+# A streaming tool call: its name and size in the status line.
 expect {
 	before = { content: "", reasoning: " ", tool_calls: [{ id: "c1", name: "list_dir", arguments: "" }] }
 	d = { content: "", reasoning: "", tool_calls: [{ index: 0, id: "", name: "", arguments: "{}" }] }
-	ChatView.event(Full, Streamed(before, { delta: d, progress: Err(NoProgress), timings: Err(NoTimings) }, none)) == "${Ansi.clear_line}${Ansi.dim("thinking…")}"
+	ChatView.event(Full, Streamed(before, { delta: d, progress: Err(NoProgress), timings: Err(NoTimings) }, none)) == "${Ansi.clear_line}${Ansi.dim("writing a tool call · list_dir · 2 B")}"
 }
+
+# The first piece may come without the name.
+expect {
+	d = { content: "", reasoning: "", tool_calls: [{ index: 0, id: "c1", name: "", arguments: "" }] }
+	ChatView.event(Full, Streamed(Chat.empty, { delta: d, progress: Err(NoProgress), timings: Err(NoTimings) }, none)) == "${Ansi.clear_line}${Ansi.dim("writing a tool call")}"
+}
+
+# After text, a blank line comes first, and only once.
+expect {
+	text = { content: "", reasoning: "Let me write it.", tool_calls: [] }
+	first = { content: "", reasoning: "", tool_calls: [{ index: 0, id: "c1", name: "write_file", arguments: Str.repeat("x", 3200) }] }
+	ChatView.event(Full, Streamed(text, { delta: first, progress: Err(NoProgress), timings: Err(NoTimings) }, none)) == "\n\n${Ansi.clear_line}${Ansi.dim("writing a tool call · write_file · 3.2 kB")}"
+}
+
+expect {
+	before = { content: "", reasoning: "Let me write it.", tool_calls: [{ id: "c1", name: "write_file", arguments: "{" }] }
+	more = { content: "", reasoning: "", tool_calls: [{ index: 0, id: "", name: "", arguments: "\"" }] }
+	ChatView.event(Full, Streamed(before, { delta: more, progress: Err(NoProgress), timings: Err(NoTimings) }, none)) == "${Ansi.clear_line}${Ansi.dim("writing a tool call · write_file · 2 B")}"
+}
+
+# The step ends: the tool call's status line goes.
+expect ChatView.event(Full, Replied({ content: "", reasoning: "Hm", tool_calls: [{ id: "c1", name: "write_file", arguments: "{}" }] })) == Ansi.clear_line
 
 # Collapsed thinking
 
@@ -271,11 +405,53 @@ expect ChatView.event(Collapsed, Replied(Chat.empty)) == Ansi.clear_line
 # Without reasoning, the answer shows as in full mode.
 expect folded(Chat.empty, said("", "Hi"), Err(NoTimings), none) == "${Ansi.clear_line}Hi"
 
+# Collapsed: the tool call's status line replaces the reasoning's, which
+# comes back as the summary with the step's last event.
+expect {
+	before = said("Hm", "")
+	d = { content: "", reasoning: "", tool_calls: [{ index: 0, id: "c1", name: "write_file", arguments: "{}" }] }
+	folded(before, d, Err(NoTimings), { tokens: 5, ms: 900 }) == "${Ansi.clear_line}${Ansi.dim("writing a tool call · write_file · 2 B")}"
+}
+
+expect {
+	before = { content: "", reasoning: "Hm", tool_calls: [{ id: "c1", name: "write_file", arguments: "{}" }] }
+	folded(before, no_text, Ok({ cached: 0, prompt: 9, prompt_ms: 1.0, generated: 40, generated_ms: 1.0 }), { tokens: 5, ms: 3100 }) == "${Ansi.clear_line}${Ansi.dim("thought for 3s · 5 tokens")}"
+}
+
 # Tool calls
 
-expect tool_call({ id: "c1", name: "read_file", arguments: "{\"path\":\"src/main.roc\"}" }) == "${View.accent("› reading")} src/main.roc"
+expect ran(Read("src/main.roc")) == "${View.accent("› reading")} src/main.roc"
 
-expect ChatView.event(Full, ToolCall({ id: "c1", name: "list_dir", arguments: "{}" })) == "${View.accent("› listing")} .\n"
+expect ChatView.event(Full, Ran(Listing("."))) == "${View.accent("› listing")} .\n"
+
+expect
+	ChatView.event(Full, Refused({ id: "c1", name: "write_file", arguments: "{\"path\":\"nido.conf\"}" }, "Path not allowed."))
+		== "${View.accent("› write")} nido.conf\n  ${Ansi.dim("Path not allowed.")}\n"
+
+expect ChatView.event(Full, Skipped({ id: "c2", name: "write_file", arguments: "{\"path\":\"b.roc\"}" })) == "${Ansi.dim("› skipped write b.roc")}\n"
+
+# Previews
+
+write = |content, lines, existing| Write({ path: "a.roc", content, lines, existing })
+
+expect
+	ChatView.preview(write("x = 1\n", 1, New))
+		== "${View.accent("› write")} a.roc  ${Ansi.dim("(new file, 1 line)")}\n  ${Ansi.dim("1")}  x = 1\n"
+
+expect
+	ChatView.preview(write("", 0, Replaces({ lines: 40, crlf: False })))
+		== "${View.accent("› write")} a.roc  ${Ansi.dim("(0 lines, replaces 40)")}\n${Ansi.dim("  (empty file)")}\n"
+
+# Ten lines numbered, padded to the widest number, then how many more.
+expect {
+	content = Str.join_with(["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"], "\n")
+	shown = Str.split_on(ChatView.preview(write(content, 12, New)), "\n")
+	shown.get(1) == Ok("  ${Ansi.dim(" 1")}  a") and shown.get(10) == Ok("  ${Ansi.dim("10")}  j") and shown.get(11) == Ok(Ansi.dim("  … 2 lines more"))
+}
+
+expect size(999) == "999 B"
+
+expect size(3249) == "3.2 kB"
 
 # Usage
 
