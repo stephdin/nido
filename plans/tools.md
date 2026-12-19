@@ -1,6 +1,6 @@
 # Plan: write_file, edit_file, run_command and approval
 
-The tools that change things, and how you approve them. Steps 1 to 3 (`write_file`, `edit_file`, `run_command`, y/n/a, the denial reason) are done; step 4 (saved settings) is open. The flow is the uncertain part, so build it first with one tool and try it for real.
+The tools that change things, and how you approve them. Steps 1 to 4 are done. Left: the later ideas below (read before edit, output limit, finer rules for `run_command`). The flow is the uncertain part, so build it first with one tool and try it for real.
 
 ## One tool call
 
@@ -119,4 +119,4 @@ Open (decide when step 4 comes; trying steps 1–3 may change the answers):
 1. ~~`write_file` with `y` / `n` only, every call asked, no settings. Includes check-before-ask, the preview and the streaming status line. Try the flow.~~ Done. Tried with a 1.7B model: after "The user denied this." it retried and looked around, as if the tool had failed.
 2. ~~`a` (always this session), the denial reason and skipping the rest after a denial.~~ Done. The 1.7B model got the reason but ignored it.
 3. ~~`edit_file` and `run_command`, reusing the flow.~~ Done. Differences from the plan: on Windows only Git for Windows' bash at its install paths is used, not `bash` on PATH (which may be WSL's); the preview of a command doesn't show the folder (always the project). Not yet handled: output is kept in memory without a limit (a command printing endlessly runs until Ctrl+C or the timeout).
-4. Saved `allow` / `ask` / `deny` per tool with `/setup`.
+4. ~~Saved `allow` / `ask` / `deny` per tool with `/setup`.~~ Done, as its own command `/tools` (first `/permissions`; `/tools` is shorter and can later also turn tools on or configure them), each tool in turn; keys `tools.<tool>`, and `statistics` / `thinking` became `display.statistics` / `display.thinking`. Changes apply from the next message and keep the conversation (the system prompt and tool list are rebuilt; the server reads the conversation again once). The timeout stays in the code.

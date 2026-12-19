@@ -29,6 +29,18 @@ ConfigFile :: [].{
 		write!(Config.with_settings(text, answers))
 	}
 
+	## `Session.Ports.save_permissions!`. Without a file, starts from the template.
+	save_permissions! : Session.Permissions => Try({}, [SaveFailed(Str)])
+	save_permissions! = |permissions| {
+		text =
+			match read!() {
+				Ok(content) => content
+				Err(Missing) => Config.template
+				Err(Unreadable(msg)) => return Err(SaveFailed(msg))
+			}
+		write!(Config.with_permissions(text, permissions))
+	}
+
 	## `Session.Ports.save_model!`. Writes only if the value changed.
 	save_model! : Str => Try({}, [SaveFailed(Str)])
 	save_model! = |id| {

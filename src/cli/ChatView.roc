@@ -6,7 +6,10 @@ import ../agent/tools/RunCommand
 import ../llm/Chat
 
 ## What nido prints while the model answers: the status line, the streamed
-## text, tool calls and the usage line. Pure.
+## text, tool calls and the usage line. Pure. Like everything nido prints,
+## each block (reasoning, answer, a step's tool calls, the usage line) starts
+## with a blank line and ends at the start of a line; a status line stands
+## where the next block's first line will be.
 ChatView :: [].{
 
 	## What `/setup` changes here. `statistics` shows the usage line after an answer.
@@ -70,7 +73,7 @@ ChatView :: [].{
 	why_prompt : Str
 	why_prompt = "${View.accent("why?")} ${Ansi.dim("(Enter to skip)")} "
 
-	## One dim line after the answer: input, output and context.
+	## One dim line after the answer, as a block: input, output and context.
 	usage : Try(Session.Usage, [NoTimings]), Try(U64, [Unknown]) -> Str
 	usage = |result, context_size|
 		match result {
@@ -83,7 +86,7 @@ ChatView :: [].{
 						Ok(size) if size > 0 => "context ${tokens(u.context)} of ${tokens(size)} (${(u.context * 100 // size).to_str()}%)"
 						_ => "context ${tokens(u.context)}"
 					}
-				"${Ansi.dim(Str.join_with(read.concat([generated, context]), " · "))}\n\n"
+				"\n${Ansi.dim(Str.join_with(read.concat([generated, context]), " · "))}\n"
 			}
 		}
 
@@ -177,14 +180,27 @@ delta = |before, d| {
 	reasoning.concat(content)
 }
 
-## A blank line after any text, or else erase the status line (also the
-## one for tool calls, which comes after a blank line).
+## End the text's line. Tool calls follow on the status line (after a blank
+## line). Without text or calls, the status line and the blank line above it
+## go, so the next block brings its own.
 finish : Chat.Reply -> Str
-finish = |reply| if (blank(reply) or !reply.tool_calls.is_empty()) Ansi.clear_line else "\n\n"
+finish = |reply|
+	if !reply.tool_calls.is_empty() {
+		Ansi.clear_line
+	} else if blank(reply) {
+		Ansi.clear_line.concat(Ansi.up)
+	} else {
+		"\n"
+	}
 
-## A summary line without an answer ends the step, so tool calls follow it directly.
+## A summary line without an answer stays; tool calls follow after a blank line.
 collapsed_finish : Chat.Reply -> Str
-collapsed_finish = |reply| if (has_text(reply.reasoning) and !has_text(reply.content)) "\n" else finish(reply)
+collapsed_finish = |reply|
+	if has_text(reply.reasoning) and !has_text(reply.content) {
+		if (reply.tool_calls.is_empty()) "\n" else "\n\n"
+	} else {
+		finish(reply)
+	}
 
 ## e.g. `› reading src/main.roc`, the verb in the accent color.
 ran : Tools.Action -> Str
@@ -400,20 +416,21 @@ none = { tokens: 0, ms: 0 }
 
 # Streamed text
 
-expect printed([("", " Hi."), ("", " ")]) == "${Ansi.clear_line}Hi.\n\n"
+expect printed([("", " Hi."), ("", " ")]) == "${Ansi.clear_line}Hi.\n"
 
-expect printed([(" Let me", ""), (" look.\n", "")]) == "${Ansi.clear_line}${Ansi.dim("Let me")}${Ansi.dim(" look.")}\n\n"
+expect printed([(" Let me", ""), (" look.\n", "")]) == "${Ansi.clear_line}${Ansi.dim("Let me")}${Ansi.dim(" look.")}\n"
 
-expect printed([("Greet.", ""), ("\n\n", ""), ("", "\n"), ("", "Hi"), ("", " there.")]) == "${Ansi.clear_line}${Ansi.dim("Greet.")}\n\nHi there.\n\n"
+expect printed([("Greet.", ""), ("\n\n", ""), ("", "\n"), ("", "Hi"), ("", " there.")]) == "${Ansi.clear_line}${Ansi.dim("Greet.")}\n\nHi there.\n"
 
 # Trailing whitespace is printed once more text follows.
-expect printed([("", "a\n"), ("", "\nb")]) == "${Ansi.clear_line}a\n\nb\n\n"
+expect printed([("", "a\n"), ("", "\nb")]) == "${Ansi.clear_line}a\n\nb\n"
 
-expect printed([("\n", ""), ("", "")]) == Ansi.clear_line
+# Nothing came: the status line and the blank line above it go.
+expect printed([("\n", ""), ("", "")]) == "${Ansi.clear_line}${Ansi.up}"
 
-expect printed([]) == Ansi.clear_line
+expect printed([]) == "${Ansi.clear_line}${Ansi.up}"
 
-expect ChatView.event(Full, Replied(Chat.empty)) == Ansi.clear_line
+expect ChatView.event(Full, Replied(Chat.empty)) == "${Ansi.clear_line}${Ansi.up}"
 
 expect ChatView.event(Full, Streamed(Chat.empty, { delta: { content: "Hi", reasoning: "", tool_calls: [] }, progress: Err(NoProgress), timings: Err(NoTimings) }, none)) == "${Ansi.clear_line}Hi"
 
@@ -482,9 +499,12 @@ expect folded(said("Hm", ""), no_text, Ok({ cached: 0, prompt: 9, prompt_ms: 1.0
 
 expect ChatView.event(Collapsed, Replied(said("Hm", ""))) == "\n"
 
-expect ChatView.event(Collapsed, Replied(said("Hm", "Hi"))) == "\n\n"
+expect ChatView.event(Collapsed, Replied(said("Hm", "Hi"))) == "\n"
 
-expect ChatView.event(Collapsed, Replied(Chat.empty)) == Ansi.clear_line
+expect ChatView.event(Collapsed, Replied(Chat.empty)) == "${Ansi.clear_line}${Ansi.up}"
+
+# A summary, then a blank line before the tool calls.
+expect ChatView.event(Collapsed, Replied({ content: "", reasoning: "Hm", tool_calls: [{ id: "c1", name: "list_dir", arguments: "{}" }] })) == "\n\n"
 
 # Without reasoning, the answer shows as in full mode.
 expect folded(Chat.empty, said("", "Hi"), Err(NoTimings), none) == "${Ansi.clear_line}Hi"
@@ -568,11 +588,11 @@ expect size(3249) == "3.2 kB"
 
 expect
 	ChatView.usage(Ok({ generated: 250, generated_ms: 20000.0, prompt: 1030, prompt_ms: 200.0, context: 1280 }), Ok(32768))
-		== "${Ansi.dim("input 1030 tokens at 5150.0 tok/s · output 250 tokens at 12.5 tok/s · context 1.3k of 32.8k (3%)")}\n\n"
+		== "\n${Ansi.dim("input 1030 tokens at 5150.0 tok/s · output 250 tokens at 12.5 tok/s · context 1.3k of 32.8k (3%)")}\n"
 
 # A fully cached prompt has no input; the context size may be unknown.
 expect
 	ChatView.usage(Ok({ generated: 20, generated_ms: 1195.387, prompt: 0, prompt_ms: 0.0, context: 842 }), Err(Unknown))
-		== "${Ansi.dim("output 20 tokens at 16.7 tok/s · context 842")}\n\n"
+		== "\n${Ansi.dim("output 20 tokens at 16.7 tok/s · context 842")}\n"
 
 expect ChatView.usage(Err(NoTimings), Ok(32768)) == ""

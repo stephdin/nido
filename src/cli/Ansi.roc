@@ -9,6 +9,10 @@ Ansi :: [].{
 	clear_line : Str
 	clear_line = "\r\u(1b)[2K"
 
+	## Move the cursor up one line.
+	up : Str
+	up = "\u(1b)[1A"
+
 	bold : Str -> Str
 	bold = |text| "\u(1b)[1m${text}\u(1b)[0m"
 

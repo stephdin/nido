@@ -43,8 +43,9 @@ main! = |_args| {
 		sleep!: Clock.sleep!,
 		save_model!: ConfigFile.save_model!,
 		save_settings!: ConfigFile.save_settings!,
+		save_permissions!: ConfigFile.save_permissions!,
 		approve!: Approve.ask!,
 	}
 	display = { statistics: config.statistics, thinking: config.thinking }
-	Repl.run!(ports, { preferred: config.model, display, fresh: loaded.fresh })
+	Repl.run!(ports, { preferred: config.model, display, permissions: config.permissions, fresh: loaded.fresh })
 }

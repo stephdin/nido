@@ -25,14 +25,23 @@ Session :: [].{
 		sleep! : U64 => Try({}, [Interrupted]),
 		save_model! : Str => Try({}, [SaveFailed(Str)]),
 		save_settings! : Settings => Try({}, [SaveFailed(Str)]),
+		save_permissions! : Permissions => Try({}, [SaveFailed(Str)]),
 		approve! : Tools.Action => [Allow, AllowAlways, Deny(Str), Stop],
 	}
 
 	## What `/setup` asks for. `statistics` shows the usage line after an answer.
 	Settings : { url : Str, statistics : Bool, thinking : [Full, Collapsed] }
 
+	## What `/tools` asks for: per tool `Allow`, `Ask` or `Deny`.
+	Permissions : Tools.Permissions
+
 	## The ports plus the model in use.
 	Active : { ports : Ports, model : Models.Model }
+
+	## One conversation: the messages (the system prompt first), the tools the
+	## user said "always" to, when it started (for the system prompt) and the
+	## permissions, which decide the tools offered.
+	Conversation : { messages : List(Chat.Message), allowed : List(Str), started : Str, permissions : Permissions }
 
 	## Waiting for the server (`ServerDown`, then `StillDown` after each check, then
 	## `ServerUp`) or for a model (`Loading`). The numbers are seconds waited.
@@ -52,10 +61,22 @@ Session :: [].{
 	## Tokens read and generated over all steps, and the context in use after the last.
 	Usage : { generated : U64, generated_ms : F64, prompt : U64, prompt_ms : F64, context : U64 }
 
-	## The system prompt with the current time and the shell. It stays the same
-	## for the whole conversation, so the server can reuse its cache.
-	new_history! : Active => List(Chat.Message)
-	new_history! = |active| [Prompt.system_message((active.ports.now!)(), active.ports.shell.name)]
+	## A new conversation, starting now. Its system prompt stays the same until
+	## the permissions change, so the server can reuse its cache.
+	new_conversation! : Active, Permissions => Conversation
+	new_conversation! = |active, permissions| {
+		started = (active.ports.now!)()
+		{ messages: [system_prompt(active, started, permissions)], allowed: [], started, permissions }
+	}
+
+	## The conversation with other permissions, from the next request on: the
+	## system prompt is rebuilt, and "always" is forgotten, so the new
+	## permissions apply as set.
+	with_permissions : Active, Conversation, Permissions -> Conversation
+	with_permissions = |active, conversation, permissions| {
+		rest = conversation.messages.drop_first(1)
+		{ ..conversation, messages: [system_prompt(active, conversation.started, permissions)].concat(rest), allowed: [], permissions }
+	}
 
 	## The server's models. While no server answers, check every second until
 	## one does or Ctrl+C.
@@ -178,10 +199,10 @@ Session :: [].{
 	models! : Ports => Try(List(Models.Model), [Unreachable(Str), TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str), Interrupted])
 	models! = |ports| Llm.list_models!(ports.client)
 
-	## Run the agent loop for one prompt. `allowed`: tools the user said
-	## "always" to in this conversation. Returns the history, the `ending`
-	## (see `Agent.run!`), the usage and `allowed`, maybe with more tools.
-	ask! = |active, messages, allowed, prompt, on_event!| {
+	## Run the agent loop for one prompt. Returns the conversation (more
+	## messages, maybe more tools allowed), the `ending` (see `Agent.run!`) and
+	## the usage.
+	ask! = |active, conversation, prompt, on_event!| {
 		ports = {
 			complete!: |history, tools| {
 				on_event!(Thinking)
@@ -205,9 +226,16 @@ Session :: [].{
 			on_tool!: |event| on_event!(event),
 		}
 
-		done = Agent.run!(ports, messages.append(User(prompt)), Tools.definitions, Agent.max_steps, allowed)?
-		Ok({ history: done.history, ending: done.ending, usage: usage(done.timings), allowed: done.allowed })
+		done = Agent.run!(ports, conversation.messages.append(User(prompt)), conversation.permissions, Agent.max_steps, conversation.allowed)?
+		Ok({ conversation: { ..conversation, messages: done.history, allowed: done.allowed }, ending: done.ending, usage: usage(done.timings) })
 	}
+}
+
+## The system prompt; it names the shell only if commands may run.
+system_prompt : Active, Str, Permissions -> Chat.Message
+system_prompt = |active, started, permissions| {
+	shell = if (permissions.run_command == Deny) Err(NoCommands) else Ok(active.ports.shell.name)
+	Prompt.system_message(started, shell)
 }
 
 ## A load just `requested` may still show `unloaded` before the first check.

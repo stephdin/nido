@@ -9,11 +9,12 @@ Agent :: [].{
 	max_steps : U64
 	max_steps = 8
 
-	## Run the loop through `ports`. `allowed`: tools the user said "always" to.
-	## Returns the history, the timings of each step, `allowed` and the `ending`:
-	## `Answered`, `GaveUp` (past the step limit) or `Interrupted` (also Ctrl+C
-	## at an approval question).
-	run! = |ports, history, tools, max, allowed| {
+	## Run the loop through `ports`. `permissions` per tool; `allowed`: tools the
+	## user said "always" to. Returns the history, the timings of each step,
+	## `allowed` and the `ending`: `Answered`, `GaveUp` (past the step limit) or
+	## `Interrupted` (also Ctrl+C at an approval question).
+	run! = |ports, history, permissions, max, allowed| {
+		tools = Tools.definitions(permissions)
 		var $history = history
 		var $step = 0.U64
 		var $timings = []
@@ -38,7 +39,7 @@ Agent :: [].{
 					for call in calls {
 						match $state {
 							Running => {
-								match handle!(ports, $allowed, call) {
+								match handle!(ports, permissions, $allowed, call) {
 									Done(content) => {
 										$history = $history.append(Tool({ call_id: call.id, content }))
 									}
@@ -85,13 +86,18 @@ Agent :: [].{
 ## One tool call: check it, ask the user if it changes something, run it.
 ## `Always`: allowed for the session. `Stopped`: Ctrl+C at the question or
 ## while a command runs.
-handle! = |ports, allowed, call|
+handle! = |ports, permissions, allowed, call| {
+	permission = Tools.permission(permissions, call.name)
+	if permission == Deny {
+		(ports.on_tool!)(Refused(call, turned_off))
+		return Done(turned_off)
+	}
 	match (ports.prepare!)(call) {
 		Err(message) => {
 			(ports.on_tool!)(Refused(call, message))
 			Done(message)
 		}
-		Ok(action) if needs_asking(action, allowed) =>
+		Ok(action) if needs_asking(permission, allowed, Tools.name(action)) =>
 			match (ports.approve!)(action) {
 				Allow => ran((ports.perform!)(action), |content| Done(content))
 				AllowAlways => ran((ports.perform!)(action), |content| Always(Tools.name(action), content))
@@ -103,6 +109,11 @@ handle! = |ports, allowed, call|
 			ran((ports.perform!)(action), |content| Done(content))
 		}
 	}
+}
+
+## The result of a call to a denied tool, which isn't offered anyway.
+turned_off : Str
+turned_off = "This tool is turned off."
 
 ## What `perform!` returned, as the outcome of `handle!`.
 ran = |performed, done|
@@ -111,9 +122,9 @@ ran = |performed, done|
 		Err(Stopped(content)) => Stopped(content)
 	}
 
-## Changes need approval, unless the user said "always" to that tool; reading doesn't.
-needs_asking : Tools.Action, List(Str) -> Bool
-needs_asking = |action, allowed| Tools.changes(action) and !allowed.contains(Tools.name(action))
+## Tools set to `ask` need approval, unless the user said "always" to that one.
+needs_asking : Tools.Permission, List(Str), Str -> Bool
+needs_asking = |permission, allowed, tool| permission == Ask and !allowed.contains(tool)
 
 ## The result of a denied call. Without a reason, small models take a
 ## denial for an error and retry, so it says what to do instead.
@@ -177,13 +188,11 @@ expect decide(reply_with([read]), 8, 8) == StepLimit([read])
 
 expect decide(reply_with([read]), 9, 8) == GiveUp([read])
 
-write = Write({ path: "a.roc", content: "x", lines: 1, existing: New })
+expect needs_asking(Allow, [], "read_file") == False
 
-expect needs_asking(Read("a.roc"), []) == False
+expect needs_asking(Ask, [], "write_file") == True
 
-expect needs_asking(write, []) == True
-
-expect needs_asking(write, ["write_file"]) == False
+expect needs_asking(Ask, ["write_file"], "write_file") == False
 
 expect denied("") == "The user denied this. Don't try it again; ask the user what to do instead."
 

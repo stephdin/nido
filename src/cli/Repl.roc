@@ -16,7 +16,7 @@ import ../agent/Session
 Repl :: [].{
 
 	## `fresh`: there is no `nido.conf` yet, so the setup runs first.
-	run! : Session.Ports, { preferred : Try(Str, [Unset]), display : ChatView.Display, fresh : Bool } => Try({}, _)
+	run! : Session.Ports, { preferred : Try(Str, [Unset]), display : ChatView.Display, permissions : Session.Permissions, fresh : Bool } => Try({}, _)
 	run! = |given, start| {
 		ready = if (start.fresh) Setup.first!(given, start.display) else Ok({ ports: given, display: start.display })
 		{ ports, display } = match ready {
@@ -45,9 +45,7 @@ Repl :: [].{
 			}
 		Stdout.line!(View.title({ model: $active.model, folder }))?
 
-		var $messages = Session.new_history!($active)
-		# Tools the user said "always" to; `/new` forgets them.
-		var $allowed = []
+		var $conversation = Session.new_conversation!($active, start.permissions)
 		while True {
 			# A Ctrl+C left pending would interrupt the next read too.
 			_ = Signal.poll!()
@@ -62,7 +60,7 @@ Repl :: [].{
 					break
 				}
 				Ok("/help") => {
-					Stdout.line!(View.help)?
+					Stdout.write!(View.block(View.help))?
 				}
 				Ok("/model") => {
 					$active = switch!($active)?
@@ -73,19 +71,24 @@ Repl :: [].{
 					$display = changed.display
 				}
 				Ok("/new") => {
-					$messages = Session.new_history!($active)
-					$allowed = []
+					$conversation = Session.new_conversation!($active, $conversation.permissions)
 					Stdout.write!(Ansi.clear_screen)?
 					Stdout.line!(View.title({ model: $active.model, folder }))?
 				}
+				Ok("/tools") => {
+					match Setup.tools!($active, $conversation.permissions) {
+						Ok(permissions) => {
+							$conversation = Session.with_permissions($active, $conversation, permissions)
+						}
+						Err(Cancelled) => {}
+					}
+				}
 				Ok("") => {}
 				Ok(command) if command.starts_with("/") and !command.contains(" ") => {
-					Stdout.line!(View.unknown_command(command))?
+					Stdout.write!(View.block(View.unknown_command(command)))?
 				}
 				Ok(prompt) => {
-					asked = ask!($active, $display, { messages: $messages, allowed: $allowed }, prompt)?
-					$messages = asked.messages
-					$allowed = asked.allowed
+					$conversation = ask!($active, $display, $conversation, prompt)?
 				}
 				Err(err) => {
 					return Err(err)
@@ -96,22 +99,22 @@ Repl :: [].{
 	}
 }
 
-## Returns the new history and allowed tools, or the old ones if a request failed.
+## Returns the conversation with the turn, or the old one if a request failed.
 ask! = |active, display, conversation, prompt| {
-	match Session.ask!(active, conversation.messages, conversation.allowed, prompt, |event| Stdout.write!(ChatView.event(display.thinking, event)) ?? {}) {
-		Ok({ history, ending, usage, allowed }) => {
+	match Session.ask!(active, conversation, prompt, |event| Stdout.write!(ChatView.event(display.thinking, event)) ?? {}) {
+		Ok({ conversation: next, ending, usage }) => {
 			match ending {
 				Answered => {}
-				GaveUp => Stderr.line!(ChatView.stopped)?
-				Interrupted => Stdout.line!(ChatView.interrupted)?
+				GaveUp => Stderr.write!(View.block(ChatView.stopped))?
+				Interrupted => Stdout.write!(View.block(ChatView.interrupted))?
 			}
 			if display.statistics {
 				Stdout.write!(ChatView.usage(usage, active.model.context_size))?
 			}
-			Ok({ messages: history, allowed })
+			Ok(next)
 		}
 		Err(err) => {
-			Stderr.line!(View.error(err))?
+			Stderr.write!(View.block(View.error(err)))?
 			Ok(conversation)
 		}
 	}
@@ -124,21 +127,23 @@ switch! = |active| {
 			Ok(m) => m
 			Err(Failed) => return Ok(active)
 			Err(Cancelled) => {
-				Stdout.line!(View.pick_canceled)?
+				Stdout.write!(View.block(View.pick_canceled))?
 				return Ok(active)
 			}
 			# Ctrl+C or Ctrl+D leave the cursor after the prompt.
 			Err(Quit) => {
-				Stdout.line!("")?
-				Stdout.line!(View.pick_canceled)?
+				Stdout.write!("\n${View.block(View.pick_canceled)}")?
 				return Ok(active)
 			}
 		}
 
 	if model.id == active.model.id {
-		Stdout.line!(View.already_using(model.name))?
+		Stdout.write!(View.block(View.already_using(model.name)))?
 		return Ok(active)
 	}
+
+	# A blank line; the loading line and the result go below it.
+	Stdout.write!("\n")?
 
 	match Session.select!(active.ports, model, Start.on_wait!) {
 		Ok(new) => {

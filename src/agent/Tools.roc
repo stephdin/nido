@@ -41,9 +41,42 @@ Tools :: [].{
 		Run(Str),
 	]
 
-	## The tool definitions for the request, as a JSON array.
-	definitions : Str
-	definitions = "[${Str.join_with([ReadFile.definition, ListDir.definition, WriteFile.definition, EditFile.definition, RunCommand.definition], ",")}]"
+	## What the model may do with each tool: run it unasked, ask first, or not at all.
+	Permissions : {
+		read_file : Permission,
+		list_dir : Permission,
+		write_file : Permission,
+		edit_file : Permission,
+		run_command : Permission,
+	}
+
+	Permission : [Allow, Ask, Deny]
+
+	## The permission for a tool by the name the model calls it; unknown tools ask.
+	permission : Permissions, Str -> Permission
+	permission = |p, tool|
+		match tool {
+			"read_file" => p.read_file
+			"list_dir" => p.list_dir
+			"write_file" => p.write_file
+			"edit_file" => p.edit_file
+			"run_command" => p.run_command
+			_ => Ask
+		}
+
+	## The definitions of the tools not denied, as a JSON array for the request.
+	definitions : Permissions -> Str
+	definitions = |p| {
+		all = [
+			("read_file", ReadFile.definition),
+			("list_dir", ListDir.definition),
+			("write_file", WriteFile.definition),
+			("edit_file", EditFile.definition),
+			("run_command", RunCommand.definition),
+		]
+		offered = all.keep_if(|(tool, _)| permission(p, tool) != Deny).map(|(_, definition)| definition)
+		"[${Str.join_with(offered, ",")}]"
+	}
 
 	## Check a call before it runs (or is shown for approval); a write or edit
 	## reads the file first. `Err` holds the message for the model.
@@ -90,14 +123,6 @@ Tools :: [].{
 			}
 		}
 
-	## Whether the action changes the project, so the user approves it first.
-	changes : Action -> Bool
-	changes = |action|
-		match action {
-			Read(_) | Listing(_) => False
-			Write(_) | Edit(_) | Run(_) => True
-		}
-
 	## The tool an action came from, as the model calls it.
 	name : Action -> Str
 	name = |action|
@@ -135,13 +160,21 @@ shortened = |text| {
 
 call = |name, arguments| { id: "c1", name, arguments }
 
-expect Tools.definitions.starts_with("[{\"function\":{\"description\":\"Read a text file")
+all_allowed = { read_file: Allow, list_dir: Allow, write_file: Allow, edit_file: Allow, run_command: Allow }
 
-expect Tools.changes(Read("a.roc")) == False
+expect Tools.definitions(all_allowed).starts_with("[{\"function\":{\"description\":\"Read a text file")
+
+expect Tools.definitions(all_allowed).contains("\"run_command\"")
+
+expect !Tools.definitions({ ..all_allowed, run_command: Deny }).contains("\"run_command\"")
+
+expect Tools.definitions({ read_file: Deny, list_dir: Deny, write_file: Deny, edit_file: Deny, run_command: Deny }) == "[]"
+
+expect Tools.permission({ ..all_allowed, edit_file: Ask }, "edit_file") == Ask
+
+expect Tools.permission(all_allowed, "search") == Ask
 
 expect Tools.name(Listing(".")) == "list_dir"
-
-expect Tools.changes(Write({ path: "a.roc", content: "", lines: 0, existing: New })) == True
 
 expect Tools.summary(call("read_file", "{\"path\":\"src/main.roc\"}")) == { tool: "read_file", detail: "src/main.roc" }
 

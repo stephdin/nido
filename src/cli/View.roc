@@ -10,6 +10,11 @@ View :: [].{
 	accent : Str -> Str
 	accent = Ansi.yellow
 
+	## A message on its own: a blank line before, the end of the line after.
+	## Everything nido prints is spaced this way, the prompt too.
+	block : Str -> Str
+	block = |text| "\n${text}\n"
+
 	## The name and a dim status line, no newline: the title or `not_connected` replaces it.
 	connecting : Str -> Str
 	connecting = |url| "${Ansi.bold("nido")}${dot}${Ansi.dim("connecting to ${host(url)}…")}"
@@ -43,7 +48,6 @@ View :: [].{
 			Ansi.dim(folder),
 			"",
 			Ansi.dim("Type a message, or /help for commands."),
-			"",
 		]
 			|> Str.join_with("\n")
 
@@ -133,6 +137,35 @@ View :: [].{
 		Str.join_with($lines, "\n")
 	}
 
+	## The heading of `/tools`.
+	tools_title : Str
+	tools_title =
+		[
+			"${Ansi.bold("nido")}${dot}${Ansi.dim("tools")}",
+			Ansi.dim("What the model may do with each tool. Enter keeps the current value, Ctrl+C cancels."),
+		]
+			|> Str.join_with("\n")
+
+	## The question for one tool: allow, ask or deny, with what each means.
+	permission_options : Str -> { question : Str, items : List((Str, Str, [Allow, Ask, Deny])) }
+	permission_options = |tool| {
+		allow_note = if (tool == "run_command") "any command runs without asking" else "runs without asking"
+		{
+			question: "${tool}  ${Ansi.dim(tool_purpose(tool))}",
+			items: [("allow", allow_note, Allow), ("ask", "asks you first", Ask), ("deny", "turned off", Deny)],
+		}
+	}
+
+	## The prompt for the questions of `/tools`.
+	tools_prompt : Str
+	tools_prompt = "${Ansi.dim("tools")} ${accent("›")} "
+
+	tools_canceled : Str
+	tools_canceled = Ansi.dim("Tools unchanged.")
+
+	tools_saved : Str
+	tools_saved = Ansi.dim("Tools saved in nido.conf; they apply from the next message.")
+
 	setup_canceled : Str
 	setup_canceled = Ansi.dim("Setup canceled.")
 
@@ -169,14 +202,13 @@ View :: [].{
 	help = {
 		row = |name, text| "  ${accent(pad_right(name, 10))}${Ansi.dim(text)}"
 		[
-			"",
 			row("/new", "start a new conversation"),
 			row("/model", "pick another model"),
 			row("/setup", "change the settings"),
+			row("/tools", "what the model may do with each tool"),
 			row("/help", "show this"),
 			row("/exit", "quit"),
 			row("Ctrl+C", "stop an answer, or quit at the prompt"),
-			"",
 		]
 			|> Str.join_with("\n")
 	}
@@ -184,8 +216,9 @@ View :: [].{
 	unknown_command : Str -> Str
 	unknown_command = |command| Ansi.dim("Unknown command: ${command}. Try /help.")
 
+	## A block of its own, so there is always one blank line above it.
 	prompt : Str
-	prompt = "${accent("›")} "
+	prompt = "\n${accent("›")} "
 
 	error = |err|
 		match err {
@@ -257,6 +290,18 @@ status_code = |code| code.to_str()
 at_line : U64 -> Str
 at_line = |line| "nido.conf, line ${line.to_str()}"
 
+## What a tool does, for `/tools`.
+tool_purpose : Str -> Str
+tool_purpose = |tool|
+	match tool {
+		"read_file" => "read files"
+		"list_dir" => "list folders"
+		"write_file" => "create or replace files"
+		"edit_file" => "change parts of files"
+		"run_command" => "run shell commands"
+		_ => ""
+	}
+
 # Tests
 
 model = |name, state| { id: "id-${name}", name, status: state, context_size: Err(Unknown) }
@@ -279,7 +324,7 @@ expect View.wait_event(Loading("q", 12)) == "${Ansi.clear_line}${Ansi.dim("loadi
 
 expect
 	View.title({ model: model("B", Loaded), folder: "C:\\x" })
-		== "${Ansi.clear_line}${Ansi.bold("nido")}${dot}B\n${Ansi.dim("C:\\x")}\n\n${Ansi.dim("Type a message, or /help for commands.")}\n"
+		== "${Ansi.clear_line}${Ansi.bold("nido")}${dot}B\n${Ansi.dim("C:\\x")}\n\n${Ansi.dim("Type a message, or /help for commands.")}"
 
 # Picker
 
@@ -309,6 +354,10 @@ expect View.connected("http://h/v1", 1) == "${Ansi.clear_line}${Ansi.dim("Connec
 # Commands and errors
 
 expect View.help.contains("${View.accent("/new      ")}${Ansi.dim("start a new conversation")}")
+
+expect View.block("Saved.") == "\nSaved.\n"
+
+expect View.prompt == "\n${View.accent("›")} "
 
 expect View.unknown_command("/foo") == Ansi.dim("Unknown command: /foo. Try /help.")
 

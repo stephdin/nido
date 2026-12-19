@@ -25,7 +25,7 @@ On first start nido asks for the server URL and writes `nido.conf`. Type `/help`
 | Model picker, loading and waiting for the server | done |
 | `/setup` and `nido.conf` | done |
 | Approval before a change (yes, no with a reason, always this session) | done |
-| Approval saved per tool | planned |
+| Permissions per tool (`/tools`: allow, ask, deny) | done |
 | Search tool | planned |
 | Project instructions from `AGENTS.md` | planned |
 | Context management | planned |

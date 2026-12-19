@@ -44,6 +44,6 @@ Picker :: [].{
 }
 
 failed! = |err| {
-	Stderr.line!(View.error(err)) ?? {}
+	Stderr.write!(View.block(View.error(err))) ?? {}
 	Err(Failed)
 }
