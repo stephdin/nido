@@ -10,6 +10,7 @@ import ./adapters/Clock
 import ./adapters/ConfigFile
 import ./adapters/Files
 import ./adapters/HttpTransport
+import ./adapters/Shell
 import ./cli/Ansi
 import ./cli/Approve
 import ./cli/Repl
@@ -30,11 +31,13 @@ main! = |_args| {
 	}
 
 	config = loaded.settings
+	shell = Shell.detect!()
 	client_for = |url| { base_url: url, send!: HttpTransport.send!, stream!: HttpTransport.stream! }
 	ports = {
 		client: client_for(config.url),
 		client_for,
 		files: { read_file!: Files.read_file!, list_dir!: Files.list_dir!, write_file!: Files.write_file! },
+		shell: { name: shell.name, run!: |command, timeout_ms, on_progress!| Shell.run!({ program: shell.program, flag: shell.flag }, command, timeout_ms, on_progress!) },
 		now!: Clock.now!,
 		ms!: Clock.ms!,
 		sleep!: Clock.sleep!,

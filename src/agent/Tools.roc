@@ -2,6 +2,7 @@ import ./tools/EditFile
 import ./tools/ListDir
 import ./tools/PathArg
 import ./tools/ReadFile
+import ./tools/RunCommand
 import ./tools/WriteFile
 import ../llm/Chat
 
@@ -17,6 +18,18 @@ Tools :: [].{
 		write_file! : Str, Str => WriteFile.Outcome,
 	}
 
+	## The port for commands. `name` says which shell, for the system prompt
+	## (e.g. `bash on Windows`). `run!` runs a command line in the project
+	## folder, reporting milliseconds and output so far about every second, and
+	## stops it after the timeout or on Ctrl+C.
+	Shell : {
+		name : Str,
+		run! : Str, U64, ({ ms : U64, output : Str } => {}) => RunCommand.Outcome,
+	}
+
+	## Progress while a command runs, and how it ended.
+	CommandEvent : [Running({ ms : U64, output : Str }), Finished(RunCommand.Outcome)]
+
 	## A checked tool call, ready to run.
 	Action : [
 		Read(Str),
@@ -25,11 +38,12 @@ Tools :: [].{
 
 		## `text`: the whole file after the edit; `line` of the first match, `count` places.
 		Edit({ path : Str, old_text : Str, new_text : Str, line : U64, count : U64, text : Str }),
+		Run(Str),
 	]
 
 	## The tool definitions for the request, as a JSON array.
 	definitions : Str
-	definitions = "[${Str.join_with([ReadFile.definition, ListDir.definition, WriteFile.definition, EditFile.definition], ",")}]"
+	definitions = "[${Str.join_with([ReadFile.definition, ListDir.definition, WriteFile.definition, EditFile.definition, RunCommand.definition], ",")}]"
 
 	## Check a call before it runs (or is shown for approval); a write or edit
 	## reads the file first. `Err` holds the message for the model.
@@ -52,17 +66,28 @@ Tools :: [].{
 							.map_ok(|applied| Edit({ path: e.path, old_text: e.old_text, new_text: e.new_text, line: applied.line, count: applied.count, text: applied.text }))
 					Err(message) => Err(message)
 				}
-			unknown => Err("Unknown tool: ${unknown}. Available tools: read_file, list_dir, write_file, edit_file.")
+			"run_command" => RunCommand.parse(call.arguments).map_ok(|command| Run(command))
+			unknown => Err("Unknown tool: ${unknown}. Available tools: read_file, list_dir, write_file, edit_file, run_command.")
 		}
 
-	## Run a checked call and return the text the model gets back.
-	perform! : Files, Action => Str
-	perform! = |files, action|
+	## Run a checked call and return the text the model gets back. `Stopped`:
+	## Ctrl+C stopped a command, so the turn ends.
+	perform! : Files, Shell, Action, (CommandEvent => {}) => Try(Str, [Stopped(Str)])
+	perform! = |files, shell, action, on_command!|
 		match action {
-			Read(path) => ReadFile.result(path, (files.read_file!)(path))
-			Listing(path) => ListDir.result(path, (files.list_dir!)(path))
-			Write(w) => WriteFile.result(w.path, w.lines, w.existing, (files.write_file!)(w.path, WriteFile.text(w.content, w.existing)))
-			Edit(e) => EditFile.result(e.path, e.count, (files.write_file!)(e.path, e.text))
+			Read(path) => Ok(ReadFile.result(path, (files.read_file!)(path)))
+			Listing(path) => Ok(ListDir.result(path, (files.list_dir!)(path)))
+			Write(w) => Ok(WriteFile.result(w.path, w.lines, w.existing, (files.write_file!)(w.path, WriteFile.text(w.content, w.existing))))
+			Edit(e) => Ok(EditFile.result(e.path, e.count, (files.write_file!)(e.path, e.text)))
+			Run(command) => {
+				outcome = (shell.run!)(command, RunCommand.timeout_ms, |progress| on_command!(Running(progress)))
+				on_command!(Finished(outcome))
+				text = RunCommand.result(outcome)
+				match outcome {
+					Err(Stopped(_)) => Err(Stopped(text))
+					_ => Ok(text)
+				}
+			}
 		}
 
 	## Whether the action changes the project, so the user approves it first.
@@ -70,7 +95,7 @@ Tools :: [].{
 	changes = |action|
 		match action {
 			Read(_) | Listing(_) => False
-			Write(_) | Edit(_) => True
+			Write(_) | Edit(_) | Run(_) => True
 		}
 
 	## The tool an action came from, as the model calls it.
@@ -81,6 +106,7 @@ Tools :: [].{
 			Listing(_) => "list_dir"
 			Write(_) => "write_file"
 			Edit(_) => "edit_file"
+			Run(_) => "run_command"
 		}
 
 	## What the user sees for a call that didn't pass `prepare!`: the tool and

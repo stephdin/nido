@@ -19,6 +19,7 @@ Session :: [].{
 		client : Transport.Client,
 		client_for : Str -> Transport.Client,
 		files : Tools.Files,
+		shell : Tools.Shell,
 		now! : () => Str,
 		ms! : () => U64,
 		sleep! : U64 => Try({}, [Interrupted]),
@@ -41,7 +42,8 @@ Session :: [].{
 	## before it), `Replied` with what arrived, even if the stream broke off.
 	## `Ran` for a call run without asking, `Refused` (with the message for the
 	## model) for one that can't run, `Skipped` for one after a denied call.
-	AskEvent : [Thinking, Streamed(Chat.Reply, Chat.Event, Thought), Replied(Chat.Reply), Ran(Tools.Action), Refused(Chat.ToolCall, Str), Skipped(Chat.ToolCall)]
+	## `Command` while a command runs and when it ends.
+	AskEvent : [Thinking, Streamed(Chat.Reply, Chat.Event, Thought), Replied(Chat.Reply), Ran(Tools.Action), Refused(Chat.ToolCall, Str), Skipped(Chat.ToolCall), Command(Tools.CommandEvent)]
 
 	## A step's reasoning so far: pieces received (about one token each) and
 	## milliseconds since the first.
@@ -50,10 +52,10 @@ Session :: [].{
 	## Tokens read and generated over all steps, and the context in use after the last.
 	Usage : { generated : U64, generated_ms : F64, prompt : U64, prompt_ms : F64, context : U64 }
 
-	## The system prompt with the current time. It stays the same for the
-	## whole conversation, so the server can reuse its cache.
+	## The system prompt with the current time and the shell. It stays the same
+	## for the whole conversation, so the server can reuse its cache.
 	new_history! : Active => List(Chat.Message)
-	new_history! = |active| [Prompt.system_message((active.ports.now!)())]
+	new_history! = |active| [Prompt.system_message((active.ports.now!)(), active.ports.shell.name)]
 
 	## The server's models. While no server answers, check every second until
 	## one does or Ctrl+C.
@@ -199,7 +201,7 @@ Session :: [].{
 			},
 			prepare!: |call| Tools.prepare!(active.ports.files, call),
 			approve!: active.ports.approve!,
-			perform!: |action| Tools.perform!(active.ports.files, action),
+			perform!: |action| Tools.perform!(active.ports.files, active.ports.shell, action, |event| on_event!(Command(event))),
 			on_tool!: |event| on_event!(event),
 		}
 

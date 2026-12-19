@@ -2,6 +2,7 @@ import ./Ansi
 import ./View
 import ../agent/Session
 import ../agent/Tools
+import ../agent/tools/RunCommand
 import ../llm/Chat
 
 ## What nido prints while the model answers: the status line, the streamed
@@ -29,6 +30,8 @@ ChatView :: [].{
 			Ran(action) => "${ran(action)}\n"
 			Refused(call, message) => "${refused(call)}\n  ${Ansi.dim(message)}\n"
 			Skipped(call) => "${skipped(call)}\n"
+			Command(Running(progress)) => running(progress)
+			Command(Finished(outcome)) => finished(outcome)
 		}
 
 	## A change to approve: what it does, then the start of the content.
@@ -49,6 +52,12 @@ ChatView :: [].{
 				header = "${View.accent("› edit")} ${e.path}:${e.line.to_str()}${places}"
 				lines = [header].concat(marked(e.old_text, "-", Ansi.red)).concat(marked(e.new_text, "+", Ansi.green))
 				Str.join_with(lines, "\n").concat("\n")
+			}
+			Run(command) => {
+				lines = Str.split_on(Str.replace_each(command, "\r\n", "\n"), "\n")
+				first = lines.first() ?? ""
+				rest = lines.drop_first(1).map(|line| "      ${line}")
+				Str.join_with(["${View.accent("› run")}  ${first}"].concat(rest), "\n").concat("\n")
 			}
 			_ => "${ran(action)}\n"
 		}
@@ -185,6 +194,7 @@ ran = |action|
 		Listing(path) => tool_line("listing", path)
 		Write(w) => tool_line("writing", w.path)
 		Edit(e) => tool_line("editing", e.path)
+		Run(command) => tool_line("running", command)
 	}
 
 ## A call that can't run, as the model sent it.
@@ -197,6 +207,7 @@ refused = |call| {
 			"list_dir" => "listing"
 			"write_file" => "write"
 			"edit_file" => "edit"
+			"run_command" => "run"
 			other => other
 		}
 	tool_line(verb, s.detail)
@@ -212,10 +223,58 @@ skipped = |call| {
 			"list_dir" => "list"
 			"write_file" => "write"
 			"edit_file" => "edit"
+			"run_command" => "run"
 			other => other
 		}
 	Ansi.dim("› skipped ${verb} ${s.detail}")
 }
+
+## The status line while a command runs: `running · 47s · Compiling src/main.roc…`.
+running : { ms : U64, output : Str } -> Str
+running = |{ ms, output }| {
+	seconds = "${(ms // 1000).to_str()}s"
+	parts =
+		match last_lines(output, 1) {
+			[line] => ["running", seconds, shortened(line, 60)]
+			_ => ["running", seconds]
+		}
+	status_line(Str.join_with(parts, " · "))
+}
+
+## After a command: its last lines dimmed, and how it ended unless with exit code 0.
+finished : RunCommand.Outcome -> Str
+finished = |outcome| {
+	(output, ending) =
+		match outcome {
+			Ok({ status: Exited(0), output: o }) => (o, [])
+			Ok({ status: Exited(code), output: o }) => (o, ["exit code ${code.to_str()}"])
+			Ok({ status: Signaled(signal), output: o }) => (o, ["killed by signal ${signal.to_str()}"])
+			Err(TimedOut(o)) => (o, ["stopped after ${(RunCommand.timeout_ms // 60000).to_str()} minutes"])
+			Err(Stopped(o)) => (o, [])
+			Err(Failed(message)) => ("", ["could not run: ${message}"])
+		}
+	lines = last_lines(output, finished_lines).concat(ending).map(|line| Ansi.dim("  ${shortened(line, 120)}"))
+	Ansi.clear_line.concat(lines.map(|line| "${line}\n") |> Str.join_with(""))
+}
+
+finished_lines : U64
+finished_lines = 5
+
+## The last `n` lines with text, trimmed at the end.
+last_lines : Str, U64 -> List(Str)
+last_lines = |output, n| {
+	lines = Str.split_on(Str.replace_each(output, "\r\n", "\n"), "\n").map(|line| line.trim_end()).keep_if(|line| !line.is_empty())
+	if (lines.len() > n) lines.drop_first(lines.len() - n) else lines
+}
+
+## At most `max` bytes, cut at a character, with `…` if cut.
+shortened : Str, U64 -> Str
+shortened = |text, max|
+	if text.count_utf8_bytes() <= max {
+		text
+	} else {
+		"${Str.from_utf8_lossy(text.to_utf8().take_first(max)).drop_suffix("\u(fffd)")}…"
+	}
 
 tool_line : Str, Str -> Str
 tool_line = |verb, detail| "${View.accent("› ${verb}")} ${detail}"
@@ -482,6 +541,24 @@ expect
 expect
 	ChatView.preview(Edit({ path: "a.roc", old_text: "foo", new_text: "", line: 3, count: 5, text: "" }))
 		== "${View.accent("› edit")} a.roc:3  ${Ansi.dim("(5 places)")}\n  ${Ansi.red("- foo")}\n"
+
+expect ChatView.preview(Run("roc test src/main.roc")) == "${View.accent("› run")}  roc test src/main.roc\n"
+
+expect ChatView.preview(Run("cd src\nls")) == "${View.accent("› run")}  cd src\n      ls\n"
+
+# Commands
+
+expect ChatView.event(Full, Command(Running({ ms: 47200, output: "a\nCompiling src/main.roc\n\n" }))) == "${Ansi.clear_line}${Ansi.dim("running · 47s · Compiling src/main.roc")}"
+
+expect ChatView.event(Full, Command(Running({ ms: 3000, output: "" }))) == "${Ansi.clear_line}${Ansi.dim("running · 3s")}"
+
+expect
+	ChatView.event(Full, Command(Finished(Ok({ status: Exited(1), output: "1\n2\n3\n4\n5\n6\n" }))))
+		== Ansi.clear_line.concat(["2", "3", "4", "5", "6", "exit code 1"].map(|l| "${Ansi.dim("  ${l}")}\n") |> Str.join_with(""))
+
+expect ChatView.event(Full, Command(Finished(Ok({ status: Exited(0), output: "" })))) == Ansi.clear_line
+
+expect shortened("abcdef", 3) == "abc…"
 
 expect size(999) == "999 B"
 

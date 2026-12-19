@@ -21,10 +21,9 @@ On first start nido asks for the server URL and writes `nido.conf`. Type `/help`
 | Feature | Status |
 |---|---|
 | Streamed answers and reasoning | done |
-| Tools: `read_file`, `list_dir`, `write_file`, `edit_file` | done |
+| Tools: `read_file`, `list_dir`, `write_file`, `edit_file`, `run_command` | done |
 | Model picker, loading and waiting for the server | done |
 | `/setup` and `nido.conf` | done |
-| Tool: `run_command` | planned |
 | Approval before a change (yes, no with a reason, always this session) | done |
 | Approval saved per tool | planned |
 | Search tool | planned |

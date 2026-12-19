@@ -50,9 +50,9 @@ Agent :: [].{
 										$state = AfterDenial
 										$history = $history.append(Tool({ call_id: call.id, content }))
 									}
-									Stopped => {
+									Stopped(content) => {
 										$state = AfterStop
-										$history = $history.append(Tool({ call_id: call.id, content: stopped }))
+										$history = $history.append(Tool({ call_id: call.id, content }))
 									}
 								}
 							}
@@ -83,7 +83,8 @@ Agent :: [].{
 }
 
 ## One tool call: check it, ask the user if it changes something, run it.
-## `Always`: allowed for the session. `Stopped`: Ctrl+C at the question.
+## `Always`: allowed for the session. `Stopped`: Ctrl+C at the question or
+## while a command runs.
 handle! = |ports, allowed, call|
 	match (ports.prepare!)(call) {
 		Err(message) => {
@@ -92,15 +93,22 @@ handle! = |ports, allowed, call|
 		}
 		Ok(action) if needs_asking(action, allowed) =>
 			match (ports.approve!)(action) {
-				Allow => Done((ports.perform!)(action))
-				AllowAlways => Always(Tools.name(action), (ports.perform!)(action))
+				Allow => ran((ports.perform!)(action), |content| Done(content))
+				AllowAlways => ran((ports.perform!)(action), |content| Always(Tools.name(action), content))
 				Deny(reason) => Denied(denied(reason))
-				Stop => Stopped
+				Stop => Stopped(stopped)
 			}
 		Ok(action) => {
 			(ports.on_tool!)(Ran(action))
-			Done((ports.perform!)(action))
+			ran((ports.perform!)(action), |content| Done(content))
 		}
+	}
+
+## What `perform!` returned, as the outcome of `handle!`.
+ran = |performed, done|
+	match performed {
+		Ok(content) => done(content)
+		Err(Stopped(content)) => Stopped(content)
 	}
 
 ## Changes need approval, unless the user said "always" to that tool; reading doesn't.
