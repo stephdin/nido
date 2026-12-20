@@ -1,0 +1,52 @@
+# Behavior
+
+What nido does, string by string. Read before changing user-facing behavior.
+
+## Start-up
+
+nido reads `nido.conf`. The screen shows `nido · connecting to <host>…` (dim) until `/models` answers. If no server answers, it says so and waits (`waiting for the server… 14s`, a check after each 1 s pause; Ctrl+C quits), then clears the screen. It uses the preferred model (`model` in `nido.conf`) if the server lists it: right away if loaded, else after loading it or waiting for it (`loading <name>… 12s`, a check every second). Without one, or if it's gone, the picker asks. Then it shows `nido · <model>`, the folder (dim) and a hint to `/help`.
+
+## Setup
+
+Without `nido.conf`, a setup asks first, at a `setup › ` prompt: the server URL (gaps filled: `127.0.0.1:9931` → `http://127.0.0.1:9931/v1`; checked right away, waiting while no server answers, Ctrl+C there asks again), then statistics and thinking as numbered lists. It writes `nido.conf` from the template `config/default.conf`, with the answers and the default permissions. Ctrl+C or Ctrl+D quits and writes nothing.
+
+## Picker
+
+A numbered list at a `model › ` prompt: server order, dim `loaded`, `•` before the current model; models are shown by their first alias, else their id. Picking loads the model and saves it as preferred; a failed load prints the error and shows the picker again.
+
+## A turn
+
+The `› ` loop runs the agent loop for each line: streamed, full history, at most `Agent.max_steps` (8) steps. The system prompt (`Prompt.system`) has the UTC time the conversation started and the shell (`Commands run in bash on Windows.`). The tools are `read_file`, `list_dir`, `write_file`, `edit_file` and `run_command`.
+
+## While the model answers
+
+Until text shows, a dim status line says what the server does: `waiting…`, `reading prompt · 61%`, `thinking…`; while a tool call streams in, `writing a tool call · write_file · 3.2 kB`. Reasoning streams dimmed (with `thinking = collapsed`, one dim line per step counts, `thinking for 2s · 340 tokens`, and becomes `thought for 12s · 340 tokens` when the answer starts or the step ends), then the answer. A call that runs without asking prints one yellow line (`› reading <path>`, `› listing <path>`) with a dim note when done (`2 lines`, `9 entries`, `not found`: each tool module's `note`). After the answer (unless `statistics = no`), a dim line sums up the turn: `1.7k in · 262 out · 14.7 tok/s · 58s · context 2% of 32.8k` (prompt tokens read, tokens generated, generation speed, the turn's time, context in use of the model's context size).
+
+## Approval
+
+A `write_file` or `edit_file` call is checked first: the path rules (which also block `.git/` and `nido.conf`), then the file is read; for an edit, `old_text` must occur once, or any number of times with `replace_all`, matched with `\r\n` read as `\n`. One that can't work goes back to the model and shows as `› write <path>` / `› edit <path>` with the message dimmed. Otherwise nido shows a preview (`› write <path>  (new file, 12 lines)` or `(3 lines, replaces 40)`, then the first 10 lines numbered; `› edit <path>:<line>`, `(5 places)` with `replace_all`, then the old lines red with `-` and the new ones green with `+`) and asks `allow? y yes · n no · a always (this session)`; anything else asks again. `a` allows that tool until `/new`. After `n`, `why? (Enter to skip)`: the result is "The user denied this: <reason>", or without one "The user denied this. Don't try it again; ask the user what to do instead."; the reply's remaining calls are skipped (dim `› skipped write <path>`, "Not run: the user denied an earlier call."). Ctrl+C or Ctrl+D at either question stops the turn. An approved call gets its note on its own line (`created · 2 lines`, `edited · 5 places`). Writes create missing folders; writes and edits keep a file's line endings.
+
+## Commands
+
+`run_command` is asked the same way (`› run  <command>`) and runs in the shell `Shell.detect!` picked at start: Git for Windows' bash (at its install paths only; `bash` on PATH may be WSL's), else `cmd /c`; bash or sh elsewhere. stdout and stderr come as one stream, stdin is empty. A dim status line counts while it runs (`running · 47s · <last output line>`), then its last 5 lines show dimmed, plus `exit code 1` if not 0. Ctrl+C kills it (and the processes it started) and ends the turn; after `RunCommand.timeout_ms` (10 min) it is killed too. The model gets the exit code first, then the output (long output: the first 20 and last 80 lines).
+
+## Ctrl+C
+
+During an answer it stops the answer (dim `Interrupted.`); the history keeps the turn up to there, ending in an assistant message with the answer so far and `[Interrupted by the user]` (`Agent.interrupted`). At the prompt it exits quietly, like `/exit` and Ctrl+D.
+
+## Slash commands
+
+Unknown ones print a note instead of going to the model.
+
+- `/help` lists commands and keys.
+- `/new` resets the history to the system prompt, forgets "always", clears the screen and shows the title again.
+- `/model` shows the picker; Enter, Ctrl+C or Ctrl+D keep the current model (dim `Model unchanged.`). The conversation is kept; Ctrl+C while loading stops waiting and keeps the old model.
+- `/setup` asks the setup's questions with the current values and applies them at once; a new URL keeps the current model if that server lists it, else the picker shows. Ctrl+C cancels without saving.
+- `/tools` asks for each tool in turn at a `tools › ` prompt (`allow`, `ask` or `deny`; Enter keeps, Ctrl+C cancels), saves to `nido.conf` and applies from the next message, keeping the conversation: `Session.with_permissions` rebuilds the system prompt with the original start time and forgets "always". A denied tool is left out of the tool list (for `run_command`, the shell line leaves the prompt too); a call to it anyway gets "This tool is turned off."
+- `/exit` quits.
+
+## Configuration
+
+`nido.conf` is gitignored, written by the setup on first start and changed by `/setup`: blank lines, `#` comments, `key = value` (values raw, trimmed). Strict: bad lines, unknown or repeated keys are errors with the line number. Nested settings use dotted keys.
+
+Keys: `url = http://.../v1`, `model = <id>` (the preferred model; nido rewrites only that line with `KeyValue.set`, and only when it changes), `display.statistics = yes|no`, `display.thinking = full|collapsed` and `tools.<tool> = allow|ask|deny` for `read_file`, `list_dir` (default `allow`), `write_file`, `edit_file`, `run_command` (default `ask`). A missing key gets its default (except `url`); a word not allowed is an error (`BadValue`). nido never unloads models; the router evicts when full.

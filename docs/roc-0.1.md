@@ -1,0 +1,61 @@
+# Roc 0.1.0 notes
+
+Environment, basic-cli 0.29.0 APIs and verified Roc 0.1.0 syntax. When something here turns out wrong, update this file.
+
+## Environment
+
+- Roc **0.1.0** on PATH as `roc`; Windows 11, Git Bash.
+- `roc <file>.roc` runs, plus `roc build`, `check`, `test`, `fmt`, `repl`, `deps`. There is no `roc update`: to update the platform or a package, edit its URL (it contains a content hash).
+
+## basic-cli 0.29.0
+
+The platform source is cached at `%LOCALAPPDATA%/roc/packages/9WyaGWRAjfxQYBS6Q1BkXR3F1mauDvLUzQDaQmLVAWWC/`. Look APIs up there; the doc comments are good. `Request` and `Response` come from the `roc-lang/http` package (in the header of `src/main.roc`), which basic-cli doesn't re-export.
+
+APIs for the roadmap: `Tty.enable_raw_mode!` + `Stdin.bytes!` (single keys). Commands (`adapters/Shell.roc`): `Cmd.new(...).stdin(Null).stdout(Pipe).stderr(MergeWithStdout).manage_tree(True).spawn!()`, then `child.read!(Duration.seconds(1))` returns a piece, `Err(EndOfInput)` when done (then `wait!` for the status), or `Err(CmdErr(err))` with `err == IOErr(TimedOut)` after a quiet second; `close!` kills. `Cmd.Output` fields (`.status`) are readable. `System.target!().os()` tells Windows apart; `Cmd.check_available!` checks a program or a path; `Monotonic.elapsed!` for durations; `Str.from_utf8_lossy`. Time: only `Utc.now!()` and `.to_iso_8601()`; there is no local time zone.
+
+Ctrl+C: after `Signal.catch!([Interrupt])` (in `main.roc`), Ctrl+C makes the running blocking call return `Interrupted`: `send_streaming!` before the headers, a body chunk, `Stdin.line!`, `Sleep.millis!` (returns at once; after `Signal.poll!()` the next sleep runs normally). It stays pending until `Signal.poll!()`, and meanwhile *every* blocking call fails with `Interrupted`, `Stdout`/`Stderr` writes included (a `?` on one then ends the program). So `HttpTransport` acknowledges it right where it returns `Interrupted`, and `Repl` polls before each prompt for one pressed at any other moment. In a console, Ctrl+C also reaches parent processes: `task` kills nido (`task: Signal received`), so try Ctrl+C with `dist/nido.exe` run directly.
+
+Idle timeouts: a `Timeout` while reading the body leaves the response usable (a new `chunks()` continues); one while waiting for the headers loses the request.
+
+For single keys or a line editor, [roc-ansi](https://github.com/lukewilliamboswell/roc-ansi) 0.14.0 (`ANSI.parse_raw_stdin`) is written for Roc 0.1.0.
+
+## Roc 0.1.0: verified facts
+
+Most material online uses older syntax. Avoid `when ... is`, `List Str`, `f arg` and `\x ->`. Docs: https://www.roc-lang.org/tutorial/
+
+- **Modules:** every file `Foo.roc` defines a nominal type `Foo`; only items in its `.{ }` block are exported. Plain functions: `Foo :: [].{ f = ... }`. Type aliases can live in the block too.
+- **Imports:** relative to the file (`import ./Foo`, `import ../llm/Chat`), `import pf.Stdout`, `import http.Request`, `import "system.md" as text : Str` (embedded at compile time). Top level only, no cycles.
+- **Nominal types** need `is_eq : _` in their block to use `==`.
+- **Control flow:**
+  - A `match` branch that assigns a `var` or uses `return` must be wrapped in `{ }`.
+  - `match` handles tuples, string literals, or-patterns (`Ok("/exit") | Err(EndOfInput)`), guards and patterns inside tag payloads.
+  - Code after `while True { ... }` is unreachable; return from inside the loop. There is no `continue`.
+  - `for x in list { ... }` and `var $x` work in effectful code.
+- **Errors:**
+  - `?` on a function's last expression is a type error; bind it and return `Ok(x)`, or use `.map_err`.
+  - A catch-all `Err(other) => return Err(other)` doesn't narrow: `other` keeps the tags matched above, so forward them one by one.
+  - `expr ? Tag` wraps the error in a tag. `effect!(x) ?? {}` ignores an effect's error.
+- **Unannotated functions:** a method call on a tag payload (`BadLine(n) => n.to_str()`) fails at call sites that never pass that tag ("type never resolved"). Move it into an annotated helper (`at_line : U64 -> Str`).
+- **Generic `==`:** `==` on a type variable (`a`) fails in an annotated function ("doesn't have a is_eq method"); leave such helpers unannotated.
+- **Closed error unions:** a value typed `[SaveFailed(Str)]` can't be passed where a larger closed union is expected (e.g. `View.error`); rebuild it in a match: `Err(SaveFailed(msg)) => View.error(SaveFailed(msg))`.
+- **Record update:** `{ ..ports, client: other }` copies a record with fields replaced.
+- **Widening through a lambda:** a port typed `[Started(Str), Skipped(Str)] => {}` accepts `|event| on_event!(event)` where `on_event!` takes a larger union (`Agent.Ports.on_tool!`).
+- **Tags are not functions:** write `map_ok(|x| ReadFile(x))`, not `map_ok(ReadFile)`.
+- **Closures** can't reassign a `var` of the enclosing function. To keep state across callbacks, pass it in and return it (as `Llm.stream!` does).
+- **Ports:** pass functions in a record and call them as `(ports.send!)(req)`; the parentheses are required.
+- **Strings:** no `"""` strings; use `Str.join_with(list, "\n")` (not `list.join_with`). `"\u(1b)"` escapes work. Interpolated values must already be `Str`.
+- **Records:** a one-field shorthand record needs a trailing comma: `{ path, }`. An annotated record parameter is closed: passing a record with more fields is a type error, so build one with just the fields.
+- **Reserved words:** `var` can't be a name (e.g. a loop variable).
+- **Builtins:** there is no `List.range`; `list.set(i, x)` returns a `Try`; `Str.repeat`, `.concat`, `Str.replace_each`, `Str.split_on`, `.contains`, `.keep_if`, `.take_first`, `.count_utf8_bytes()`, `U64.from_str` work. There is no `List.walk`; use a `for` loop.
+- **Numbers:** literals default to `Dec`, also in `var $n = 0` (so `$n.to_str()` isn't `"1"`; write `0.U64`); write `404.U16`, `0.U64` or `0.F64` where needed. `F64` has no `round`; use `x.round_to_u64_try()` (rounds) or `x.to_u64_wrap()` (truncates). `Dec` has `round` and `round_to`.
+- **basic-cli:** `IOErr` is nominal; compare with `err == NotFound`, describe with `err.to_str()`. `Path.type!` gives `IsFile` / `IsDir` / ...; `Path.list!` returns full paths, so get names with `Path.display(Path.filename(p) ?? p)`.
+- **JSON:**
+  - `Json.parse` / `Json.to_str` are built in. Unknown fields are ignored; a missing field fails.
+  - A field that may be missing or `null` decodes as `Try(Try(T, [Null]), [Missing])` (`Chat.Field(T)`); `value_or` in `Chat.roc` picks a default. A `null` in a field you don't decode is ignored. A default (`T := { content : Str ?? "" }`) works for a missing field but fails on `null` ([roc#13616](https://github.com/roc-lang/roc/issues/13616); the maintainer plans `Try(_, [Null, Missing])` later).
+  - Defaults need a nominal record with `is_eq : _` and `parser_for : _` (each on its own line); they aren't allowed in structural records.
+  - Differently shaped objects can't share one list: encode each with `Json.to_str` and join the array by hand.
+- **Tests:**
+  - `task test` runs the `expect`s of all modules imported from `main.roc`. Check through `main.roc` too; checking a nested module alone can fail to resolve its imports.
+  - To try effectful code, write a throwaway app inside `src/` (apps can't import above their folder) and delete it afterwards.
+- **Streams:** `Stream` is a builtin; consume one with `for! item in stream { bytes = item? ... }` and map it with `.map`. A `Stream` can live in a port's types (`Transport.Chunks`). `Http.send_streaming!(req, { idle_timeout: NoTimeout })` returns at the headers; `response.chunks()` yields the body, `response.read_to_end!(NoLimit)` the rest.
+- `roc fmt` indents with tabs.
