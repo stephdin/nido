@@ -18,10 +18,8 @@ Tools :: [].{
 		write_file! : Str, Str => WriteFile.Outcome,
 	}
 
-	## The port for commands. `name` says which shell, for the system prompt
-	## (e.g. `bash on Windows`). `run!` runs a command line in the project
-	## folder, reporting milliseconds and output so far about every second, and
-	## stops it after the timeout or on Ctrl+C.
+	## The port for commands. `name` says which shell, for the system prompt; `run!` runs
+	## a line in the project folder, reports each second, stops on timeout or Ctrl+C.
 	Shell : {
 		name : Str,
 		run! : Str, U64, ({ ms : U64, output : Str } => {}) => RunCommand.Outcome,
@@ -43,7 +41,7 @@ Tools :: [].{
 	all : List(Tool.Spec)
 	all = [ReadFile.tool, ListDir.tool, WriteFile.tool, EditFile.tool, RunCommand.tool]
 
-	## The tool the model calls by `name`.
+	## The tool the model calls by this name.
 	find : Str -> Try(Tool.Spec, [NotFound])
 	find = |tool_name| all.keep_if(|tool| tool.name == tool_name).first().map_err(|_| NotFound)
 
@@ -94,9 +92,8 @@ Tools :: [].{
 			}
 		}
 
-	## Run a checked call. Returns the text the model gets back and a note for
-	## the user (empty for commands, which show their output). `Stopped`:
-	## Ctrl+C stopped a command, so the turn ends.
+	## Run a checked call: the text for the model and a note for the user (none for
+	## commands, which show their output). `Stopped`: Ctrl+C ended a command.
 	perform! : Files, Shell, Action, (CommandEvent => {}) => Try({ text : Str, note : Str }, [Stopped(Str)])
 	perform! = |files, shell, action, on_command!|
 		match action {
@@ -138,7 +135,7 @@ Tools :: [].{
 			RunCommand(_) => RunCommand.tool
 		}
 
-	## The tool an action came from, as the model calls it.
+	## The name of an action's tool, as the model calls it: `read_file`.
 	name : Action -> Str
 	name = |action| spec(action).name
 

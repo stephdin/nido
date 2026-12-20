@@ -18,6 +18,7 @@ Config :: [].{
 	## What is wrong in the file, with the line number. `BadValue` lists the allowed words.
 	Error : [BadLine(U64), UnknownKey(U64, Str), DuplicateKey(U64, Str), MissingKey(Str), BadValue(U64, Str, List(Str))]
 
+	## The settings in the file; a missing key gets its default (except `url`).
 	parse : Str -> Try(Settings, [BadConfig(Error)])
 	parse = |text| settings(text).map_err(|e| BadConfig(e))
 

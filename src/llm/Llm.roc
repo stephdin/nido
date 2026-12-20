@@ -16,7 +16,7 @@ Llm :: [].{
 	## `Broken` carries the reply received before the stream broke off.
 	StreamErr : [TransportErr(Str), BadStatus(U16, Str), Broken(Chat.Reply, [Failed(Str), InvalidJson(Str), BadUtf8])]
 
-	## Why `list_models!` failed. `Unreachable` carries the base url.
+	## Why `list_models!` failed. `Unreachable` carries the base URL.
 	ListErr : [Unreachable(Str), TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str), Interrupted]
 
 	## Why `load_model!` failed.

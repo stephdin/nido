@@ -17,6 +17,7 @@ Chat :: [].{
 	## The answer, the model's thinking and its tool calls; each may be empty.
 	Reply : { content : Str, reasoning : Str, tool_calls : List(ToolCall) }
 
+	## A reply before anything arrived.
 	empty : Reply
 	empty = { content: "", reasoning: "", tool_calls: [] }
 
@@ -104,17 +105,18 @@ Chat :: [].{
 		}
 		{ content: reply.content.concat(delta.content), reasoning: reply.reasoning.concat(delta.reasoning), tool_calls: $calls }
 	}
-
-	## A JSON field that may be missing or `null`; `value_or` picks a default.
-	# TODO: flatten once roc#13616 lands (a `??` default fails on `null`).
-	Field(a) : Try(Try(a, [Null]), [Missing])
-
-	DeltaJson : { content : Field(Str), reasoning_content : Field(Str), tool_calls : Field(List(FragmentJson)) }
-
-	FragmentJson : { index : U64, id : Field(Str), function : Field({ name : Field(Str), arguments : Field(Str) }) }
-
-	TimingsJson : { cache_n : U64, prompt_n : U64, prompt_ms : F64, predicted_n : U64, predicted_ms : F64 }
 }
+
+## A JSON field that may be missing or `null`; `value_or` picks a default.
+# TODO: flatten once roc#13616 lands (a `??` default fails on `null`).
+Field(a) : Try(Try(a, [Null]), [Missing])
+
+## The JSON shapes of llama.cpp's stream, decoded into `Delta` and `Timings`.
+DeltaJson : { content : Field(Str), reasoning_content : Field(Str), tool_calls : Field(List(FragmentJson)) }
+
+FragmentJson : { index : U64, id : Field(Str), function : Field({ name : Field(Str), arguments : Field(Str) }) }
+
+TimingsJson : { cache_n : U64, prompt_n : U64, prompt_ms : F64, predicted_n : U64, predicted_ms : F64 }
 
 ## The fields differ per role, so each message is encoded on its own.
 message_json : Message -> Str
@@ -132,14 +134,14 @@ message_json = |message|
 		Tool({ call_id, content }) => Json.to_str({ role: "tool", tool_call_id: call_id, content })
 	}
 
-value_or : Chat.Field(a), a -> a
+value_or : Field(a), a -> a
 value_or = |field, default|
 	match field {
 		Ok(Ok(value)) => value
 		_ => default
 	}
 
-from_fragment : Chat.FragmentJson -> { index : U64, id : Str, name : Str, arguments : Str }
+from_fragment : FragmentJson -> { index : U64, id : Str, name : Str, arguments : Str }
 from_fragment = |f| {
 	function = value_or(f.function, { name: Err(Missing), arguments: Err(Missing) })
 	{ index: f.index, id: value_or(f.id, ""), name: value_or(function.name, ""), arguments: value_or(function.arguments, "") }

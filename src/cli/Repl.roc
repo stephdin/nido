@@ -19,6 +19,7 @@ Repl :: [].{
 	## What `nido.conf` said. `fresh`: there is no `nido.conf` yet, so the setup runs first.
 	Options : { preferred : Try(Str, [Unset]), display : Session.Display, permissions : Session.Permissions, fresh : Bool }
 
+	## The setup if needed, start-up, then the loop until `/exit`, Ctrl+D or Ctrl+C.
 	run! : Session.Ports, Options => Try({}, _)
 	run! = |given, options| {
 		ready = if (options.fresh) Setup.first!(given, options.display) else Ok({ ports: given, display: options.display })

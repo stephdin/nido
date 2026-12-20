@@ -13,7 +13,8 @@ Input :: [].{
 		if (has_path) url else "${url.drop_suffix("/")}/v1"
 	}
 
-	## What the user typed at a numbered list: a listed number (from 1), nothing, or anything else.
+	## What the user typed at a numbered list: a listed number (from 1),
+	## nothing, or anything else.
 	choice : List(item), Str -> [Chosen(item), Empty, Invalid]
 	choice = |items, input| {
 		text = input.trim()

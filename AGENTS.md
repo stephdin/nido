@@ -6,56 +6,77 @@ Notes for coding agents working in this repo.
 
 Work only inside this repository. Don't read other projects or folders next to it. The one exception is the basic-cli source in Roc's package cache (see below).
 
-## Status
+## Behavior
 
-On start, nido reads `nido.conf`. Without one, a setup asks for the server URL (gaps filled: `127.0.0.1:9931` → `http://127.0.0.1:9931/v1`; checked right away, waiting while no server answers, Ctrl+C there asks again), then statistics and thinking as numbered lists at a `setup › ` prompt; it writes `config/default.conf` with the answers set and the default permissions (Ctrl+C or Ctrl+D quits and writes nothing). Then it fetches `/models` and uses the preferred model (`model` in `nido.conf`) if the server lists it: right away if loaded, else after loading it or waiting for it (`loading <name>… 12s`, checking every second). Without one, or if it's gone, a numbered picker asks at a `model › ` prompt (server order, dim `loaded`, `•` before the current model); picking loads the model and saves it as preferred. A failed load prints the error and shows the picker again. Models are shown by their first alias, else their id. The `› ` loop runs the agent loop for each line: streamed, full history, system prompt from `Prompt.system` (with the UTC time the conversation started and the shell, e.g. `Commands run in bash on Windows.`), tools `read_file`, `list_dir`, `write_file`, `edit_file` and `run_command`, at most `Agent.max_steps` (8) steps. A `write_file` or `edit_file` call is checked first (path rules, which also block `.git/` and `nido.conf`; the file is read; for an edit, `old_text` must occur once, or any number of times with `replace_all`, matched with `\r\n` read as `\n`): one that can't work goes back to the model and shows as `› write <path>` / `› edit <path>` with the message dimmed. Otherwise nido shows a preview (`› write <path>  (new file, 12 lines)` or `(3 lines, replaces 40)`, then the first 10 lines numbered; `› edit <path>:<line>`, `(5 places)` with `replace_all`, then the old lines red with `-` and the new ones green with `+`) and asks `allow? y yes · n no · a always (this session)`; anything else asks again. `a` allows that tool until `/new` (`allowed`, passed into `Session.ask!` and returned; `Repl` keeps it). After `n`, `why? (Enter to skip)`: the result is "The user denied this: <reason>", or without one "The user denied this. Don't try it again; ask the user what to do instead."; the reply's remaining calls are skipped (dim `› skipped write <path>`, "Not run: the user denied an earlier call."). Ctrl+C or Ctrl+D at either question stop the turn like Ctrl+C during an answer (`Approve.roc`, the `approve!` port). Writes create missing folders; writes and edits keep a file's line endings (CRLF stays CRLF). `run_command` is asked the same way (`› run  <command>`) and runs in the shell `Shell.detect!` picked at start: Git for Windows' bash (at its install paths only; `bash` on PATH may be WSL's), else `cmd /c`; bash or sh elsewhere. stdout and stderr come as one stream, stdin is empty; a dim status line counts while it runs (`running · 47s · <last output line>`), then its last 5 lines show dimmed, plus `exit code 1` if not 0. Ctrl+C kills it (and the processes it started) and ends the turn; after `RunCommand.timeout_ms` (10 min) it is killed too. The model gets the exit code first, then the output (long output: the first 20 and last 80 lines). Until text shows, a dim status line says what the server does: `waiting…`, `reading prompt · 61%`, `thinking…`; while a tool call streams in, `writing a tool call · write_file · 3.2 kB`. It streams reasoning dimmed (or, with `thinking = collapsed`, one dim line per step that counts, `thinking for 2s · 340 tokens`, and becomes `thought for 12s · 340 tokens` when the answer starts or the step ends), then the answer, as they arrive, and prints one yellow `› reading <path>` / `› listing <path>` line per tool call run without asking, with a dim note when it's done (`2 lines`, `9 entries`, `not found`; each tool module's `note`); an approved call gets the note on its own line after `allow?` (`created · 2 lines`, `edited · 5 places`; none for commands, which show their output). After the answer (unless `statistics = no`), a dim line sums up the turn: `1.7k in · 262 out · 14.7 tok/s · 58s · context 2% of 32.8k` (prompt tokens read, tokens generated, generation speed, the turn's time, context in use of the model's context size). Ctrl+C stops the answer (dim `Interrupted.`); the history keeps the turn up to there, ending in an assistant message with the answer so far and `[Interrupted by the user]` (`interrupted` in `Agent.roc`); at the prompt it exits quietly, like `/exit` and Ctrl+D. The start screen shows `nido · connecting to <host>…` (dim) until `/models` answers. If no server answers, it says so and waits (`waiting for the server… 14s`, checking after a 1 s pause each time; Ctrl+C quits), then clears the screen. Then it shows `nido · <model>`, the folder (dim) and a hint to `/help`. Commands: `/help` (lists commands and keys), `/tools` (asks for each tool in turn at a `tools › ` prompt: `allow`, `ask` or `deny`, Enter keeps, Ctrl+C cancels; saved in `nido.conf` and applied from the next message, the conversation is kept: `Session.with_permissions` rebuilds the system prompt with the original start time and forgets "always"; a denied tool is left out of the tool list, and for `run_command` the shell line goes from the prompt; a call to it anyway gets "This tool is turned off."), `/setup` (the same questions with the current values; applies at once; a new URL keeps the current model if that server lists it, else the picker shows; Ctrl+C cancels without saving), `/model` (the picker; Enter, Ctrl+C or Ctrl+D keep the current model with a dim `Model unchanged.`, the conversation is kept; Ctrl+C while loading stops waiting and keeps the old one), `/new` (resets the history to the system prompt and forgets "always", clears the screen and shows the title again), `/exit`. Unknown `/commands` print a note instead of going to the model.
+**Start-up.** nido reads `nido.conf`. The screen shows `nido · connecting to <host>…` (dim) until `/models` answers. If no server answers, it says so and waits (`waiting for the server… 14s`, a check after each 1 s pause; Ctrl+C quits), then clears the screen. It uses the preferred model (`model` in `nido.conf`) if the server lists it: right away if loaded, else after loading it or waiting for it (`loading <name>… 12s`, a check every second). Without one, or if it's gone, the picker asks. Then it shows `nido · <model>`, the folder (dim) and a hint to `/help`.
+
+**Setup.** Without `nido.conf`, a setup asks first, at a `setup › ` prompt: the server URL (gaps filled: `127.0.0.1:9931` → `http://127.0.0.1:9931/v1`; checked right away, waiting while no server answers, Ctrl+C there asks again), then statistics and thinking as numbered lists. It writes `nido.conf` from the template `config/default.conf`, with the answers and the default permissions. Ctrl+C or Ctrl+D quits and writes nothing.
+
+**Picker.** A numbered list at a `model › ` prompt: server order, dim `loaded`, `•` before the current model; models are shown by their first alias, else their id. Picking loads the model and saves it as preferred; a failed load prints the error and shows the picker again.
+
+**A turn.** The `› ` loop runs the agent loop for each line: streamed, full history, at most `Agent.max_steps` (8) steps. The system prompt (`Prompt.system`) has the UTC time the conversation started and the shell (`Commands run in bash on Windows.`). The tools are `read_file`, `list_dir`, `write_file`, `edit_file` and `run_command`.
+
+**While the model answers.** Until text shows, a dim status line says what the server does: `waiting…`, `reading prompt · 61%`, `thinking…`; while a tool call streams in, `writing a tool call · write_file · 3.2 kB`. Reasoning streams dimmed (with `thinking = collapsed`, one dim line per step counts, `thinking for 2s · 340 tokens`, and becomes `thought for 12s · 340 tokens` when the answer starts or the step ends), then the answer. A call that runs without asking prints one yellow line (`› reading <path>`, `› listing <path>`) with a dim note when done (`2 lines`, `9 entries`, `not found`: each tool module's `note`). After the answer (unless `statistics = no`), a dim line sums up the turn: `1.7k in · 262 out · 14.7 tok/s · 58s · context 2% of 32.8k` (prompt tokens read, tokens generated, generation speed, the turn's time, context in use of the model's context size).
+
+**Approval.** A `write_file` or `edit_file` call is checked first: the path rules (which also block `.git/` and `nido.conf`), then the file is read; for an edit, `old_text` must occur once, or any number of times with `replace_all`, matched with `\r\n` read as `\n`. One that can't work goes back to the model and shows as `› write <path>` / `› edit <path>` with the message dimmed. Otherwise nido shows a preview (`› write <path>  (new file, 12 lines)` or `(3 lines, replaces 40)`, then the first 10 lines numbered; `› edit <path>:<line>`, `(5 places)` with `replace_all`, then the old lines red with `-` and the new ones green with `+`) and asks `allow? y yes · n no · a always (this session)`; anything else asks again. `a` allows that tool until `/new`. After `n`, `why? (Enter to skip)`: the result is "The user denied this: <reason>", or without one "The user denied this. Don't try it again; ask the user what to do instead."; the reply's remaining calls are skipped (dim `› skipped write <path>`, "Not run: the user denied an earlier call."). Ctrl+C or Ctrl+D at either question stops the turn. An approved call gets its note on its own line (`created · 2 lines`, `edited · 5 places`). Writes create missing folders; writes and edits keep a file's line endings.
+
+**Commands.** `run_command` is asked the same way (`› run  <command>`) and runs in the shell `Shell.detect!` picked at start: Git for Windows' bash (at its install paths only; `bash` on PATH may be WSL's), else `cmd /c`; bash or sh elsewhere. stdout and stderr come as one stream, stdin is empty. A dim status line counts while it runs (`running · 47s · <last output line>`), then its last 5 lines show dimmed, plus `exit code 1` if not 0. Ctrl+C kills it (and the processes it started) and ends the turn; after `RunCommand.timeout_ms` (10 min) it is killed too. The model gets the exit code first, then the output (long output: the first 20 and last 80 lines).
+
+**Ctrl+C.** During an answer it stops the answer (dim `Interrupted.`); the history keeps the turn up to there, ending in an assistant message with the answer so far and `[Interrupted by the user]` (`Agent.interrupted`). At the prompt it exits quietly, like `/exit` and Ctrl+D.
+
+**Slash commands.** Unknown ones print a note instead of going to the model.
+- `/help` lists commands and keys.
+- `/new` resets the history to the system prompt, forgets "always", clears the screen and shows the title again.
+- `/model` shows the picker; Enter, Ctrl+C or Ctrl+D keep the current model (dim `Model unchanged.`). The conversation is kept; Ctrl+C while loading stops waiting and keeps the old model.
+- `/setup` asks the setup's questions with the current values and applies them at once; a new URL keeps the current model if that server lists it, else the picker shows. Ctrl+C cancels without saving.
+- `/tools` asks for each tool in turn at a `tools › ` prompt (`allow`, `ask` or `deny`; Enter keeps, Ctrl+C cancels), saves to `nido.conf` and applies from the next message, keeping the conversation: `Session.with_permissions` rebuilds the system prompt with the original start time and forgets "always". A denied tool is left out of the tool list (for `run_command`, the shell line leaves the prompt too); a call to it anyway gets "This tool is turned off."
+- `/exit` quits.
 
 ## Layout
 
 ```
 src/
-  main.roc              composition root: loads the config, plugs the adapters into the ports, starts the REPL
+  main.roc              composition root: load the config, plug the adapters into the ports, start the REPL
   llm/                  a tiny AI-SDK-like library; pure, all I/O through the Transport port
-    Transport.roc       port types: Request, Response, Chunks, Streamed, Client { base_url, send!, stream! }
-    Chat.roc            streamed chat request, delta parsing, joining deltas into a Reply
-    Models.roc          /models and /models/load: requests, parsing, Status
-    Sse.roc             split streamed bytes into `data:` events
-    Llm.roc             public API: stream! (passes a state from event to event), list_models!, load_model!, their errors (StreamErr, ListErr, LoadErr)
-  agent/                what makes nido an agent; pure, effects through ports
-    Prompt.roc          the system prompt from system.md, with the start time and the shell
-    system.md           the system prompt (embedded); `{now}` becomes the start time, `{shell}` the shell
-    Tools.roc           all (the tools), find, Permissions (a list, defaults, permission), the Files and Shell ports, Action (one tag per tool, named like it), CommandEvent, definitions, prepare! (check, read before a write or edit), perform!, spec, name, summary
-    Tool.roc            what every tool is and shares: Spec (exported by each tool module as `tool`: name, purpose, verbs, default permission, definition), Permission, lines (`12 lines`), path_in (the `{"path"}` argument), check_path, check_writable (no `.git/`, `nido.conf`)
-    tools/              the tools, one pure module each
-      ReadFile.roc      tool, parse (arguments → path or message), result text, note
-      ListDir.roc       the same for list_dir
-      WriteFile.roc     the same for write_file, plus Write (the checked write), prepare (with the file as read), text (in the file's line endings)
-      EditFile.roc      the same for edit_file, plus Edit (the checked edit), prepare (the edit applied to the file as read)
-      RunCommand.roc    the same for run_command, plus Outcome and timeout_ms
-    Agent.roc           the tool loop: Ports, Turn, Ending, run!; pure decide and needs_asking
-    Session.roc         the API for user interfaces: Ports (one field per adapter), Clock, Save, Active, Settings, Display, Permissions, Conversation, new_conversation!, with_permissions, ask! (reports AskEvents, with a step's Thought)
-    Server.roc          connect! and select! (report WaitEvents), start (the preferred model or the picker), models!
+    Transport.roc       the port: Request, Response, Streamed, Client
+    Sse.roc             streamed bytes into `data:` events
+    Chat.roc            the chat request, decoding events, joining deltas into a Reply
+    Models.roc          /models and /models/load: requests and parsing
+    Llm.roc             the API: stream!, list_models!, load_model! and their errors
+  agent/                what makes nido an agent: the loop and its tools; pure, effects through ports
+    Agent.roc           the tool loop: Ports, Turn, Ending, run!
+    Session.roc         the API for user interfaces: Ports, Settings, Conversation, ask!, AskEvent
+    Server.roc          connect!, select! (load and wait), WaitEvent
+    Prompt.roc          the system prompt, from system.md (embedded)
+    Tools.roc           all tools, Permissions, Action, the Files and Shell ports, prepare!, perform!
+    Tool.roc            what every tool is and shares: Spec, Permission, the path argument and its rules
+    tools/              the tools, one pure module each: tool, parse, result, note
+      ReadFile.roc
+      ListDir.roc
+      WriteFile.roc     plus Write and prepare (the file as read, its line endings)
+      EditFile.roc      plus Edit and prepare (the edit applied to the file as read)
+      RunCommand.roc    plus Outcome and timeout_ms
   config/               nido.conf as text; pure
     KeyValue.roc        the line format: parse, get, set
-    Config.roc          the keys: Settings (shaped like the file: `display`, `permissions`), Error, parse (defaults, allowed words; a `tools.<name>` key per tool in `Tools.all`), with_model, with_settings, with_permissions, template (default.conf)
-    default.conf        the nido.conf written on first start (embedded)
+    Config.roc          the keys: Settings (shaped like the file), Error, parse, with_*
+    default.conf        the template written on first start (embedded)
   adapters/             effects only: each exports its finished port, built with basic-cli
-    HttpTransport.roc   client: a Transport.Client for a URL (basic-cli Http)
-    Files.roc           port: Tools.Files (basic-cli Path)
-    Shell.roc           detect!: Tools.Shell for the shell found (Cmd spawn!, a read every second, kill on Ctrl+C or timeout)
-    ConfigFile.roc      load! (or `fresh` if missing), save: Session.Save for nido.conf (basic-cli Path)
-    Clock.roc           port: Session.Clock (basic-cli Utc, Sleep)
+    HttpTransport.roc   client: a Transport.Client for a URL
+    Files.roc           port: Tools.Files
+    Shell.roc           detect!: Tools.Shell for the shell found
+    Clock.roc           port: Session.Clock
+    ConfigFile.roc      load! and save: Session.Save
   cli/                  driving side: the terminal interface
-    Ansi.roc            escape codes
-    View.roc            text for start-up, the picker, commands and errors, plus accent, block and status_line; pure
-    ChatView.roc        text while the model answers: ChatView.event for AskEvents (the stream, collapsed thinking), the usage line; pure
-    ToolView.roc        text for tool calls: started, finished, refused, skipped, a command's progress and end, previews and the approval question; pure
-    Input.roc           what the user typed, pure: server_url, choice (numbered lists), answer (y/n/a)
+    Repl.roc            the `› ` loop and its commands
     Start.roc           start-up: connect, preferred model or picker, load
-    Setup.roc           first! and change! (/setup): url, statistics, thinking; permissions! (/tools); saves at the end
-    Picker.roc          pick!: the numbered list and the `model › ` prompt
-    Approve.roc         ask!: Session.Ports.approve!, the preview and `allow?` until y or n
-    Repl.roc            the `› ` loop and its commands (/model, /new, ...)
+    Setup.roc           /setup (and the first start) and /tools
+    Picker.roc          the model picker
+    Approve.roc         Session.Ports.approve!: the preview and `allow?`
+    Input.roc           what the user typed: server_url, choice, answer; pure
+    View.roc            text around the chat: start-up, picker, commands, errors; pure
+    ChatView.roc        text while the model answers: the stream and the usage line; pure
+    ToolView.roc        text for tool calls, previews and command output; pure
+    Ansi.roc            escape codes
 ```
 
 Dependencies point inward: `cli/` → `agent/` → `llm/`; `config/` → `agent/` (for `Tools.all` and `Tools.Permissions`); `adapters/` → port types in `agent/` and `llm/`, and `config/`; only `main.roc` sees everything. Only `adapters/` and `cli/` (and `main.roc`) touch `pf.*`.

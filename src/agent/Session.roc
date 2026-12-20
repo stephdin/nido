@@ -6,15 +6,12 @@ import ../llm/Llm
 import ../llm/Models
 import ../llm/Transport
 
-## The API for user interfaces: one conversation with the model in use.
-## `Server` connects and loads models, `Input` reads what the user typed.
-## Progress comes as events, so an interface only reads input and prints.
+## The API for user interfaces: one conversation with the model in use
+## (`Server` connects and loads models). Progress comes as events to print.
 Session :: [].{
 
-	## The ports a session uses, one per adapter. `client_for` makes a client
-	## for another server URL. `approve!` shows a change and asks the user
-	## (`AllowAlways`: for the rest of the session; `Deny` with the reason,
-	## maybe empty; `Stop`: Ctrl+C).
+	## The ports a session uses, one per adapter. `client_for` makes a client for
+	## another server URL; `approve!` asks the user about a change (`Stop`: Ctrl+C).
 	Ports : {
 		client : Transport.Client,
 		client_for : Str -> Transport.Client,
@@ -53,16 +50,12 @@ Session :: [].{
 	## The ports plus the model in use.
 	Active : { ports : Ports, model : Models.Model }
 
-	## One conversation: the messages (the system prompt first), the tools the
-	## user said "always" to, when it started (for the system prompt) and the
-	## permissions, which decide the tools offered.
+	## The messages (the system prompt first), the tools the user said "always"
+	## to, the start time (for the system prompt) and the permissions.
 	Conversation : { messages : List(Chat.Message), allowed : List(Str), started : Str, permissions : Permissions }
 
-	## What happened during a turn. A request was sent, streamed an event (with
-	## the reply before it) and replied (with what arrived, even if the stream
-	## broke off). A call started without asking, finished (with a note on how
-	## it went), was refused (with the message for the model) or skipped after
-	## a denied call. A command made progress or ended.
+	## What happened during a turn. `Streamed` has the reply before the event,
+	## `Replied` what arrived, even if the stream broke off; see `Agent.ToolEvent`.
 	AskEvent : [
 		Requested,
 		Streamed(Chat.Reply, Chat.Event, Thought),
@@ -90,9 +83,8 @@ Session :: [].{
 		{ messages: [system_prompt(active, started, permissions)], allowed: [], started, permissions }
 	}
 
-	## The conversation with other permissions, from the next request on: the
-	## system prompt is rebuilt, and "always" is forgotten, so the new
-	## permissions apply as set.
+	## The conversation with other permissions, from the next request on: a new
+	## system prompt, and "always" forgotten so they apply as set.
 	with_permissions : Active, Conversation, Permissions -> Conversation
 	with_permissions = |active, conversation, permissions| {
 		prompt = system_prompt(active, conversation.started, permissions)
@@ -100,9 +92,8 @@ Session :: [].{
 		{ ..conversation, messages, allowed: [], permissions }
 	}
 
-	## Run the agent loop for one prompt. Returns the conversation (more
-	## messages, maybe more tools allowed), the `ending` (see `Agent.run!`) and
-	## the usage.
+	## Run the agent loop for one prompt: the conversation after it, how it
+	## ended and the usage.
 	ask! = |active, conversation, prompt, on_event!| {
 		started = (active.ports.clock.ms!)()
 		ports = {

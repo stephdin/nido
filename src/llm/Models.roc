@@ -18,7 +18,7 @@ Models :: [].{
 	request : Str -> Transport.Request
 	request = |base_url| { method: Get, url: "${base_url}/models", body: "" }
 
-	## The name is the first alias, else the id.
+	## The server's models, in its order.
 	parse_response : Transport.Response -> Try(List(Model), [BadStatus(U16, Str), InvalidJson(Str)])
 	parse_response = |response| {
 		if response.status != 200 {
@@ -30,6 +30,7 @@ Models :: [].{
 		Ok(parsed.data.map(model_of))
 	}
 
+	## The model with this id.
 	find : List(Model), Str -> Try(Model, [Missing])
 	find = |models, id| models.keep_if(|m| m.id == id).first().map_err(|_| Missing)
 

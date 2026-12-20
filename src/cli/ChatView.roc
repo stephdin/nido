@@ -5,13 +5,10 @@ import ../agent/Session
 import ../llm/Chat
 
 ## What nido prints while the model answers: the status line, the streamed
-## text and the usage line; `ToolView` prints the tool calls. Pure. Like
-## everything nido prints, each block (reasoning, answer, a step's tool calls,
-## the usage line) starts with a blank line and ends at the start of a line;
-## a status line stands where the next block's first line will be.
+## text and the usage line; `ToolView` prints the tool calls. Pure.
 ChatView :: [].{
 
-	## `Collapsed` shows the reasoning as one line that counts.
+	## The text for one event; `thinking` is `Session.Display.thinking`.
 	event : [Full, Collapsed], Session.AskEvent -> Str
 	event = |thinking, e|
 		match e {

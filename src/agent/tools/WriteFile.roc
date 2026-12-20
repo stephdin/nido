@@ -5,7 +5,8 @@ import ../Tool
 ## file as it is before and after, and the text for the model.
 WriteFile :: [].{
 
-	## The file the write would replace. `crlf`: it has Windows line endings, which the write keeps.
+	## The file the write would replace. `crlf`: it has Windows line endings,
+	## which the write keeps.
 	Existing : [New, Replaces({ lines : U64, crlf : Bool })]
 
 	## What `Tools.Files.write_file!` returns.

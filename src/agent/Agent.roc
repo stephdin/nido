@@ -22,9 +22,8 @@ Agent :: [].{
 		on_tool! : ToolEvent => {},
 	}
 
-	## What happened to a call: it started without asking, finished (with a
-	## note on how it went), was refused (with the message for the model) or
-	## skipped after a denied call.
+	## What happened to a call. `Finished` has a note on how it went, `Refused` the
+	## message for the model; `Skipped` follows a denied call.
 	ToolEvent : [Started(Tools.Action), Finished(Tools.Action, Str), Refused(Chat.ToolCall, Str), Skipped(Chat.ToolCall)]
 
 	## A turn so far: the history, the timings of each step, and the tools the
@@ -173,7 +172,7 @@ stopped = "The user stopped this."
 not_run_denied : Str
 not_run_denied = "Not run: the user denied an earlier call."
 
-## The result of the calls after it.
+## The result of the calls after the one the user stopped.
 not_run_stopped : Str
 not_run_stopped = "Not run: the user stopped the turn."
 

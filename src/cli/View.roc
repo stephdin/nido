@@ -7,7 +7,7 @@ import ../llm/Models
 ## errors. Pure; the chat itself is in `ChatView`.
 View :: [].{
 
-	## The highlight color, shared with `ChatView`.
+	## The highlight color, shared by every view.
 	accent : Str -> Str
 	accent = Ansi.yellow
 
@@ -108,7 +108,7 @@ View :: [].{
 		"${Ansi.clear_line}${Ansi.dim("Connected to ${url} · ${count.to_str()} ${unit}.")}"
 	}
 
-	## Like `wait_event`, but Ctrl+C goes back to the url question.
+	## Like `wait_event`, but Ctrl+C goes back to the URL question.
 	setup_wait_event : Server.WaitEvent -> Str
 	setup_wait_event = |e|
 		match e {
