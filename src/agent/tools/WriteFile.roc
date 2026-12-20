@@ -13,7 +13,12 @@ WriteFile :: [].{
 	Outcome : Try({}, [Other(Str)])
 
 	## A checked write, ready to ask about and run.
-	Write : { path : Str, content : Str, lines : U64, existing : Existing }
+	Write : {
+		path : Str,
+		content : Str,
+		lines : U64,
+		existing : Existing,
+	}
 
 	## Its entry in `Tools.all`.
 	tool : Tool.Spec
@@ -27,12 +32,17 @@ WriteFile :: [].{
 			type: "function",
 			function: {
 				name,
-				description: "Create a file, or replace a whole file. Give the complete content. Use edit_file to change part of a file. Use a path relative to the project root, like src/main.roc.",
+				description: Tool.sentences([
+					"Create a file, or replace a whole file.",
+					"Give the complete content.",
+					"Use edit_file to change part of a file.",
+					"Use a path relative to the project root, like src/main.roc.",
+				]),
 				parameters: {
 					type: "object",
 					properties: {
-						path: { type: "string", description: "File path relative to the project root." },
-						content: { type: "string", description: "The complete content of the file." },
+						path: Tool.file_path,
+						content: Tool.string("The complete content of the file."),
 					},
 					required: ["path", "content"],
 				},
@@ -55,8 +65,15 @@ WriteFile :: [].{
 
 	## The write, once the file is read. `Err` holds the message for the model.
 	prepare : { path : Str, content : Str }, ReadFile.Outcome -> Try(Write, Str)
-	prepare = |args, outcome|
-		existing(args.path, outcome).map_ok(|file| { path: args.path, content: args.content, lines: line_count(args.content), existing: file })
+	prepare = |args, outcome| {
+		file = existing(args.path, outcome)?
+		Ok({
+			path: args.path,
+			content: args.content,
+			lines: line_count(args.content),
+			existing: file,
+		})
+	}
 
 	## The text to write: the content with the line endings of the file it
 	## replaces. New files get `\n`.

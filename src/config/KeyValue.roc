@@ -3,10 +3,17 @@
 KeyValue :: [].{
 
 	## A setting and its line number, counted from 1.
-	Entry : { line : U64, key : Str, value : Str }
+	Entry : {
+		line : U64,
+		key : Str,
+		value : Str,
+	}
+
+	## What is wrong with a line, by its number.
+	Error : [BadLine(U64), UnknownKey(U64, Str), DuplicateKey(U64, Str)]
 
 	## Only `keys` are allowed, each once. Values are raw text, trimmed.
-	parse : Str, List(Str) -> Try(List(Entry), [BadLine(U64), UnknownKey(U64, Str), DuplicateKey(U64, Str)])
+	parse : Str, List(Str) -> Try(List(Entry), Error)
 	parse = |text, keys| {
 		var $entries = []
 		var $line = 0

@@ -55,16 +55,16 @@ ToolView :: [].{
 	## After a command: its last lines dimmed, and how it ended unless with exit code 0.
 	ended : RunCommand.Outcome -> Str
 	ended = |outcome| {
+		minutes = (RunCommand.timeout_ms // 60000).to_str()
 		(output, ending) =
 			match outcome {
-				Ok({ status: Exited(0), output: o }) => (o, [])
-				Ok({ status: Exited(code), output: o }) => (o, ["exit code ${code.to_str()}"])
-				Ok({ status: Signaled(signal), output: o }) => (o, ["killed by signal ${signal.to_str()}"])
-				Err(TimedOut(o)) => (o, ["stopped after ${(RunCommand.timeout_ms // 60000).to_str()} minutes"])
+				Ok({ status, output: o }) => (o, status_words(status))
+				Err(TimedOut(o)) => (o, ["stopped after ${minutes} minutes"])
 				Err(Stopped(o)) => (o, [])
 				Err(Failed(message)) => ("", ["could not run: ${message}"])
 			}
-		lines = last_lines(output, finished_lines).concat(ending).map(|line| Ansi.dim("  ${shortened(line, 120)}"))
+		kept = last_lines(output, finished_lines).concat(ending)
+		lines = kept.map(|line| Ansi.dim("  ${shortened(line, 120)}"))
 		Ansi.clear_line.concat(lines.map(|line| "${line}\n") |> Str.join_with(""))
 	}
 
@@ -84,21 +84,24 @@ ToolView :: [].{
 			EditFile(e) => {
 				places = if (e.count > 1) "  ${Ansi.dim("(${e.count.to_str()} places)")}" else ""
 				header = "${View.accent("› edit")} ${e.path}:${e.line.to_str()}${places}"
-				lines = [header].concat(marked(e.old_text, "-", Ansi.red)).concat(marked(e.new_text, "+", Ansi.green))
-				Str.join_with(lines, "\n").concat("\n")
+				removed = marked(e.old_text, "-", Ansi.red)
+				added = marked(e.new_text, "+", Ansi.green)
+				Str.join_with([header].concat(removed).concat(added), "\n").concat("\n")
 			}
 			RunCommand(command) => {
 				lines = Str.split_on(Str.replace_each(command, "\r\n", "\n"), "\n")
 				first = lines.first() ?? ""
 				rest = lines.drop_first(1).map(|line| "      ${line}")
-				Str.join_with(["${View.accent("› run")}  ${first}"].concat(rest), "\n").concat("\n")
+				header = "${View.accent("› run")}  ${first}"
+				Str.join_with([header].concat(rest), "\n").concat("\n")
 			}
 			_ => "${doing(action)}\n"
 		}
 
 	## The question after a preview; the answer is typed after it.
 	approve_prompt : Str
-	approve_prompt = "${View.accent("allow?")} ${Ansi.dim("y yes · n no · a always (this session)")} "
+	approve_prompt =
+		"${View.accent("allow?")} ${Ansi.dim("y yes · n no · a always (this session)")} "
 
 	## After n: the reason goes to the model.
 	why_prompt : Str
@@ -116,6 +119,15 @@ doing = |action| {
 		}
 	tool_line(Tools.spec(action).doing, detail)
 }
+
+## How a command ended, unless with exit code 0.
+status_words : [Exited(I32), Signaled(I32)] -> List(Str)
+status_words = |status|
+	match status {
+		Exited(0) => []
+		Exited(code) => ["exit code ${code.to_str()}"]
+		Signaled(signal) => ["killed by signal ${signal.to_str()}"]
+	}
 
 ## The verb for a tool the model called, or its name if nido doesn't know it.
 verb : Str -> Str
@@ -152,7 +164,8 @@ numbered = |content, count| {
 	if count == 0 {
 		return [Ansi.dim("  (empty file)")]
 	}
-	shown = Str.split_on(Str.replace_each(content, "\r\n", "\n"), "\n").take_first(min(count, preview_lines))
+	lines = Str.split_on(Str.replace_each(content, "\r\n", "\n"), "\n")
+	shown = lines.take_first(min(count, preview_lines))
 	width = shown.len().to_str().count_utf8_bytes()
 	var $lines = []
 	var $n = 0.U64

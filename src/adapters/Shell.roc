@@ -17,12 +17,17 @@ Shell :: [].{
 	detect! : () => Tools.Shell
 	detect! = || {
 		shell = program!()
-		{ name: shell.name, run!: |command, timeout_ms, on_progress!| run!(shell, command, timeout_ms, on_progress!) }
+		run_in! = |command, timeout_ms, on_progress!| run!(shell, command, timeout_ms, on_progress!)
+		{ name: shell.name, run!: run_in! }
 	}
 }
 
 ## A shell: the program, its flag for a command line, and a name for the system prompt.
-Program : { name : Str, program : Str, flag : Str }
+Program : {
+	name : Str,
+	program : Str,
+	flag : Str,
+}
 
 program! : () => Program
 program! = || {
@@ -102,7 +107,10 @@ run! = |shell, command, timeout_ms, on_progress!| {
 			}
 			Err(EndOfInput) => {
 				match child.wait!() {
-					Ok(output) => return Ok({ status: output.status, output: Str.from_utf8_lossy($bytes) })
+					Ok(output) => {
+						text = Str.from_utf8_lossy($bytes)
+						return Ok({ status: output.status, output: text })
+					}
 					Err(Interrupted) => {
 						_ = Signal.poll!()
 						child.close!() ?? {}

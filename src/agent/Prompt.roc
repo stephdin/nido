@@ -14,12 +14,13 @@ Prompt :: [].{
 ## in for `{now}` and `{shell}`.
 system : Str, Try(Str, [NoCommands]) -> Str
 system = |now, shell| {
-	lines =
+	lines = Str.split_on(template, "\n")
+	kept =
 		match shell {
-			Ok(name) => Str.split_on(Str.replace_each(template, "{shell}", name), "\n")
-			Err(NoCommands) => Str.split_on(template, "\n").keep_if(|line| !line.contains("{shell}"))
+			Ok(name) => lines.map(|line| Str.replace_each(line, "{shell}", name))
+			Err(NoCommands) => lines.keep_if(|line| !line.contains("{shell}"))
 		}
-	Str.replace_each(Str.join_with(lines, "\n"), "{now}", now).trim()
+	Str.replace_each(Str.join_with(kept, "\n"), "{now}", now).trim()
 }
 
 # Tests

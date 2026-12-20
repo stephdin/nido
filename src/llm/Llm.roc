@@ -8,23 +8,44 @@ import ./Transport
 Llm :: [].{
 
 	## `tools` is a JSON array of tool definitions, or `""` for none.
-	Input : { model : Str, messages : List(Chat.Message), tools : Str }
+	Input : {
+		model : Str,
+		messages : List(Chat.Message),
+		tools : Str,
+	}
 
 	## The reply, the server's timings, and whether Ctrl+C cut it off.
-	Completed : { reply : Chat.Reply, timings : Try(Chat.Timings, [NoTimings]), interrupted : Bool }
+	Completed : {
+		reply : Chat.Reply,
+		timings : Try(Chat.Timings, [NoTimings]),
+		interrupted : Bool,
+	}
 
 	## `Broken` carries the reply received before the stream broke off.
-	StreamErr : [TransportErr(Str), BadStatus(U16, Str), Broken(Chat.Reply, [Failed(Str), InvalidJson(Str), BadUtf8])]
+	StreamErr : [
+		TransportErr(Str),
+		BadStatus(U16, Str),
+		Broken(Chat.Reply, [Failed(Str), InvalidJson(Str), BadUtf8]),
+	]
 
 	## Why `list_models!` failed. `Unreachable` carries the base URL.
-	ListErr : [Unreachable(Str), TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str), Interrupted]
+	ListErr : [
+		Unreachable(Str),
+		TransportErr(Str),
+		BadStatus(U16, Str),
+		InvalidJson(Str),
+		Interrupted,
+	]
 
 	## Why `load_model!` failed.
 	LoadErr : [Unreachable(Str), TransportErr(Str), BadStatus(U16, Str), Interrupted]
 
-	## Stream the model's next answer. `on_event!` gets a state, the reply so far
-	## and each event before it is added, and returns the next state.
-	stream! : Transport.Client, Input, state, (state, Chat.Reply, Chat.Event => state) => Try(Completed, StreamErr)
+	## What `stream!` calls for each event: with a state, the reply so far and the
+	## event before it is added; it returns the next state.
+	OnEvent(state) : state, Chat.Reply, Chat.Event => state
+
+	## Stream the model's next answer.
+	stream! : Transport.Client, Input, state, OnEvent(state) => Try(Completed, StreamErr)
 	stream! = |client, input, state, on_event!| {
 		chunks =
 			match (client.stream!)(Chat.request(client.base_url, input)) {

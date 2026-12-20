@@ -40,6 +40,11 @@ main! = |_args| {
 		clock: Clock.port,
 		approve!: Approve.ask!,
 	}
-	options = { preferred: config.model, display: config.display, permissions: config.permissions, fresh: loaded.fresh }
+	options = {
+		preferred: config.model,
+		display: config.display,
+		permissions: config.permissions,
+		fresh: loaded.fresh,
+	}
 	Repl.run!(ports, save, options)
 }

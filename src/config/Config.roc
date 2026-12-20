@@ -15,7 +15,12 @@ Config :: [].{
 	## Shaped like the file: `display` holds the `display.*` keys, `permissions`
 	## the `tools.*` keys. `model` is the preferred model's id; nido writes it
 	## when the user picks one.
-	Settings : { url : Str, model : Try(Str, [Unset]), display : Display, permissions : Tools.Permissions }
+	Settings : {
+		url : Str,
+		model : Try(Str, [Unset]),
+		display : Display,
+		permissions : Tools.Permissions,
+	}
 
 	## Writes to `nido.conf`: the preferred model, the `/setup` answers, the permissions.
 	Save : {
@@ -29,7 +34,13 @@ Config :: [].{
 	template = template_text
 
 	## What is wrong in the file, with the line number. `BadValue` lists the allowed words.
-	Error : [BadLine(U64), UnknownKey(U64, Str), DuplicateKey(U64, Str), MissingKey(Str), BadValue(U64, Str, List(Str))]
+	Error : [
+		BadLine(U64),
+		UnknownKey(U64, Str),
+		DuplicateKey(U64, Str),
+		MissingKey(Str),
+		BadValue(U64, Str, List(Str)),
+	]
 
 	## The settings in the file; a missing key gets its default (except `url`).
 	parse : Str -> Try(Settings, [BadConfig(Error)])
@@ -42,9 +53,11 @@ Config :: [].{
 	## The file with the answers of `/setup` set, the same way.
 	with_settings : Str, Setup -> Str
 	with_settings = |text, answers| {
+		statistics = word_for(statistics_words, answers.display.statistics)
+		thinking = word_for(thinking_words, answers.display.thinking)
 		url_set = KeyValue.set(text, "url", answers.url)
-		statistics_set = KeyValue.set(url_set, "display.statistics", word_for(statistics_words, answers.display.statistics))
-		KeyValue.set(statistics_set, "display.thinking", word_for(thinking_words, answers.display.thinking))
+		statistics_set = KeyValue.set(url_set, "display.statistics", statistics)
+		KeyValue.set(statistics_set, "display.thinking", thinking)
 	}
 
 	## The file with the answers of `/tools` set, the same way.
@@ -52,7 +65,8 @@ Config :: [].{
 	with_permissions = |text, p| {
 		var $text = text
 		for { tool, permission } in p {
-			$text = KeyValue.set($text, permission_key(tool), word_for(permission_words, permission))
+			word = word_for(permission_words, permission)
+			$text = KeyValue.set($text, permission_key(tool), word)
 		}
 		$text
 	}
@@ -70,7 +84,8 @@ permission_key = |tool| "tools.${tool}"
 
 settings = |text| {
 	permission_keys = Tools.all.map(|tool| permission_key(tool.name))
-	entries = KeyValue.parse(text, ["url", "model", "display.statistics", "display.thinking"].concat(permission_keys))?
+	keys = ["url", "model", "display.statistics", "display.thinking"].concat(permission_keys)
+	entries = KeyValue.parse(text, keys)?
 	url = KeyValue.get(entries, "url") ? |_| MissingKey("url")
 	model =
 		match KeyValue.get(entries, "model") {

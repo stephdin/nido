@@ -37,6 +37,12 @@ Tools :: [].{
 		RunCommand(Str),
 	]
 
+	## What the user answers to an action that needs approval. `Stop`: Ctrl+C.
+	Approval : [Allow, AllowAlways, Deny(Str), Stop]
+
+	## A performed action: the result for the model and the note for the user.
+	Done : { result : Str, note : Str }
+
 	## Every tool, in the order nido shows them.
 	all : List(Tool.Spec)
 	all = [ReadFile.tool, ListDir.tool, WriteFile.tool, EditFile.tool, RunCommand.tool]
@@ -75,16 +81,14 @@ Tools :: [].{
 		match call.name {
 			"read_file" => ReadFile.parse(call.arguments).map_ok(|path| ReadFile(path))
 			"list_dir" => ListDir.parse(call.arguments).map_ok(|path| ListDir(path))
-			"write_file" =>
-				match WriteFile.parse(call.arguments) {
-					Ok(args) => WriteFile.prepare(args, (files.read_file!)(args.path)).map_ok(|w| WriteFile(w))
-					Err(message) => Err(message)
-				}
-			"edit_file" =>
-				match EditFile.parse(call.arguments) {
-					Ok(args) => EditFile.prepare(args, (files.read_file!)(args.path)).map_ok(|e| EditFile(e))
-					Err(message) => Err(message)
-				}
+			"write_file" => {
+				args = WriteFile.parse(call.arguments)?
+				WriteFile.prepare(args, (files.read_file!)(args.path)).map_ok(|w| WriteFile(w))
+			}
+			"edit_file" => {
+				args = EditFile.parse(call.arguments)?
+				EditFile.prepare(args, (files.read_file!)(args.path)).map_ok(|e| EditFile(e))
+			}
 			"run_command" => RunCommand.parse(call.arguments).map_ok(|command| RunCommand(command))
 			unknown => {
 				names = Str.join_with(all.map(|tool| tool.name), ", ")
@@ -94,32 +98,33 @@ Tools :: [].{
 
 	## Run a checked call: the text for the model and a note for the user (none for
 	## commands, which show their output). `Stopped`: Ctrl+C ended a command.
-	perform! : Files, Shell, Action, (CommandEvent => {}) => Try({ text : Str, note : Str }, [Stopped(Str)])
+	perform! : Files, Shell, Action, (CommandEvent => {}) => Try(Done, [Stopped(Str)])
 	perform! = |files, shell, action, on_command!|
 		match action {
 			ReadFile(path) => {
 				outcome = (files.read_file!)(path)
-				Ok({ text: ReadFile.result(path, outcome), note: ReadFile.note(outcome) })
+				Ok({ result: ReadFile.result(path, outcome), note: ReadFile.note(outcome) })
 			}
 			ListDir(path) => {
 				outcome = (files.list_dir!)(path)
-				Ok({ text: ListDir.result(path, outcome), note: ListDir.note(outcome) })
+				Ok({ result: ListDir.result(path, outcome), note: ListDir.note(outcome) })
 			}
 			WriteFile(w) => {
 				outcome = (files.write_file!)(w.path, WriteFile.text(w))
-				Ok({ text: WriteFile.result(w, outcome), note: WriteFile.note(w, outcome) })
+				Ok({ result: WriteFile.result(w, outcome), note: WriteFile.note(w, outcome) })
 			}
 			EditFile(e) => {
 				outcome = (files.write_file!)(e.path, e.text)
-				Ok({ text: EditFile.result(e, outcome), note: EditFile.note(e, outcome) })
+				Ok({ result: EditFile.result(e, outcome), note: EditFile.note(e, outcome) })
 			}
 			RunCommand(command) => {
-				outcome = (shell.run!)(command, RunCommand.timeout_ms, |progress| on_command!(Progress(progress)))
+				on_progress! = |progress| on_command!(Progress(progress))
+				outcome = (shell.run!)(command, RunCommand.timeout_ms, on_progress!)
 				on_command!(Ended(outcome))
-				text = RunCommand.result(outcome)
+				result = RunCommand.result(outcome)
 				match outcome {
-					Err(Stopped(_)) => Err(Stopped(text))
-					_ => Ok({ text, note: "" })
+					Err(Stopped(_)) => Err(Stopped(result))
+					_ => Ok({ result, note: "" })
 				}
 			}
 		}

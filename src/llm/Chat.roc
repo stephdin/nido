@@ -4,7 +4,11 @@ import ./Transport
 Chat :: [].{
 
 	## A request from the model to run a tool. `arguments` is a JSON string.
-	ToolCall : { id : Str, name : Str, arguments : Str }
+	ToolCall : {
+		id : Str,
+		name : Str,
+		arguments : Str,
+	}
 
 	## A `Tool` message answers the tool call with the same id.
 	Message : [
@@ -15,41 +19,81 @@ Chat :: [].{
 	]
 
 	## The answer, the model's thinking and its tool calls; each may be empty.
-	Reply : { content : Str, reasoning : Str, tool_calls : List(ToolCall) }
+	Reply : {
+		content : Str,
+		reasoning : Str,
+		tool_calls : List(ToolCall),
+	}
 
 	## A reply before anything arrived.
 	empty : Reply
 	empty = { content: "", reasoning: "", tool_calls: [] }
 
-	## One piece of a streamed reply. A tool call arrives in fragments with the
-	## same `index`: the first has the `id` and `name`, the rest add `arguments`.
-	Delta : { content : Str, reasoning : Str, tool_calls : List({ index : U64, id : Str, name : Str, arguments : Str }) }
+	## One piece of a streamed reply.
+	Delta : {
+		content : Str,
+		reasoning : Str,
+		tool_calls : List(Fragment),
+	}
+
+	## A tool call arrives in fragments with the same `index`: the first has
+	## the `id` and `name`, the rest add `arguments`.
+	Fragment : {
+		index : U64,
+		id : Str,
+		name : Str,
+		arguments : Str,
+	}
 
 	## How far llama.cpp has read the prompt, in tokens.
-	Progress : { total : U64, cache : U64, processed : U64 }
+	Progress : {
+		total : U64,
+		cache : U64,
+		processed : U64,
+	}
 
 	## llama.cpp's `timings`, sent with the last event of a reply.
-	Timings : { cached : U64, prompt : U64, prompt_ms : F64, generated : U64, generated_ms : F64 }
+	Timings : {
+		cached : U64,
+		prompt : U64,
+		prompt_ms : F64,
+		generated : U64,
+		generated_ms : F64,
+	}
 
 	## One streamed event: a delta, plus progress or timings if llama.cpp sent them.
-	Event : { delta : Delta, progress : Try(Progress, [NoProgress]), timings : Try(Timings, [NoTimings]) }
+	Event : {
+		delta : Delta,
+		progress : Try(Progress, [NoProgress]),
+		timings : Try(Timings, [NoTimings]),
+	}
 
 	## `tools` is a JSON array of tool definitions, or `""` for none.
 	request : Str, { model : Str, messages : List(Message), tools : Str } -> Transport.Request
 	request = |base_url, { model, messages, tools }| {
 		messages_json = Str.join_with(messages.map(message_json), ",")
-		tools_json = if (tools.is_empty()) "" else ",\"tools\":${tools}"
+		fields = [
+			"\"messages\":[${messages_json}]",
+			"\"model\":${Json.to_str(model)}",
+			"\"stream\":true",
+			"\"return_progress\":true",
+		]
+		tools_field = if (tools.is_empty()) [] else ["\"tools\":${tools}"]
 		{
 			method: Post,
 			url: "${base_url}/chat/completions",
-			body: "{\"messages\":[${messages_json}],\"model\":${Json.to_str(model)},\"stream\":true,\"return_progress\":true${tools_json}}",
+			body: "{${Str.join_with(fields.concat(tools_field), ",")}}",
 		}
 	}
 
 	## Decode the data of one streamed event. No choices means an empty delta.
 	parse_event : Str -> Try(Event, [InvalidJson(Str)])
 	parse_event = |event| {
-		parsed : { choices : List({ delta : DeltaJson }), prompt_progress : Field(Progress), timings : Field(TimingsJson) }
+		parsed : {
+			choices : List({ delta : DeltaJson }),
+			prompt_progress : Field(Progress),
+			timings : Field(TimingsJson),
+		}
 		parsed = Json.parse(event)?
 
 		delta =
@@ -99,11 +143,19 @@ Chat :: [].{
 					) ?? $calls
 				}
 				Err(_) => {
-					$calls = $calls.append({ id: fragment.id, name: fragment.name, arguments: fragment.arguments })
+					$calls = $calls.append({
+						id: fragment.id,
+						name: fragment.name,
+						arguments: fragment.arguments,
+					})
 				}
 			}
 		}
-		{ content: reply.content.concat(delta.content), reasoning: reply.reasoning.concat(delta.reasoning), tool_calls: $calls }
+		{
+			content: reply.content.concat(delta.content),
+			reasoning: reply.reasoning.concat(delta.reasoning),
+			tool_calls: $calls,
+		}
 	}
 }
 
@@ -112,11 +164,25 @@ Chat :: [].{
 Field(a) : Try(Try(a, [Null]), [Missing])
 
 ## The JSON shapes of llama.cpp's stream, decoded into `Delta` and `Timings`.
-DeltaJson : { content : Field(Str), reasoning_content : Field(Str), tool_calls : Field(List(FragmentJson)) }
+DeltaJson : {
+	content : Field(Str),
+	reasoning_content : Field(Str),
+	tool_calls : Field(List(FragmentJson)),
+}
 
-FragmentJson : { index : U64, id : Field(Str), function : Field({ name : Field(Str), arguments : Field(Str) }) }
+FragmentJson : {
+	index : U64,
+	id : Field(Str),
+	function : Field({ name : Field(Str), arguments : Field(Str) }),
+}
 
-TimingsJson : { cache_n : U64, prompt_n : U64, prompt_ms : F64, predicted_n : U64, predicted_ms : F64 }
+TimingsJson : {
+	cache_n : U64,
+	prompt_n : U64,
+	prompt_ms : F64,
+	predicted_n : U64,
+	predicted_ms : F64,
+}
 
 ## The fields differ per role, so each message is encoded on its own.
 message_json : Message -> Str
@@ -129,10 +195,18 @@ message_json = |message|
 			Json.to_str({
 				role: "assistant",
 				content,
-				tool_calls: tool_calls.map(|call| { id: call.id, type: "function", function: { name: call.name, arguments: call.arguments } }),
+				tool_calls: tool_calls.map(call_json),
 			})
 		Tool({ call_id, content }) => Json.to_str({ role: "tool", tool_call_id: call_id, content })
 	}
+
+## The OpenAI shape of a tool call: the name and arguments under `function`.
+call_json : ToolCall -> { id : Str, type : Str, function : { name : Str, arguments : Str } }
+call_json = |call| {
+	id: call.id,
+	type: "function",
+	function: { name: call.name, arguments: call.arguments },
+}
 
 value_or : Field(a), a -> a
 value_or = |field, default|
@@ -141,10 +215,15 @@ value_or = |field, default|
 		_ => default
 	}
 
-from_fragment : FragmentJson -> { index : U64, id : Str, name : Str, arguments : Str }
+from_fragment : FragmentJson -> Fragment
 from_fragment = |f| {
 	function = value_or(f.function, { name: Err(Missing), arguments: Err(Missing) })
-	{ index: f.index, id: value_or(f.id, ""), name: value_or(function.name, ""), arguments: value_or(function.arguments, "") }
+	{
+		index: f.index,
+		id: value_or(f.id, ""),
+		name: value_or(function.name, ""),
+		arguments: value_or(function.arguments, ""),
+	}
 }
 
 # Tests

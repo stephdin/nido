@@ -1,6 +1,11 @@
 ## The port through which `llm/` talks to a server. The app supplies the I/O.
 Transport :: [].{
-	Request : { method : [Get, Post], url : Str, body : Str }
+
+	Request : {
+		method : [Get, Post],
+		url : Str,
+		body : Str,
+	}
 
 	Response : { status : U16, body : Str }
 

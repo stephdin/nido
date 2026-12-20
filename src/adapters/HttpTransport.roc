@@ -33,7 +33,9 @@ send! = |req| {
 ## No idle timeout: loading a model or reading a long prompt can take minutes.
 stream! : Transport.Request => Try(Transport.Streamed, [Failed(Str), Interrupted])
 stream! = |req| {
-	response = Http.send_streaming!(to_http(req), { idle_timeout: NoTimeout }) ? |err| stream_err!(req, err)
+	request = to_http(req)
+	response =
+		Http.send_streaming!(request, { idle_timeout: NoTimeout }) ? |err| stream_err!(req, err)
 
 	status = response.status()
 	if status != 200 {
@@ -50,7 +52,7 @@ stream! = |req| {
 					acknowledge!()
 					Err(Interrupted)
 				}
-				Err(HttpErr(err)) => Err(Failed("The answer from ${req.url} broke off: ${describe(HttpErr(err))}"))
+				Err(HttpErr(err)) => Err(Failed(broke_off(req, HttpErr(err))))
 			},
 	)
 	Ok(Streaming(chunks))
@@ -82,6 +84,8 @@ to_http = |req|
 	}
 
 failure = |req, err| "Could not reach ${req.url}: ${describe(err)}"
+
+broke_off = |req, err| "The answer from ${req.url} broke off: ${describe(err)}"
 
 bad_utf8 = |req| "The answer from ${req.url} is not valid UTF-8."
 

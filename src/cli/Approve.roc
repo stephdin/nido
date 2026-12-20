@@ -11,7 +11,7 @@ Approve :: [].{
 
 	## Anything else asks again, so a stray Enter never approves.
 	## Ctrl+C or Ctrl+D: `Stop`, also at the reason.
-	ask! : Tools.Action => [Allow, AllowAlways, Deny(Str), Stop]
+	ask! : Tools.Action => Tools.Approval
 	ask! = |action| {
 		Stdout.write!(ToolView.preview(action)) ?? {}
 		while True {

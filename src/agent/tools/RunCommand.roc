@@ -6,7 +6,10 @@ RunCommand :: [].{
 
 	## How a command ended, from `Tools.Shell.run!`. `TimedOut` and `Stopped`
 	## (Ctrl+C) hold the output so far.
-	Outcome : Try({ status : [Exited(I32), Signaled(I32)], output : Str }, [TimedOut(Str), Stopped(Str), Failed(Str)])
+	Outcome : Try(
+		{ status : [Exited(I32), Signaled(I32)], output : Str },
+		[TimedOut(Str), Stopped(Str), Failed(Str)],
+	)
 
 	## A safety net for when nobody watches; Ctrl+C is the real stop.
 	timeout_ms : U64
@@ -24,10 +27,13 @@ RunCommand :: [].{
 			type: "function",
 			function: {
 				name,
-				description: "Run a shell command in the project folder and get its output and exit code. Run commands that finish; don't start servers or watchers.",
+				description: Tool.sentences([
+					"Run a shell command in the project folder and get its output and exit code.",
+					"Run commands that finish; don't start servers or watchers.",
+				]),
 				parameters: {
 					type: "object",
-					properties: { command: { type: "string", description: "The command line to run." } },
+					properties: { command: Tool.string("The command line to run.") },
 					required: ["command"],
 				},
 			},
@@ -62,7 +68,7 @@ RunCommand :: [].{
 					}
 				with_output(ending, output)
 			}
-			Err(TimedOut(output)) => with_output("Stopped after ${(timeout_ms // 60000).to_str()} minutes. Don't start servers or watchers; run commands that finish.", output)
+			Err(TimedOut(output)) => with_output(timed_out, output)
 			Err(Stopped(output)) => with_output("The user stopped the command.", output)
 			Err(Failed(message)) => "Could not run the command: ${message}."
 		}
@@ -79,6 +85,14 @@ invalid = |arguments|
 	} else {
 		"The arguments were cut off. Send a shorter command."
 	}
+
+## What the model reads when a command ran into `timeout_ms`.
+timed_out : Str
+timed_out =
+	Tool.sentences([
+		"Stopped after ${(RunCommand.timeout_ms // 60000).to_str()} minutes.",
+		"Don't start servers or watchers; run commands that finish.",
+	])
 
 with_output : Str, Str -> Str
 with_output = |ending, output|

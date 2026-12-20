@@ -71,7 +71,7 @@ Open (decide when step 4 comes; trying steps 1–3 may change the answers):
 
 - **How `/setup` asks for five tools.** Five more lists on every `/setup` gets tedious. Maybe one approval screen listing the tools with their setting, where you pick one to change.
 - **`deny` and the system prompt.** A turned-off tool must also vanish from the prompt (e.g. no "Commands run in bash" without `run_command`), or a small model tries it anyway.
-- **`allow` for `run_command`:** offered, for whoever wants to run unasked; the default stays `ask`. Say plainly what it means (in `/setup`, e.g. "any command runs without asking"): a shell can change any file (`echo x > nido.conf`, `sed -i`, a script), so the path rules of the file tools are guardrails against accidents, not security; the approval question is the only boundary. A real fix would be an OS sandbox (a custom platform, see AGENTS.md). Finer rules ("always `roc test`") may come later.
+- **`allow` for `run_command`:** offered, for whoever wants to run unasked; the default stays `ask`. Say plainly what it means (in `/setup`, e.g. "any command runs without asking"): a shell can change any file (`echo x > nido.conf`, `sed -i`, a script), so the path rules of the file tools are guardrails against accidents, not security; the approval question is the only boundary. A real fix would be an OS sandbox (a custom platform, see the decisions in docs/architecture.md). Finer rules ("always `roc test`") may come later.
 - **A `timeout` setting** for `run_command` (see The tools).
 
 ## Architecture
@@ -90,8 +90,8 @@ Open (decide when step 4 comes; trying steps 1–3 may change the answers):
 - **The decision is pure.** `Agent` decides whether a call needs asking (`needs_asking(tool, allowed)`, later with the tool's setting), then calls `approve!` before `perform!`.
 - **"Always" is threaded through.** `allowed` is a list of tool names. `Session.ask!` takes it and returns it updated; `Repl` keeps it in a `var` next to `$messages`. (Closures can't keep state in Roc.)
 - **Previews and the streaming status line are View/ChatView text,** pure and tested. The status line reads `Reply.tool_calls` from the `Streamed` event; no new event needed.
-- **Denied and skipped calls still get a tool result** (AGENTS.md rule: never empty).
-- **Each tool is its own module** in `agent/tools/` (`definition`, `parse`, `result`), as AGENTS.md describes.
+- **Denied and skipped calls still get a tool result** (the voice in docs/architecture.md: never empty).
+- **Each tool is its own module** in `agent/tools/` (`definition`, `parse`, `result`), as docs/architecture.md describes.
 - **`Tools.definitions`** takes the settings, so it can leave denied tools out.
 - **Protected paths** (`.git/`, `nido.conf`) are a short list in `PathArg`, checked only by the change tools.
 

@@ -1,43 +1,100 @@
 # Architecture
 
-The shape of nido: one direction of dependency, one word per idea, one voice
-for every string. Read this before adding a module, a type or a message.
+How nido is built: rings of modules, one word per idea, one voice for every
+string. Read this before adding a module, a type or a message.
 
 ## The shape
 
 ```
-                main.roc — the composition root
-               plugs adapters into ports, starts the repl
-       ┌───────────┬───────────────┬───────────────┐
-       │           │               │               │
-     cli/      config/         adapters/           │
-   terminal    nido.conf       HttpTransport       │
-    and text     as text       Files · Shell       │
-       │           │           Clock · ConfigFile  │
-       │           ▼               │               │
-       └──────►  agent/  ──────►  llm/  ◄──────────┘
-               loop · tools       chat · models
-               sessions · server  SSE · transport
-
-  pure: no pf.*, no I/O except through ports
-  a port is declared by the inner module that owns the effect;
-  an adapter implements it; main.roc is the only wiring
+╭─ main.roc ─────────────────────────────────────╮
+│   cli/  the terminal    adapters/  the world   │
+│ ╭─ config/ ──────────────────────────────────╮ │
+│ │   nido.conf as types                       │ │
+│ │ ╭─ agent/ ───────────────────────────────╮ │ │
+│ │ │   the loop · the tools · the session   │ │ │
+│ │ │ ╭─ llm/ ─────────────────────────────╮ │ │ │
+│ │ │ │   chat · models · sse · transport  │ │ │ │
+│ │ │ ╰────────────────────────────────────╯ │ │ │
+│ │ ╰────────────────────────────────────────╯ │ │
+│ ╰────────────────────────────────────────────╯ │
+╰────────────────────────────────────────────────╯
+  each ring sees only the rings inside it
 ```
 
 - **`llm/`** speaks the OpenAI-compatible wire: requests, SSE, replies, models.
 - **`agent/`** is the loop and its tools: `Agent` decides, `Tools` checks and
   runs, `Session` holds a conversation, `Server` connects and loads.
-- **`config/`** is `nido.conf` as text and as types, including the `Save`
-  port it exists to fill.
-- **`cli/`** drives the core and prints it; `View`, `ChatView` and `ToolView`
-  are the only modules that turn state and errors into user text.
-- **`adapters/`** are the only modules that touch the world; each exports its
-  finished port, built with basic-cli.
-- **`main.roc`** sees every module and wires them; nothing else sees `adapters/`.
+- **`config/`** is `nido.conf` as text and as types.
+- **`cli/`** drives the core and prints what happens.
+- **`adapters/`** touch the world: each exports a finished port, built with
+  basic-cli.
+- **`main.roc`** plugs the adapters into the ports and starts the REPL.
 
-Dependencies point inward: `cli/ → agent/ → llm/`, `config/ → agent/` (for
-`Tools`), `adapters/ →` the port types they implement. `agent/` never imports
-`config/` or `cli/`.
+The three inner rings are pure: no `pf.*`, no I/O except through ports.
+`cli/` and `adapters/` share the outer ring and never see each other.
+
+## The modules
+
+```
+src/
+  main.roc              load the config, plug the adapters into the ports, start the REPL
+  llm/                  a tiny AI-SDK-like library
+    Transport.roc       the port: Request, Response, Streamed, Client
+    Sse.roc             streamed bytes into `data:` events
+    Chat.roc            the chat request, decoding events, joining deltas into a Reply
+    Models.roc          /models and /models/load: requests and parsing
+    Llm.roc             the API: stream!, list_models!, load_model! and their errors
+  agent/                what makes nido an agent: the loop and its tools
+    Agent.roc           the tool loop: Ports, Turn, Ending, run!
+    Session.roc         the API for user interfaces: Ports, Conversation, ask!, AskEvent
+    Server.roc          connect!, select! (load and wait), WaitEvent
+    Prompt.roc          the system prompt, from system.md (embedded)
+    Tools.roc           all tools, Permissions, Action, Approval, the Files and Shell ports
+    Tool.roc            what every tool is and shares: Spec, Permission, parameters, path rules
+    tools/              one module per tool: tool, parse, result, note
+      ReadFile.roc
+      ListDir.roc
+      WriteFile.roc     plus Write and prepare (the file as read, its line endings)
+      EditFile.roc      plus Edit and prepare (the edit applied to the file as read)
+      RunCommand.roc    plus Outcome and timeout_ms
+  config/               nido.conf as text
+    KeyValue.roc        the line format: parse, get, set
+    Config.roc          nido.conf as types: Display, Setup, Settings, Save (the port), Error
+    default.conf        the template written on first start (embedded)
+  cli/                  the terminal interface
+    Repl.roc            the `› ` loop and its commands
+    Start.roc           start-up: connect, preferred model or picker, load
+    Setup.roc           /setup (and the first start) and /tools
+    Picker.roc          the model picker
+    Approve.roc         Session.Ports.approve!: the preview and `allow?`
+    Read.roc            one line after a prompt; a Ctrl+C is acknowledged here
+    Input.roc           what the user typed: server_url, choice, answer, command
+    View.roc            text around the chat: start-up, picker, commands, errors
+    ChatView.roc        text while the model answers: the stream and the usage line
+    ToolView.roc        text for tool calls, previews and command output
+    Ansi.roc            escape codes
+  adapters/             effects only
+    HttpTransport.roc   client: a Transport.Client for a URL
+    Files.roc           port: Tools.Files
+    Shell.roc           detect!: Tools.Shell for the shell found
+    Clock.roc           port: Session.Clock
+    ConfigFile.roc      load! and save: Config.Save
+```
+
+## Ports and boundaries
+
+- A **port** is a record of `!` functions, declared by the inner module that
+  owns the effect: `Transport.Client`, `Tools.Files`, `Tools.Shell`,
+  `Session.Clock`, `Config.Save`. Ports stay tiny; the logic around them is
+  pure and tested.
+- Its **adapter** lives in `adapters/` and exports it finished (`Files.port`),
+  so `main.roc` only plugs them in. The app's ports are `Session.Ports`, one
+  field each; `Config.Save` is passed beside it.
+- `cli/` talks to the core only through `Session` and `Server` (plus `llm/`
+  and `agent/` types for display) and decides nothing: progress comes as
+  `Session.AskEvent` and `Server.WaitEvent`.
+- `View`, `ChatView` and `ToolView` are pure, and the only modules that turn
+  state and errors into text.
 
 ## The words
 
@@ -50,8 +107,9 @@ One word per idea, in code, comments and docs.
 | `Step` | one model call inside a turn; never "round" | `Agent` |
 | `Call` | one tool call the model asked for | `llm/Chat` |
 | `Action` | a checked call, ready to run or approve | `Tools` |
+| `Approval` | the user's answer to an action: allow, always, deny, stop | `Tools` |
 | `Outcome` | what an adapter returns for a tool | `tools/*` |
-| `result` / `note` | text for the model / one-line word for the user | `tools/*` |
+| `result` / `note` | text for the model / a few words for the user; together `Done` | `tools/*`, `Tools` |
 | `Event` | something shown while it happens | `Session`, `Server`, `Tools`, `llm/Chat` |
 | `Port` | a record of effects declared inside | owning module |
 | Adapter | the implementation of a port | `adapters/` |
@@ -60,37 +118,116 @@ One word per idea, in code, comments and docs.
 Naming:
 
 - nouns for data, verbs for functions, `!` on every effect
-- past tense for finished events (`Started`, `Finished`, `Loaded`)
-- `-ing` for ongoing ones (`Loading`, `Running`)
-- errors are named for what failed (`BadConfig`, `LoadFailed`, `Unreadable`)
-- `Try(a, [Reason])` when absence has a reason (`Try(Str, [Unset])`)
-- a `Bool` for a yes or no, a tag when there is a third or named case
+- past tense for finished events (`Started`, `Finished`, `Loaded`), `-ing` for
+  ongoing ones (`Loading`, `Running`)
+- a type for every shape used twice (`Tools.Approval`, `Tools.Done`)
 - units in field names: `_ms`, `_lines`
+- a `Bool` for a yes or no, a tag when there is a third or named case
+
+Errors are tags named for what failed (`TransportErr(Str)`, `BadStatus(U16,
+Str)`, `LoadFailed(Str)`), each carrying what its message needs: the line, the
+URL, the name. `View.error` is the only place they become text.
+
+A value that may be absent is `Try(a, [Reason])`, the tag saying why:
+`Try(Str, [Unset])`, `Try(U64, [Unknown])`, `Try(Chat.Timings, [NoTimings])`.
 
 ## The voice
 
-Every string nido prints follows one voice; `docs/behavior.md` holds each
-one verbatim.
+Every string nido prints follows one voice; [behavior.md](behavior.md) holds
+each one verbatim.
 
-- **Status** while something happens: a lowercase fragment, no period,
-  `…` while it is still going on, ` · ` between parts:
-  `waiting…`, `loading qwen… 12s`, `allow?`.
-- **Outcomes and errors**: a sentence, capital letter, period, saying what
-  happened or what to do next: `Connected to http://…`, `Start llama-server,
-  or change url in nido.conf.`
+- **Status** while something happens: a lowercase fragment, no period, `…`
+  while it is still going on, ` · ` between parts: `waiting…`,
+  `loading qwen… 12s`, `allow?`.
+- **Outcomes and errors**: a sentence saying what happened or what to do next:
+  `Connected to http://…`, `Tools saved in nido.conf.`,
+  `Start llama-server, or change url in nido.conf.`
 - **Tools** speak in verbs: read, list, write, edit, run.
 - Never an exclamation mark, never an apology, never personality for its own
   sake.
 
+The user's words (`purpose`, `verb`, `doing`, `note`) and the model's
+(`definition`, `result`) never mix. Text for the model is short imperative
+sentences, one rule each, written as a list (`Tool.sentences`); a tool result
+is always a sentence, never empty.
+
+**Spacing.** Every printed block (reasoning, answer, a step's tool calls, the
+usage line, a message, the prompt) starts with one blank line and ends at the
+start of a line; nothing adds a blank line after itself. Messages go through
+`View.block(text)`; `View.prompt` brings its own blank line. Lines that belong
+together stay together: the tool calls of one step, a preview and its
+question, a command and its last lines. A status line (`waiting…`,
+`loading…`) stands where the next block's first line goes, so what replaces it
+adds no blank line; a turn that ends without text erases the status line and
+moves up one line (`Ansi.up`).
+
+## Ctrl+C
+
+Each word is a layer:
+
+- `Interrupted`: a blocking call was cut (`Transport`, `Clock`, `Read.line!`).
+- `Agent.Ending.Interrupted`: the turn ended with what it had.
+- `Stop` / `Stopped`: one tool call was cut (`Approve`, `Tools.perform!`).
+- `Cancelled`: a dialog was left as it was.
+- `Quit`: the program ends.
+- `Failed`: the error was printed; nothing changes.
+
+A Ctrl+C is acknowledged (`Signal.poll!()`) right where `Interrupted` is
+noticed, nowhere else.
+
 ## A module's shape
 
 1. imports
-2. `##` one sentence: what the module is for, and implicitly what it is not
-3. the export block `Name :: [].{` in reading order — data first, then the
-   operations in the order a caller meets them, each with its `##` contract
+2. `##` one sentence: what the module is for, and so what it is not
+3. the export block `Name :: [].{`: data first, then the operations in the
+   order a caller meets them, each with its `##` contract
 4. private helpers in order of first use
-5. `# Tests` in the order of the definitions they test; fixtures get names
-   so every line stays within 100 columns
+5. `# Tests` in the order of the definitions they test, test helpers included
 
-Comments: `##` for the contract, `#` only for a surprise or an invariant a
-reader could not guess. Never a `#` that narrates the next line.
+- Export only what other modules use, and the types in those signatures.
+- `##` documents the definition below it, in one or two lines that say what the
+  name doesn't. `#` is a note inside a body, only for a surprise or an
+  invariant a reader could not guess, never narrating the next line.
+- Lines stay within 100 columns, a tab counting as 4; only package URLs may
+  pass. `roc fmt` keeps function types on one line, so a long one gets a name
+  (`Llm.OnEvent`).
+- A record type with three or more fields goes one field per line, and so does
+  a record value that doesn't fit on one line. Test fixtures may be long.
+- Pure functions are tested with `expect`. An `expect` can't call an effectful
+  function, not even with a fake port.
+
+## Adding a tool
+
+A tool is its own module in `agent/tools/` (`tool : Tool.Spec`, `parse`,
+`result`, `note`, all pure) with an entry in `Tools.all`; the config key,
+`/tools`, the definitions and the verbs follow from that. Then it gets a case
+in `Tools.Action`, a branch each in `Tools.prepare!`, `Tools.perform!` and
+`Tools.spec` (and in `ToolView` for `doing` and `preview`), and its port
+function in `Tools.Files`. That is six places by design: `Action` is a tag
+union, so every tool is checked wherever actions are handled.
+
+Paths stay inside the project: no `..`, absolute paths, `~` or drive letters
+(`Tool.check_path`). Tools that change files also use `Tool.check_writable`.
+
+## Decisions
+
+- **A CLI, not a TUI.** Append-only output styled with ANSI codes. No
+  redrawing, panes or TUI library; the only cursor moves are replacing the
+  status line and, when it goes unused, moving up one line.
+- **Everything by hand.** No SDK: nido does the tool loop, SSE parsing and
+  joining of streamed tool calls itself.
+- **Keep the core pure.** Request building, response decoding, the tool loop's
+  decisions and all printed text are pure and tested.
+- **Use basic-cli.** A custom platform only if basic-cli lacks something
+  concrete (e.g. sandboxing).
+- **Local models, small to large.** Prompts and tool descriptions are short
+  imperative lines, one rule each, so small models cope. The real target is
+  bigger models on a separate machine over the network, so a feature isn't
+  ruled out only because tiny models can't handle it.
+- **llama.cpp only, for now.** Other engines (vLLM, Ollama, LM Studio, ...)
+  may come later: a plain OpenAI-compatible baseline in `llm/` (optional
+  `status`, `stream_options.include_usage`, both reasoning field names, an
+  optional API key), with llama.cpp's extras (loading, progress, timings,
+  context size) as an optional engine layer.
+- **Not planned:** MCP, subagents, skills. Each is a project of its own; the
+  core agent comes first.

@@ -16,8 +16,14 @@ import ../llm/Models
 ## Nothing is saved until every question is answered.
 Setup :: [].{
 
+	## The ports for the server set up, and how answers show.
+	Ready : { ports : Session.Ports, display : Config.Display }
+
+	## What to use after `/setup`.
+	Changed : { active : Session.Active, display : Config.Display }
+
 	## On first start, then writes `nido.conf`. `Quit` is Ctrl+C or Ctrl+D.
-	first! : Session.Ports, Config.Save, Config.Display => Try({ ports : Session.Ports, display : Config.Display }, [Quit])
+	first! : Session.Ports, Config.Save, Config.Display => Try(Ready, [Quit])
 	first! = |ports, save, display| {
 		Stdout.line!(View.setup_title) ?? {}
 		answered =
@@ -32,7 +38,7 @@ Setup :: [].{
 
 	## `/setup` in a session. On a new server the current model stays if it is
 	## listed there; else the user picks one. Messages are printed here.
-	change! : Session.Active, Config.Save, Config.Display => { active : Session.Active, display : Config.Display }
+	change! : Session.Active, Config.Save, Config.Display => Changed
 	change! = |active, save, display| {
 		Stdout.line!("\n${View.setup_title}") ?? {}
 		answered =
@@ -79,14 +85,19 @@ ask_permissions! : Session.Permissions => Try(Session.Permissions, [Cancelled])
 ask_permissions! = |current| {
 	var $answered = []
 	for tool in Tools.all {
-		permission = option!(View.permission_options(tool), Tools.permission(current, tool.name), View.tools_prompt)?
+		now = Tools.permission(current, tool.name)
+		permission = option!(View.permission_options(tool), now, View.tools_prompt)?
 		$answered = $answered.append({ tool: tool.name, permission })
 	}
 	Ok($answered)
 }
 
 ## The answers, the ports for the new URL and that server's models.
-Answered : { settings : Config.Setup, ports : Session.Ports, models : List(Models.Model) }
+Answered : {
+	settings : Config.Setup,
+	ports : Session.Ports,
+	models : List(Models.Model),
+}
 
 ## The questions. Ctrl+C while waiting for the server asks for the URL again.
 ask! : Session.Ports, Config.Display => Try(Answered, [Cancelled])
@@ -102,9 +113,8 @@ ask! = |ports, display| {
 		match Server.connect!(checked, |e| Stdout.write!(View.setup_wait_event(e)) ?? {}) {
 			Ok(models) => {
 				Stdout.line!(View.connected(url, models.len())) ?? {}
-				statistics = option!(View.statistics_options, display.statistics, View.setup_prompt)?
-				thinking = option!(View.thinking_options, display.thinking, View.setup_prompt)?
-				return Ok({ settings: { url, display: { statistics, thinking } }, ports: checked, models })
+				answers = ask_display!(display)?
+				return Ok({ settings: { url, display: answers }, ports: checked, models })
 			}
 			Err(Interrupted) => {
 				Stdout.line!("") ?? {}
@@ -119,10 +129,19 @@ ask! = |ports, display| {
 	}
 }
 
-## One of `View`'s option lists at `prompt`; Enter keeps `current`.
+## The display questions; Enter keeps what `display` has.
+ask_display! : Config.Display => Try(Config.Display, [Cancelled])
+ask_display! = |display| {
+	statistics = option!(View.statistics_options, display.statistics, View.setup_prompt)?
+	thinking = option!(View.thinking_options, display.thinking, View.setup_prompt)?
+	Ok({ statistics, thinking })
+}
+
+## One of `View`'s questions at `prompt`; Enter keeps `current`.
 option! = |{ question, items }, current, prompt| {
-	current_label = items.keep_if(|(_, _, value)| value == current).map(|(label, _, _)| label).first() ?? ""
-	Stdout.line!(View.options(question, items.map(|(label, note, _)| (label, note)), current_label)) ?? {}
+	labels = items.map(|(label, note, _)| (label, note))
+	chosen = items.keep_if(|(_, _, value)| value == current).map(|(label, _, _)| label)
+	Stdout.line!(View.options(question, labels, chosen.first() ?? "")) ?? {}
 	while True {
 		input = read!(prompt)?
 		match Input.choice(items, input) {
@@ -157,7 +176,12 @@ move! = |answered, save, current| {
 	match Server.select!(answered.ports, model, Start.on_wait!) {
 		Ok(moved) => {
 			(save.model!)(moved.model.id) ?? {}
-			text = if (model.id == current.id) View.moved(model.name, answered.settings.url) else View.switched(model.name)
+			text =
+				if model.id == current.id {
+					View.moved(model.name, answered.settings.url)
+				} else {
+					View.switched(model.name)
+				}
 			Stdout.line!(text) ?? {}
 			Ok(moved)
 		}

@@ -44,7 +44,10 @@ ChatView :: [].{
 				rate = speed(u.generated, u.generated_ms).map_ok(|s| [s]) ?? []
 				context =
 					match context_size {
-						Ok(size) if size > 0 => "context ${(u.context * 100 // size).to_str()}% of ${tokens(size)}"
+						Ok(size) if size > 0 => {
+							share = (u.context * 100 // size).to_str()
+							"context ${share}% of ${tokens(size)}"
+						}
 						_ => "context ${tokens(u.context)}"
 					}
 				parts = read.concat(generated).concat(rate).concat([duration(u.ms), context])
@@ -83,10 +86,14 @@ streamed = |before, d, progress| {
 ## A blank line first if text came before the first call.
 tool_status : Chat.Reply, Chat.Reply -> Str
 tool_status = |before, after| {
-	separator = if (before.tool_calls.is_empty() and has_text(after.content.concat(after.reasoning))) "\n\n" else ""
+	text_first = has_text(after.content.concat(after.reasoning))
+	separator = if (before.tool_calls.is_empty() and text_first) "\n\n" else ""
 	parts =
 		match after.tool_calls.last() {
-			Ok(call) if !call.name.is_empty() => ["writing a tool call", call.name, size(call.arguments.count_utf8_bytes())]
+			Ok(call) if !call.name.is_empty() => {
+				bytes = call.arguments.count_utf8_bytes()
+				["writing a tool call", call.name, size(bytes)]
+			}
 			_ => ["writing a tool call"]
 		}
 	separator.concat(View.status_line(Str.join_with(parts, " · ")))
@@ -101,12 +108,22 @@ collapsed = |before, ev, thought| {
 	# The last event of a step has the timings.
 	if !after.tool_calls.is_empty() and ev.timings.is_err() {
 		# The reasoning shows only as a status line, which the tool call's replaces.
-		text = if (has_text(after.content)) added(before.content, after.reasoning, ev.delta.content, |t| t) else ""
+		text =
+			if has_text(after.content) {
+				added(before.content, after.reasoning, ev.delta.content, |t| t)
+			} else {
+				""
+			}
 		text.concat(tool_status(before, { ..after, reasoning: "" }))
 	} else if has_text(after.content) {
 		starts = !has_text(before.content)
-		summary = if (reasoned and starts) View.status_line(thought_line("thought", thought)) else ""
-		summary.concat(added(before.content, after.reasoning, ev.delta.content, |text| text))
+		summary =
+			if reasoned and starts {
+				View.status_line(thought_line("thought", thought))
+			} else {
+				""
+			}
+		summary.concat(added(before.content, after.reasoning, ev.delta.content, |t| t))
 	} else if reasoned {
 		verb = if (ev.timings.is_ok()) "thought" else "thinking"
 		View.status_line(thought_line(verb, thought))

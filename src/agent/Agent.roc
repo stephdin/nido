@@ -7,7 +7,7 @@ import ../llm/Llm
 ## back, and repeat until it answers without tool calls.
 Agent :: [].{
 
-	## How many rounds of tool calls one prompt may use.
+	## How many steps with tool calls one turn may run.
 	max_steps : U64
 	max_steps = 8
 
@@ -17,18 +17,27 @@ Agent :: [].{
 	Ports : {
 		complete! : List(Chat.Message), Str => Try(Llm.Completed, Llm.StreamErr),
 		prepare! : Chat.ToolCall => Try(Tools.Action, Str),
-		approve! : Tools.Action => [Allow, AllowAlways, Deny(Str), Stop],
-		perform! : Tools.Action => Try({ text : Str, note : Str }, [Stopped(Str)]),
+		approve! : Tools.Action => Tools.Approval,
+		perform! : Tools.Action => Try(Tools.Done, [Stopped(Str)]),
 		on_tool! : ToolEvent => {},
 	}
 
 	## What happened to a call. `Finished` has a note on how it went, `Refused` the
 	## message for the model; `Skipped` follows a denied call.
-	ToolEvent : [Started(Tools.Action), Finished(Tools.Action, Str), Refused(Chat.ToolCall, Str), Skipped(Chat.ToolCall)]
+	ToolEvent : [
+		Started(Tools.Action),
+		Finished(Tools.Action, Str),
+		Refused(Chat.ToolCall, Str),
+		Skipped(Chat.ToolCall),
+	]
 
 	## A turn so far: the history, the timings of each step, and the tools the
 	## user said "always" to.
-	Turn : { history : List(Chat.Message), timings : List(Try(Chat.Timings, [NoTimings])), allowed : List(Str) }
+	Turn : {
+		history : List(Chat.Message),
+		timings : List(Try(Chat.Timings, [NoTimings])),
+		allowed : List(Str),
+	}
 
 	## `GaveUp`: past the step limit. `Interrupted`: Ctrl+C, also at an approval question.
 	Ending : [Answered, GaveUp, Interrupted]
@@ -42,11 +51,13 @@ Agent :: [].{
 		while True {
 			completed = (ports.complete!)($turn.history, tools)?
 			if completed.interrupted {
-				return Ok({ turn: added($turn, [interrupted(completed.reply)]), ending: Interrupted })
+				cut = added($turn, [interrupted(completed.reply)])
+				return Ok({ turn: cut, ending: Interrupted })
 			}
 
 			reply = completed.reply
-			$turn = added($turn, [Assistant({ content: reply.content, tool_calls: reply.tool_calls })])
+			message = Assistant({ content: reply.content, tool_calls: reply.tool_calls })
+			$turn = added($turn, [message])
 			$turn = { ..$turn, timings: $turn.timings.append(completed.timings) }
 
 			match decide(reply, $step, max_steps) {
@@ -79,7 +90,11 @@ added = |turn, messages| { ..turn, history: turn.history.concat(messages) }
 
 ## The calls of one step, handled in order: what they add to the history, the
 ## tools allowed from now on, and whether Ctrl+C ended the turn.
-Ran : { messages : List(Chat.Message), allowed : List(Str), stopped : Bool }
+Ran : {
+	messages : List(Chat.Message),
+	allowed : List(Str),
+	stopped : Bool,
+}
 
 run_tools! : Ports, Tools.Permissions, List(Str), Calls => Ran
 run_tools! = |ports, permissions, allowed, calls| {
@@ -151,11 +166,11 @@ handle! = |ports, permissions, allowed, call| {
 perform! : Ports, Tools.Action, Next => Handled
 perform! = |ports, action, next|
 	match (ports.perform!)(action) {
-		Ok({ text, note }) => {
+		Ok({ result, note }) => {
 			(ports.on_tool!)(Finished(action, note))
-			{ content: text, next }
+			{ content: result, next }
 		}
-		Err(Stopped(text)) => { content: text, next: Stopped }
+		Err(Stopped(result)) => { content: result, next: Stopped }
 	}
 
 ## The result of a call to a denied tool, which isn't offered anyway.
@@ -190,7 +205,7 @@ not_run_denied = "Not run: the user denied an earlier call."
 not_run_stopped : Str
 not_run_stopped = "Not run: the user stopped the turn."
 
-## What to do with a reply in round `step` (counting from 0).
+## What to do with a reply in step `step` (counting from 0).
 decide : Chat.Reply, U64, U64 -> [Answer, RunTools(Calls), StepLimit(Calls), GiveUp(Calls)]
 decide = |reply, step, max|
 	if reply.tool_calls.is_empty() {

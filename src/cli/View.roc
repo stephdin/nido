@@ -16,7 +16,8 @@ View :: [].{
 	block : Str -> Str
 	block = |text| "\n${text}\n"
 
-	## Replaces the line the cursor is on with dim text: `waiting…`, `loading…`.
+	## Replaces the line the cursor is on with dim text: a status like `waiting…`,
+	## or the sentence that ends one.
 	status_line : Str -> Str
 	status_line = |text| Ansi.clear_line.concat(Ansi.dim(text))
 
@@ -43,7 +44,7 @@ View :: [].{
 					|> Str.join_with("\n")
 			StillDown(seconds) => "${Ansi.clear_line}${waiting_for_server(seconds)}"
 			ServerUp => Ansi.clear_screen
-			Loading(name, seconds) => "${Ansi.clear_line}${Ansi.dim("loading ${name}… ${seconds.to_str()}s")}"
+			Loading(name, seconds) => status_line("loading ${name}… ${seconds.to_str()}s")
 		}
 
 	## Name and model (replacing the status line), the folder, then a hint.
@@ -88,7 +89,7 @@ View :: [].{
 	setup_title =
 		[
 			heading(Ansi.dim("setup")),
-			Ansi.dim("Enter keeps the current value, Ctrl+C cancels."),
+			Ansi.dim(keys_hint),
 		]
 			|> Str.join_with("\n")
 
@@ -106,26 +107,40 @@ View :: [].{
 	connected : Str, U64 -> Str
 	connected = |url, count| {
 		unit = if (count == 1) "model" else "models"
-		"${Ansi.clear_line}${Ansi.dim("Connected to ${url} · ${count.to_str()} ${unit}.")}"
+		status_line("Connected to ${url} · ${count.to_str()} ${unit}.")
 	}
 
 	## Like `wait_event`, but Ctrl+C goes back to the URL question.
 	setup_wait_event : Server.WaitEvent -> Str
 	setup_wait_event = |e|
 		match e {
-			ServerDown(url) => "${Ansi.clear_line}No llama.cpp server at ${url}\n${waiting_in_setup(0)}"
+			ServerDown(url) => {
+				down = "No llama.cpp server at ${url}"
+				"${Ansi.clear_line}${down}\n${waiting_in_setup(0)}"
+			}
 			StillDown(seconds) => "${Ansi.clear_line}${waiting_in_setup(seconds)}"
 			ServerUp | Loading(_, _) => Ansi.clear_line
 		}
 
-	## The setup's lists: the question, then label, note and value of each option.
-	statistics_options : { question : Str, items : List((Str, Str, Bool)) }
-	statistics_options = { question: "statistics", items: [("yes", "a line after each answer", True), ("no", "", False)] }
+	## A question with a list to pick from: label, note and value of each option.
+	Question(a) : { question : Str, items : List((Str, Str, a)) }
 
-	thinking_options : { question : Str, items : List((Str, Str, [Full, Collapsed])) }
+	statistics_options : Question(Bool)
+	statistics_options = {
+		question: "statistics",
+		items: [
+			("yes", "a line after each answer", True),
+			("no", "", False),
+		],
+	}
+
+	thinking_options : Question([Full, Collapsed])
 	thinking_options = {
 		question: "thinking",
-		items: [("full", "reasoning streams dimmed", Full), ("collapsed", "one line shows progress", Collapsed)],
+		items: [
+			("full", "reasoning streams dimmed", Full),
+			("collapsed", "one line shows progress", Collapsed),
+		],
 	}
 
 	## A setup question as a numbered list: label, dim note, `•` before the current label.
@@ -137,7 +152,12 @@ View :: [].{
 		for (label, note) in items {
 			$n = $n + 1
 			marker = if (label == current) accent("•") else " "
-			text = if (note.is_empty()) label else "${pad_right(label, label_width)}  ${Ansi.dim(note)}"
+			text =
+				if note.is_empty() {
+					label
+				} else {
+					"${pad_right(label, label_width)}  ${Ansi.dim(note)}"
+				}
 			$lines = $lines.append("${marker} ${$n.to_str()}  ${text}")
 		}
 		Str.join_with($lines, "\n")
@@ -148,17 +168,26 @@ View :: [].{
 	tools_title =
 		[
 			heading(Ansi.dim("tools")),
-			Ansi.dim("What the model may do with each tool. Enter keeps the current value, Ctrl+C cancels."),
+			Ansi.dim("What the model may do with each tool. ${keys_hint}"),
 		]
 			|> Str.join_with("\n")
 
 	## The question for one tool: allow, ask or deny, with what each means.
-	permission_options : Tool.Spec -> { question : Str, items : List((Str, Str, Tool.Permission)) }
+	permission_options : Tool.Spec -> Question(Tool.Permission)
 	permission_options = |tool| {
-		allow_note = if (tool.name == "run_command") "any command runs without asking" else "runs without asking"
+		allow_note =
+			if tool.name == "run_command" {
+				"any command runs without asking"
+			} else {
+				"runs without asking"
+			}
 		{
 			question: "${tool.name}  ${Ansi.dim(tool.purpose)}",
-			items: [("allow", allow_note, Allow), ("ask", "asks you first", Ask), ("deny", "turned off", Deny)],
+			items: [
+				("allow", allow_note, Allow),
+				("ask", "asks you first", Ask),
+				("deny", "turned off", Deny),
+			],
 		}
 	}
 
@@ -190,18 +219,18 @@ View :: [].{
 
 	## Replaces the loading line.
 	switched : Str -> Str
-	switched = |name| "${Ansi.clear_line}${Ansi.dim("Switched to ${name}. The conversation continues.")}"
+	switched = |name| status_line("Switched to ${name}. The conversation continues.")
 
 	## After `/setup` moved to a new server that has the current model too.
 	moved : Str, Str -> Str
-	moved = |name, url| "${Ansi.clear_line}${Ansi.dim("Using ${name} at ${host(url)}. The conversation continues.")}"
+	moved = |name, url| status_line("Using ${name} at ${host(url)}. The conversation continues.")
 
 	already_using : Str -> Str
 	already_using = |name| Ansi.dim("Already using ${name}.")
 
 	## Ctrl+C while a model loads; replaces the loading line.
 	still_using : Str -> Str
-	still_using = |name| "${Ansi.clear_line}${Ansi.dim("Stopped waiting. Still using ${name}.")}"
+	still_using = |name| status_line("Stopped waiting. Still using ${name}.")
 
 	## The commands and keys, names aligned.
 	help : Str
@@ -229,11 +258,12 @@ View :: [].{
 	error = |err|
 		match err {
 			ConfigUnreadable(msg) => "Could not read nido.conf: ${msg}"
-			BadConfig(BadLine(line)) => "${at_line(line)}: write key = value, or start a comment with #."
+			BadConfig(BadLine(line)) =>
+				"${at_line(line)}: write key = value, or start a comment with #."
 			BadConfig(UnknownKey(line, key)) => "${at_line(line)}: unknown setting ${key}."
 			BadConfig(DuplicateKey(line, key)) => "${at_line(line)}: ${key} is set twice."
 			BadConfig(MissingKey(key)) => "nido.conf: ${key} is missing."
-			BadConfig(BadValue(line, key, words)) => "${at_line(line)}: ${key} is ${Str.join_with(words, " or ")}."
+			BadConfig(BadValue(line, key, words)) => "${at_line(line)}: ${key} is ${either(words)}."
 			Unreachable(url) => "No llama.cpp server at ${url}."
 			Interrupted => "Interrupted."
 			NoModels(url) => "The server at ${url} lists no models."
@@ -262,11 +292,22 @@ host = |url| {
 	Str.split_on(rest, "/").first() ?? rest
 }
 
+keys_hint : Str
+keys_hint = "Enter keeps the current value, Ctrl+C cancels."
+
+## `yes or no`.
+either : List(Str) -> Str
+either = |words| Str.join_with(words, " or ")
+
 waiting_in_setup : U64 -> Str
-waiting_in_setup = |seconds| Ansi.dim("waiting for the server… ${seconds.to_str()}s (Ctrl+C to change the URL)")
+waiting_in_setup = |seconds| waiting(seconds, "Ctrl+C to change the URL")
 
 waiting_for_server : U64 -> Str
-waiting_for_server = |seconds| Ansi.dim("waiting for the server… ${seconds.to_str()}s (Ctrl+C to quit)")
+waiting_for_server = |seconds| waiting(seconds, "Ctrl+C to quit")
+
+## `waiting for the server… 12s (Ctrl+C to quit)`.
+waiting : U64, Str -> Str
+waiting = |seconds, keys| Ansi.dim("waiting for the server… ${seconds.to_str()}s (${keys})")
 
 ## Unloaded models get no word.
 status_word : Models.Status -> Try(Str, [Unloaded])

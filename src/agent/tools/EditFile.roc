@@ -6,16 +6,36 @@ import ../Tool
 ## edit applied to the file's text and the text for the model.
 EditFile :: [].{
 
-	## The arguments; `replace_all` may be left out.
-	Args := { path : Str, old_text : Str, new_text : Str, replace_all : Bool ?? False }.{
+	## The arguments as sent; `replace_all` may be left out.
+	Args := {
+		path : Str,
+		old_text : Str,
+		new_text : Str,
+		replace_all : Bool ?? False,
+	}.{
 		is_eq : _
 		parser_for : _
+	}
+
+	## The arguments, checked.
+	Checked : {
+		path : Str,
+		old_text : Str,
+		new_text : Str,
+		replace_all : Bool,
 	}
 
 	## A checked edit, ready to ask about and run: `text` is the whole file
 	## after it (in the file's line endings), `line` that of the first match,
 	## `count` how many places change.
-	Edit : { path : Str, old_text : Str, new_text : Str, line : U64, count : U64, text : Str }
+	Edit : {
+		path : Str,
+		old_text : Str,
+		new_text : Str,
+		line : U64,
+		count : U64,
+		text : Str,
+	}
 
 	## Its entry in `Tools.all`.
 	tool : Tool.Spec
@@ -29,14 +49,19 @@ EditFile :: [].{
 			type: "function",
 			function: {
 				name,
-				description: "Replace text in a file. Copy old_text exactly from read_file, including indentation. old_text must occur once; add surrounding lines to make it unique, or set replace_all.",
+				description: Tool.sentences([
+					"Replace text in a file.",
+					"Copy old_text exactly from read_file, including indentation.",
+					"old_text must occur once.",
+					"Add surrounding lines to make it unique, or set replace_all.",
+				]),
 				parameters: {
 					type: "object",
 					properties: {
-						path: { type: "string", description: "File path relative to the project root." },
-						old_text: { type: "string", description: "The exact text to replace." },
-						new_text: { type: "string", description: "The text to put in its place." },
-						replace_all: { type: "boolean", description: "Replace every occurrence, not just one." },
+						path: Tool.file_path,
+						old_text: Tool.string("The exact text to replace."),
+						new_text: Tool.string("The text to put in its place."),
+						replace_all: Tool.boolean("Replace every occurrence, not just one."),
 					},
 					required: ["path", "old_text", "new_text"],
 				},
@@ -45,7 +70,7 @@ EditFile :: [].{
 	}
 
 	## The checked arguments, or the message for the model.
-	parse : Str -> Try({ path : Str, old_text : Str, new_text : Str, replace_all : Bool }, Str)
+	parse : Str -> Try(Checked, Str)
 	parse = |arguments| {
 		args : Args
 		args =
@@ -66,7 +91,7 @@ EditFile :: [].{
 
 	## The edit applied to the file as read. Line endings don't count when
 	## matching; the result keeps the file's. `Err` holds the message for the model.
-	prepare : { path : Str, old_text : Str, new_text : Str, replace_all : Bool }, ReadFile.Outcome -> Try(Edit, Str)
+	prepare : Checked, ReadFile.Outcome -> Try(Edit, Str)
 	prepare = |edit, outcome| {
 		path = edit.path
 		current =
@@ -81,17 +106,34 @@ EditFile :: [].{
 		pieces = Str.split_on(file, old)
 		count = pieces.len() - 1
 		if count == 0 {
-			return Err("old_text was not found in ${path}. Copy it exactly from read_file, including indentation.")
+			return Err(
+				Tool.sentences([
+					"old_text was not found in ${path}.",
+					"Copy it exactly from read_file, including indentation.",
+				]),
+			)
 		}
 		if count > 1 and !edit.replace_all {
 			n = count.to_str()
-			return Err("old_text was found ${n} times in ${path}. Add surrounding lines to pick one, or set replace_all to replace all ${n}.")
+			return Err(
+				Tool.sentences([
+					"old_text was found ${n} times in ${path}.",
+					"Add surrounding lines to pick one, or set replace_all to replace all ${n}.",
+				]),
+			)
 		}
 		edited = Str.join_with(pieces, lf(edit.new_text))
 		text = if (current.contains("\r\n")) Str.replace_each(edited, "\n", "\r\n") else edited
 		before = pieces.first() ?? ""
 		line = Str.split_on(before, "\n").len()
-		Ok({ path, old_text: edit.old_text, new_text: edit.new_text, line, count, text })
+		Ok({
+			path,
+			old_text: edit.old_text,
+			new_text: edit.new_text,
+			line,
+			count,
+			text,
+		})
 	}
 
 	## The text the model gets back.
@@ -123,7 +165,8 @@ lf = |text| Str.replace_each(text, "\r\n", "\n")
 invalid : Str -> Str
 invalid = |arguments|
 	if arguments.trim().ends_with("}") {
-		"Invalid arguments for edit_file. Send {\"path\": \"<file>\", \"old_text\": \"<text>\", \"new_text\": \"<text>\"}."
+		fields = "\"path\": \"<file>\", \"old_text\": \"<text>\", \"new_text\": \"<text>\""
+		"Invalid arguments for edit_file. Send {${fields}}."
 	} else {
 		"The arguments were cut off. Edit large parts in smaller pieces."
 	}

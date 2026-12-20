@@ -19,10 +19,13 @@ ReadFile :: [].{
 			type: "function",
 			function: {
 				name,
-				description: "Read a text file from the project. Use a path relative to the project root, like src/main.roc.",
+				description: Tool.sentences([
+					"Read a text file from the project.",
+					"Use a path relative to the project root, like src/main.roc.",
+				]),
 				parameters: {
 					type: "object",
-					properties: { path: { type: "string", description: "File path relative to the project root." } },
+					properties: { path: Tool.file_path },
 					required: ["path"],
 				},
 			},
@@ -44,7 +47,8 @@ ReadFile :: [].{
 			Ok(text) if text.trim().is_empty() => "The file ${path} is empty."
 			Ok(text) => cut_off(text)
 			Err(NotFound) => "File not found: ${path}."
-			Err(IsADirectory) => "${path} is a directory, not a file. Use list_dir to see what is in it."
+			Err(IsADirectory) =>
+				"${path} is a directory, not a file. Use list_dir to see what is in it."
 			Err(Other(message)) => "Could not read ${path}: ${message}."
 		}
 

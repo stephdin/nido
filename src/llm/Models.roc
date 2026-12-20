@@ -7,10 +7,20 @@ Models :: [].{
 	Status : [Loaded, Loading, Unloaded, Other(Str)]
 
 	## The context size is known only while the model is loaded.
-	Model : { id : Str, name : Str, status : Status, context_size : Try(U64, [Unknown]) }
+	Model : {
+		id : Str,
+		name : Str,
+		status : Status,
+		context_size : Try(U64, [Unknown]),
+	}
 
 	## `aliases` is missing on some servers, `meta` on unloaded models.
-	Entry := { id : Str, aliases : List(Str) ?? [], status : { value : Str }, meta : Try(Try({ n_ctx : U64 }, [Null]), [Missing]) }.{
+	Entry := {
+		id : Str,
+		aliases : List(Str) ?? [],
+		status : { value : Str },
+		meta : Try(Try({ n_ctx : U64 }, [Null]), [Missing]),
+	}.{
 		is_eq : _
 		parser_for : _
 	}
@@ -36,11 +46,20 @@ Models :: [].{
 
 	## `POST /models/load` sits at the server root, not under `/v1`.
 	load_request : Str, Str -> Transport.Request
-	load_request = |base_url, id| { method: Post, url: "${root(base_url)}/models/load", body: Json.to_str({ model: id }) }
+	load_request = |base_url, id| {
+		method: Post,
+		url: "${root(base_url)}/models/load",
+		body: Json.to_str({ model: id }),
+	}
 
 	## The server answers at once; the model's status then goes `loading` → `loaded`.
 	parse_load_response : Transport.Response -> Try({}, [BadStatus(U16, Str)])
-	parse_load_response = |response| if (response.status == 200) Ok({}) else Err(BadStatus(response.status, response.body))
+	parse_load_response = |response|
+		if response.status == 200 {
+			Ok({})
+		} else {
+			Err(BadStatus(response.status, response.body))
+		}
 }
 
 ## `http://x:9931/v1` → `http://x:9931`.

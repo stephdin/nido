@@ -19,12 +19,22 @@ import ../config/Config
 Repl :: [].{
 
 	## What `nido.conf` said. `fresh`: there is no `nido.conf` yet, so the setup runs first.
-	Options : { preferred : Try(Str, [Unset]), display : Config.Display, permissions : Session.Permissions, fresh : Bool }
+	Options : {
+		preferred : Try(Str, [Unset]),
+		display : Config.Display,
+		permissions : Session.Permissions,
+		fresh : Bool,
+	}
 
 	## The setup if needed, start-up, then the loop until `/exit`, Ctrl+D or Ctrl+C.
 	run! : Session.Ports, Config.Save, Options => Try({}, _)
 	run! = |given, save, options| {
-		ready = if (options.fresh) Setup.first!(given, save, options.display) else Ok({ ports: given, display: options.display })
+		ready =
+			if options.fresh {
+				Setup.first!(given, save, options.display)
+			} else {
+				Ok({ ports: given, display: options.display })
+			}
 		{ ports, display } = match ready {
 			Ok(r) => r
 			Err(Quit) => {
@@ -55,44 +65,44 @@ Repl :: [].{
 		while True {
 			# A Ctrl+C left pending would interrupt the next read too.
 			_ = Signal.poll!()
-			match Read.line!(View.prompt) {
-				# Ctrl+C or Ctrl+D: leave quietly, on a new line.
-				Interrupted | Closed => {
-					Stdout.line!("")?
-					break
-				}
-				Garbled => {}
-				Typed(line) => {
-					match Input.command(line) {
-						Empty => {}
-						Quit => break
-						Help => Stdout.write!(View.block(View.help))?
-						Model => {
-							$active = switch!($active, save)?
-						}
-						Setup => {
-							changed = Setup.change!($active, save, $display)
-							$active = changed.active
-							$display = changed.display
-						}
-						New => {
-							$conversation = Session.new_conversation!($active, $conversation.permissions)
-							Stdout.write!(Ansi.clear_screen)?
-							Stdout.line!(View.title({ model: $active.model, folder }))?
-						}
-						Tools => {
-							match Setup.tools!(save, $conversation.permissions) {
-								Ok(permissions) => {
-									$conversation = Session.with_permissions($active, $conversation, permissions)
-								}
-								Err(Cancelled) => {}
-							}
-						}
-						Unknown(command) => Stdout.write!(View.block(View.unknown_command(command)))?
-						Message(prompt) => {
-							$conversation = ask!($active, $display, $conversation, prompt)?
-						}
+			line =
+				match Read.line!(View.prompt) {
+					Typed(typed) => typed
+					Garbled => ""
+					# Ctrl+C or Ctrl+D: leave quietly, on a new line.
+					Interrupted | Closed => {
+						Stdout.line!("")?
+						break
 					}
+				}
+			match Input.command(line) {
+				Empty => {}
+				Quit => break
+				Help => Stdout.write!(View.block(View.help))?
+				Model => {
+					$active = switch!($active, save)?
+				}
+				Setup => {
+					changed = Setup.change!($active, save, $display)
+					$active = changed.active
+					$display = changed.display
+				}
+				New => {
+					$conversation = Session.new_conversation!($active, $conversation.permissions)
+					Stdout.write!(Ansi.clear_screen)?
+					Stdout.line!(View.title({ model: $active.model, folder }))?
+				}
+				Tools => {
+					match Setup.tools!(save, $conversation.permissions) {
+						Ok(p) => {
+							$conversation = Session.with_permissions($active, $conversation, p)
+						}
+						Err(Cancelled) => {}
+					}
+				}
+				Unknown(command) => Stdout.write!(View.block(View.unknown_command(command)))?
+				Message(prompt) => {
+					$conversation = ask!($active, $display, $conversation, prompt)?
 				}
 			}
 		}

@@ -22,10 +22,13 @@ ListDir :: [].{
 			type: "function",
 			function: {
 				name,
-				description: "List the files and folders in a project directory. Use . for the project root.",
+				description: Tool.sentences([
+					"List the files and folders in a project directory.",
+					"Use . for the project root.",
+				]),
 				parameters: {
 					type: "object",
-					properties: { path: { type: "string", description: "Directory path relative to the project root, like . or src." } },
+					properties: { path: dir_path },
 					required: ["path"],
 				},
 			},
@@ -57,7 +60,8 @@ ListDir :: [].{
 				if lines.len() <= max_entries {
 					kept
 				} else {
-					"${kept}\n[Cut off: showing ${max_entries.to_str()} of ${lines.len().to_str()} entries.]"
+					shown = max_entries.to_str()
+					"${kept}\n[Cut off: showing ${shown} of ${lines.len().to_str()} entries.]"
 				}
 			}
 			Err(NotFound) => "Directory not found: ${path}."
@@ -80,6 +84,9 @@ ListDir :: [].{
 
 name : Str
 name = "list_dir"
+
+dir_path : { type : Str, description : Str }
+dir_path = Tool.string("Directory path relative to the project root, like . or src.")
 
 ## Longer listings are cut off.
 max_entries : U64

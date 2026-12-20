@@ -18,7 +18,7 @@ Session :: [].{
 		files : Tools.Files,
 		shell : Tools.Shell,
 		clock : Clock,
-		approve! : Tools.Action => [Allow, AllowAlways, Deny(Str), Stop],
+		approve! : Tools.Action => Tools.Approval,
 	}
 
 	## `now!` gives the time as ISO 8601 UTC, `ms!` milliseconds for durations;
@@ -37,7 +37,12 @@ Session :: [].{
 
 	## The messages (the system prompt first), the tools the user said "always"
 	## to, the start time (for the system prompt) and the permissions.
-	Conversation : { messages : List(Chat.Message), allowed : List(Str), started : Str, permissions : Permissions }
+	Conversation : {
+		messages : List(Chat.Message),
+		allowed : List(Str),
+		started : Str,
+		permissions : Permissions,
+	}
 
 	## What happened during a turn. `Streamed` has the reply before the event,
 	## `Replied` what arrived, even if the stream broke off; see `Agent.ToolEvent`.
@@ -58,14 +63,26 @@ Session :: [].{
 
 	## Tokens read and generated over all steps, the context in use after the
 	## last, and how long the whole turn took (`ms`).
-	Usage : { generated : U64, generated_ms : F64, prompt : U64, prompt_ms : F64, context : U64, ms : U64 }
+	Usage : {
+		generated : U64,
+		generated_ms : F64,
+		prompt : U64,
+		prompt_ms : F64,
+		context : U64,
+		ms : U64,
+	}
 
 	## A new conversation, starting now. Its system prompt stays the same until
 	## the permissions change, so the server can reuse its cache.
 	new_conversation! : Active, Permissions => Conversation
 	new_conversation! = |active, permissions| {
 		started = (active.ports.clock.now!)()
-		{ messages: [system_prompt(active, started, permissions)], allowed: [], started, permissions }
+		{
+			messages: [system_prompt(active, started, permissions)],
+			allowed: [],
+			started,
+			permissions,
+		}
 	}
 
 	## The conversation with other permissions, from the next request on: a new
@@ -81,10 +98,15 @@ Session :: [].{
 	## ended and the usage.
 	ask! = |active, conversation, prompt, on_event!| {
 		started = (active.ports.clock.ms!)()
-		turn = { history: conversation.messages.append(User(prompt)), timings: [], allowed: conversation.allowed }
+		turn = {
+			history: conversation.messages.append(User(prompt)),
+			timings: [],
+			allowed: conversation.allowed,
+		}
 		done = Agent.run!(agent_ports(active, on_event!), turn, conversation.permissions)?
 		next = { ..conversation, messages: done.turn.history, allowed: done.turn.allowed }
-		Ok({ conversation: next, ending: done.ending, usage: usage(done.turn.timings, (active.ports.clock.ms!)() - started) })
+		ms = (active.ports.clock.ms!)() - started
+		Ok({ conversation: next, ending: done.ending, usage: usage(done.turn.timings, ms) })
 	}
 }
 
@@ -112,7 +134,10 @@ agent_ports = |active, on_event!| {
 		complete!,
 		prepare!: |call| Tools.prepare!(active.ports.files, call),
 		approve!: active.ports.approve!,
-		perform!: |action| Tools.perform!(active.ports.files, active.ports.shell, action, |event| on_event!(Command(event))),
+		perform!: |action| {
+			on_command! = |event| on_event!(Command(event))
+			Tools.perform!(active.ports.files, active.ports.shell, action, on_command!)
+		},
 		on_tool!: |event| on_event!(event),
 	}
 }
@@ -120,7 +145,12 @@ agent_ports = |active, on_event!| {
 ## The system prompt; it names the shell only if commands may run.
 system_prompt : Active, Str, Permissions -> Chat.Message
 system_prompt = |active, started, permissions| {
-	shell = if (Tools.permission(permissions, "run_command") == Deny) Err(NoCommands) else Ok(active.ports.shell.name)
+	shell =
+		if Tools.permission(permissions, "run_command") == Deny {
+			Err(NoCommands)
+		} else {
+			Ok(active.ports.shell.name)
+		}
 	Prompt.system_message(started, shell)
 }
 
@@ -150,12 +180,19 @@ usage = |steps, ms| {
 	for step in steps {
 		match step {
 			Ok(t) => {
-				u = $total ?? { generated: 0, generated_ms: 0, prompt: 0, prompt_ms: 0, context: 0, ms }
+				so_far = $total ?? {
+					generated: 0,
+					generated_ms: 0,
+					prompt: 0,
+					prompt_ms: 0,
+					context: 0,
+					ms,
+				}
 				$total = Ok({
-					generated: u.generated + t.generated,
-					generated_ms: u.generated_ms + t.generated_ms,
-					prompt: u.prompt + t.prompt,
-					prompt_ms: u.prompt_ms + t.prompt_ms,
+					generated: so_far.generated + t.generated,
+					generated_ms: so_far.generated_ms + t.generated_ms,
+					prompt: so_far.prompt + t.prompt,
+					prompt_ms: so_far.prompt_ms + t.prompt_ms,
 					context: t.cached + t.prompt + t.generated,
 					ms,
 				})

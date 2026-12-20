@@ -5,8 +5,11 @@ import ../config/Config
 ## `nido.conf` in the working directory.
 ConfigFile :: [].{
 
+	## The settings, and whether there is no file yet (`fresh`).
+	Loaded : { settings : Config.Settings, fresh : Bool }
+
 	## Without a file, the template's settings and `fresh`: the setup writes the file.
-	load! : () => Try({ settings : Config.Settings, fresh : Bool }, [ConfigUnreadable(Str), BadConfig(Config.Error)])
+	load! : () => Try(Loaded, [ConfigUnreadable(Str), BadConfig(Config.Error)])
 	load! = || {
 		match read!() {
 			Ok(text) => Ok({ settings: Config.parse(text)?, fresh: False })

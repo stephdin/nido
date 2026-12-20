@@ -5,10 +5,33 @@ Tool :: [].{
 	## A tool as nido offers it. `purpose` and the verbs are for the user:
 	## `› read a.roc` before it runs, `› reading a.roc` while it runs unasked.
 	## `default` is its permission when `nido.conf` doesn't set one.
-	Spec : { name : Str, purpose : Str, verb : Str, doing : Str, default : Permission, definition : Str }
+	Spec : {
+		name : Str,
+		purpose : Str,
+		verb : Str,
+		doing : Str,
+		default : Permission,
+		definition : Str,
+	}
 
 	## Run it unasked, ask first, or not at all.
 	Permission : [Allow, Ask, Deny]
+
+	## A description for the model, written one rule per sentence.
+	sentences : List(Str) -> Str
+	sentences = |rules| Str.join_with(rules, " ")
+
+	## A text parameter.
+	string : Str -> { type : Str, description : Str }
+	string = |description| { type: "string", description }
+
+	## A yes-or-no parameter.
+	boolean : Str -> { type : Str, description : Str }
+	boolean = |description| { type: "boolean", description }
+
+	## The path parameter of the file tools.
+	file_path : { type : Str, description : Str }
+	file_path = string("File path relative to the project root.")
 
 	## `1 line`, `12 lines`: for notes and results.
 	lines : U64 -> Str
@@ -35,7 +58,9 @@ Tool :: [].{
 		rooted = trimmed.starts_with("/") or trimmed.starts_with("\\") or trimmed.starts_with("~")
 		absolute = rooted or trimmed.contains(":")
 		if absolute or segments.contains("..") {
-			return Err("Path not allowed: ${trimmed}. Use a path inside the project, like src/main.roc.")
+			return Err(
+				"Path not allowed: ${trimmed}. Use a path inside the project, like src/main.roc.",
+			)
 		}
 
 		Ok(trimmed)

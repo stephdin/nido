@@ -14,7 +14,14 @@ Server :: [].{
 	ConnectErr : [TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str), Interrupted]
 
 	## Why `select!` failed: like `Llm.ListErr`, or the model didn't load.
-	SelectErr : [LoadFailed(Str), Unreachable(Str), TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str), Interrupted]
+	SelectErr : [
+		LoadFailed(Str),
+		Unreachable(Str),
+		TransportErr(Str),
+		BadStatus(U16, Str),
+		InvalidJson(Str),
+		Interrupted,
+	]
 
 	## The server's models. While no server answers, check every second until
 	## one does or Ctrl+C.
