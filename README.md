@@ -6,19 +6,29 @@ _nido_ is Italian for nest, where new things hatch.
 
 ```text
 nido · qwen4-35b
-C:\projects\app
+~/code/storefront
 
 Type a message, or /help for commands.
 
-› make the parser handle empty input
+› remember dark mode after a page reload
 
-› reading src/parser.roc  2 lines
-› run  cargo test
+› reading src/theme.ts  19 lines
+› edit src/theme.ts:14
+  -   document.documentElement.dataset.theme = theme
+  +   document.documentElement.dataset.theme = theme
+  +   localStorage.setItem("theme", theme)
 allow? y yes · n no · a always (this session) y
-  test result: FAILED. 3 passed; 1 failed
-  exit code 1
+  edited
 
-  1.7k in · 262 out · 14.7 tok/s · 8s · context 2% of 32.8k
+› run  pnpm test
+allow? y yes · n no · a always (this session) y
+  Test Files  1 passed (1)
+  Tests       3 passed (3)
+  Duration    412ms
+
+Dark mode now persists across reloads, and the theme tests pass.
+
+  2.6k in · 214 out · 112.4 tok/s · 3s · context 2% of 131.1k
 ```
 
 ## start
@@ -38,6 +48,7 @@ On first start nido asks for the server URL and writes `nido.conf`. Type `/help`
 Streamed answers and reasoning, file and command tools with approval, per-tool permissions, a model picker, `/setup`.
 
 - [what nido does](docs/behavior.md)
+- [how it is built](docs/architecture.md)
 - [the roadmap](docs/roadmap.md)
 - [Roc 0.1.0 notes](docs/roc-0.1.md)
 

@@ -18,7 +18,6 @@ Session :: [].{
 		files : Tools.Files,
 		shell : Tools.Shell,
 		clock : Clock,
-		save : Save,
 		approve! : Tools.Action => [Allow, AllowAlways, Deny(Str), Stop],
 	}
 
@@ -29,20 +28,6 @@ Session :: [].{
 		ms! : () => U64,
 		sleep! : U64 => Try({}, [Interrupted]),
 	}
-
-	## Writes to `nido.conf`: the preferred model, the settings, the permissions.
-	Save : {
-		model! : Str => Try({}, [SaveFailed(Str)]),
-		settings! : Settings => Try({}, [SaveFailed(Str)]),
-		permissions! : Permissions => Try({}, [SaveFailed(Str)]),
-	}
-
-	## What `/setup` asks for.
-	Settings : { url : Str, display : Display }
-
-	## How answers show. `statistics` adds the usage line after an answer;
-	## `Collapsed` shows the reasoning as one line that counts.
-	Display : { statistics : Bool, thinking : [Full, Collapsed] }
 
 	## What `/tools` asks for: per tool `Allow`, `Ask` or `Deny`.
 	Permissions : Tools.Permissions

@@ -8,7 +8,7 @@ import ../llm/Chat
 ## text and the usage line; `ToolView` prints the tool calls. Pure.
 ChatView :: [].{
 
-	## The text for one event; `thinking` is `Session.Display.thinking`.
+	## The text for one event; `thinking` is `Config.Display.thinking`.
 	event : [Full, Collapsed], Session.AskEvent -> Str
 	event = |thinking, e|
 		match e {

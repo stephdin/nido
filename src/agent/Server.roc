@@ -57,8 +57,8 @@ Server :: [].{
 			Err(Unset) => Err(Pick)
 		}
 
-	## Load the model if needed, wait until it is loaded (checking every second),
-	## then save it as the preferred model. Ctrl+C stops the waiting, not the load.
+	## Load the model if needed and wait until it is loaded (checking every second).
+	## Ctrl+C stops the waiting, not the load.
 	select! : Session.Ports, Models.Model, (WaitEvent => {}) => Try(Session.Active, SelectErr)
 	select! = |ports, model, on_event!| {
 		requested =
@@ -80,10 +80,7 @@ Server :: [].{
 		var $requested = requested
 		while True {
 			match load_step($current, $requested) {
-				Ready => {
-					(ports.save.model!)(model.id) ?? {}
-					return Ok({ ports, model: $current })
-				}
+				Ready => return Ok({ ports, model: $current })
 				Failed => return Err(LoadFailed(model.name))
 				Wait => {
 					on_event!(Loading(model.name, ((ports.clock.ms!)() - started) // 1000))

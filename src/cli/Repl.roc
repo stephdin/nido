@@ -13,17 +13,18 @@ import ./Start
 import ./View
 import ../agent/Server
 import ../agent/Session
+import ../config/Config
 
 ## The `› ` loop: read a line, run a command or ask the model.
 Repl :: [].{
 
 	## What `nido.conf` said. `fresh`: there is no `nido.conf` yet, so the setup runs first.
-	Options : { preferred : Try(Str, [Unset]), display : Session.Display, permissions : Session.Permissions, fresh : Bool }
+	Options : { preferred : Try(Str, [Unset]), display : Config.Display, permissions : Session.Permissions, fresh : Bool }
 
 	## The setup if needed, start-up, then the loop until `/exit`, Ctrl+D or Ctrl+C.
-	run! : Session.Ports, Options => Try({}, _)
-	run! = |given, options| {
-		ready = if (options.fresh) Setup.first!(given, options.display) else Ok({ ports: given, display: options.display })
+	run! : Session.Ports, Config.Save, Options => Try({}, _)
+	run! = |given, save, options| {
+		ready = if (options.fresh) Setup.first!(given, save, options.display) else Ok({ ports: given, display: options.display })
 		{ ports, display } = match ready {
 			Ok(r) => r
 			Err(Quit) => {
@@ -33,7 +34,7 @@ Repl :: [].{
 		}
 
 		var $display = display
-		var $active = match Start.run!(ports, options.preferred) {
+		var $active = match Start.run!(ports, save, options.preferred) {
 			Ok(active) => active
 			# Ctrl+C or Ctrl+D: leave quietly, on a new line.
 			Err(Quit) => {
@@ -67,10 +68,10 @@ Repl :: [].{
 						Quit => break
 						Help => Stdout.write!(View.block(View.help))?
 						Model => {
-							$active = switch!($active)?
+							$active = switch!($active, save)?
 						}
 						Setup => {
-							changed = Setup.change!($active, $display)
+							changed = Setup.change!($active, save, $display)
 							$active = changed.active
 							$display = changed.display
 						}
@@ -80,7 +81,7 @@ Repl :: [].{
 							Stdout.line!(View.title({ model: $active.model, folder }))?
 						}
 						Tools => {
-							match Setup.tools!($active, $conversation.permissions) {
+							match Setup.tools!(save, $conversation.permissions) {
 								Ok(permissions) => {
 									$conversation = Session.with_permissions($active, $conversation, permissions)
 								}
@@ -122,7 +123,7 @@ ask! = |active, display, conversation, prompt| {
 }
 
 ## `/model`: pick, load, switch. Returns what to use from now on.
-switch! = |active| {
+switch! = |active, save| {
 	model =
 		match Picker.pick!(active.ports, Ok(active.model)) {
 			Ok(m) => m
@@ -148,6 +149,7 @@ switch! = |active| {
 
 	match Server.select!(active.ports, model, Start.on_wait!) {
 		Ok(new) => {
+			(save.model!)(new.model.id) ?? {}
 			Stdout.line!(View.switched(new.model.name))?
 			Ok(new)
 		}

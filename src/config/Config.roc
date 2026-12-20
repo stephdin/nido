@@ -1,15 +1,28 @@
 import ./KeyValue
-import ../agent/Session
 import ../agent/Tools
 import "default.conf" as template_text : Str
 
 ## nido's settings in `nido.conf`. Pure: `adapters/ConfigFile` reads and writes the file.
 Config :: [].{
 
+	## How answers show. `statistics` adds the usage line after an answer;
+	## `Collapsed` shows the reasoning as one line that counts.
+	Display : { statistics : Bool, thinking : [Full, Collapsed] }
+
+	## What `/setup` asks for: the server URL and how answers show.
+	Setup : { url : Str, display : Display }
+
 	## Shaped like the file: `display` holds the `display.*` keys, `permissions`
 	## the `tools.*` keys. `model` is the preferred model's id; nido writes it
 	## when the user picks one.
-	Settings : { url : Str, model : Try(Str, [Unset]), display : Session.Display, permissions : Tools.Permissions }
+	Settings : { url : Str, model : Try(Str, [Unset]), display : Display, permissions : Tools.Permissions }
+
+	## Writes to `nido.conf`: the preferred model, the `/setup` answers, the permissions.
+	Save : {
+		model! : Str => Try({}, [SaveFailed(Str)]),
+		settings! : Setup => Try({}, [SaveFailed(Str)]),
+		permissions! : Tools.Permissions => Try({}, [SaveFailed(Str)]),
+	}
 
 	## What nido writes when there is no `nido.conf` yet.
 	template : Str
@@ -27,7 +40,7 @@ Config :: [].{
 	with_model = |text, id| KeyValue.set(text, "model", id)
 
 	## The file with the answers of `/setup` set, the same way.
-	with_settings : Str, Session.Settings -> Str
+	with_settings : Str, Setup -> Str
 	with_settings = |text, answers| {
 		url_set = KeyValue.set(text, "url", answers.url)
 		statistics_set = KeyValue.set(url_set, "display.statistics", word_for(statistics_words, answers.display.statistics))

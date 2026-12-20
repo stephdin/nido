@@ -31,15 +31,15 @@ main! = |_args| {
 	}
 
 	config = loaded.settings
+	save = ConfigFile.save
 	ports = {
 		client: HttpTransport.client(config.url),
 		client_for: HttpTransport.client,
 		files: Files.port,
 		shell: Shell.detect!(),
 		clock: Clock.port,
-		save: ConfigFile.save,
 		approve!: Approve.ask!,
 	}
 	options = { preferred: config.model, display: config.display, permissions: config.permissions, fresh: loaded.fresh }
-	Repl.run!(ports, options)
+	Repl.run!(ports, save, options)
 }

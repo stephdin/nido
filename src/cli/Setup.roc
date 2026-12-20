@@ -9,6 +9,7 @@ import ./View
 import ../agent/Server
 import ../agent/Session
 import ../agent/Tools
+import ../config/Config
 import ../llm/Models
 
 ## The setup: the server URL (checked right away), statistics and thinking.
@@ -16,23 +17,23 @@ import ../llm/Models
 Setup :: [].{
 
 	## On first start, then writes `nido.conf`. `Quit` is Ctrl+C or Ctrl+D.
-	first! : Session.Ports, Session.Display => Try({ ports : Session.Ports, display : Session.Display }, [Quit])
-	first! = |ports, display| {
+	first! : Session.Ports, Config.Save, Config.Display => Try({ ports : Session.Ports, display : Config.Display }, [Quit])
+	first! = |ports, save, display| {
 		Stdout.line!(View.setup_title) ?? {}
 		answered =
 			match ask!(ports, display) {
 				Ok(a) => a
 				Err(Cancelled) => return Err(Quit)
 			}
-		save!(answered.ports, answered.settings)
+		save!(save, answered.settings)
 		# The model picker follows below; picking clears the screen.
 		Ok({ ports: answered.ports, display: answered.settings.display })
 	}
 
 	## `/setup` in a session. On a new server the current model stays if it is
 	## listed there; else the user picks one. Messages are printed here.
-	change! : Session.Active, Session.Display => { active : Session.Active, display : Session.Display }
-	change! = |active, display| {
+	change! : Session.Active, Config.Save, Config.Display => { active : Session.Active, display : Config.Display }
+	change! = |active, save, display| {
 		Stdout.line!("\n${View.setup_title}") ?? {}
 		answered =
 			match ask!(active.ports, display) {
@@ -43,19 +44,19 @@ Setup :: [].{
 			if answered.settings.url == active.ports.client.base_url {
 				active
 			} else {
-				match move!(answered, active.model) {
+				match move!(answered, save, active.model) {
 					Ok(moved) => moved
 					Err(Cancelled) => return canceled!(active, display)
 				}
 			}
-		save!(next.ports, answered.settings)
+		save!(save, answered.settings)
 		{ active: next, display: answered.settings.display }
 	}
 
 	## `/tools`: the permission of each tool in turn, then saved. They apply
 	## even if saving fails. Messages are printed here.
-	tools! : Session.Active, Session.Permissions => Try(Session.Permissions, [Cancelled])
-	tools! = |active, current| {
+	tools! : Config.Save, Session.Permissions => Try(Session.Permissions, [Cancelled])
+	tools! = |save, current| {
 		Stdout.line!("\n${View.tools_title}") ?? {}
 		answered =
 			match ask_permissions!(current) {
@@ -66,7 +67,7 @@ Setup :: [].{
 					return Err(Cancelled)
 				}
 			}
-		match (active.ports.save.permissions!)(answered) {
+		match (save.permissions!)(answered) {
 			Ok({}) => Stdout.write!(View.block(View.tools_saved)) ?? {}
 			Err(SaveFailed(msg)) => Stderr.write!(View.block(View.error(SaveFailed(msg)))) ?? {}
 		}
@@ -85,10 +86,10 @@ ask_permissions! = |current| {
 }
 
 ## The answers, the ports for the new URL and that server's models.
-Answered : { settings : Session.Settings, ports : Session.Ports, models : List(Models.Model) }
+Answered : { settings : Config.Setup, ports : Session.Ports, models : List(Models.Model) }
 
 ## The questions. Ctrl+C while waiting for the server asks for the URL again.
-ask! : Session.Ports, Session.Display => Try(Answered, [Cancelled])
+ask! : Session.Ports, Config.Display => Try(Answered, [Cancelled])
 ask! = |ports, display| {
 	var $default = ports.client.base_url
 	while True {
@@ -141,7 +142,7 @@ read! = |prompt|
 	}
 
 ## The model to use on the new server: the current one if listed, else a pick.
-move! = |answered, current| {
+move! = |answered, save, current| {
 	model =
 		match Server.start(answered.models, Ok(current.id)) {
 			Ok(m) => m
@@ -155,6 +156,7 @@ move! = |answered, current| {
 	Stdout.write!("\n") ?? {}
 	match Server.select!(answered.ports, model, Start.on_wait!) {
 		Ok(moved) => {
+			(save.model!)(moved.model.id) ?? {}
 			text = if (model.id == current.id) View.moved(model.name, answered.settings.url) else View.switched(model.name)
 			Stdout.line!(text) ?? {}
 			Ok(moved)
@@ -169,9 +171,9 @@ move! = |answered, current| {
 }
 
 ## A failure is printed; the settings still apply until nido quits.
-save! : Session.Ports, Session.Settings => {}
-save! = |ports, settings|
-	match (ports.save.settings!)(settings) {
+save! : Config.Save, Config.Setup => {}
+save! = |save, settings|
+	match (save.settings!)(settings) {
 		Ok({}) => Stdout.write!(View.block(View.settings_saved)) ?? {}
 		Err(SaveFailed(msg)) => Stderr.write!(View.block(View.error(SaveFailed(msg)))) ?? {}
 	}

@@ -1,5 +1,5 @@
 import pf.Path
-import ../agent/Session
+import ../agent/Tools
 import ../config/Config
 
 ## `nido.conf` in the working directory.
@@ -15,8 +15,8 @@ ConfigFile :: [].{
 		}
 	}
 
-	## `Session.Save`: the preferred model, `/setup`'s and `/tools`' answers.
-	save : Session.Save
+	## `Config.Save`: the preferred model, `/setup`'s and `/tools`' answers.
+	save : Config.Save
 	save = { model!: save_model!, settings!: save_settings!, permissions!: save_permissions! }
 }
 
@@ -24,7 +24,7 @@ path : Str
 path = "nido.conf"
 
 ## `/setup`'s answers. Without a file, starts from the template.
-save_settings! : Session.Settings => Try({}, [SaveFailed(Str)])
+save_settings! : Config.Setup => Try({}, [SaveFailed(Str)])
 save_settings! = |answers| {
 	text =
 		match read!() {
@@ -36,7 +36,7 @@ save_settings! = |answers| {
 }
 
 ## `/tools`' answers. Without a file, starts from the template.
-save_permissions! : Session.Permissions => Try({}, [SaveFailed(Str)])
+save_permissions! : Tools.Permissions => Try({}, [SaveFailed(Str)])
 save_permissions! = |permissions| {
 	text =
 		match read!() {

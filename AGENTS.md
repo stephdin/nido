@@ -48,14 +48,14 @@ src/
       RunCommand.roc    plus Outcome and timeout_ms
   config/               nido.conf as text; pure
     KeyValue.roc        the line format: parse, get, set
-    Config.roc          the keys: Settings (shaped like the file), Error, parse, with_*
+    Config.roc          nido.conf as types: Display, Setup, Settings, Save (the port), Error, parse, with_*
     default.conf        the template written on first start (embedded)
   adapters/             effects only: each exports its finished port, built with basic-cli
     HttpTransport.roc   client: a Transport.Client for a URL
     Files.roc           port: Tools.Files
     Shell.roc           detect!: Tools.Shell for the shell found
     Clock.roc           port: Session.Clock
-    ConfigFile.roc      load! and save: Session.Save
+    ConfigFile.roc      load! and save: Config.Save
   cli/                  driving side: the terminal interface
     Repl.roc            the `› ` loop and its commands
     Start.roc           start-up: connect, preferred model or picker, load
@@ -75,7 +75,7 @@ Dependencies point inward: `cli/` → `agent/` → `llm/`; `config/` → `agent/
 ## Rules
 
 - **Pure core.** `llm/`, `agent/` and `config/` never import `pf.*`. Effects go through ports (records of `!` functions) and stay tiny; logic lives in pure functions.
-- **Ports.** A port is defined by the module that uses it (`Transport.Client` in `llm/`, `Tools.Files` and `Session.Clock` in `agent/`); its adapter lives in `adapters/` and exports it finished (`Files.port`), so `main.roc` only plugs them in. A new port goes into `Session.Ports` as one field.
+- **Ports.** A port is a record of `!` functions declared by the inner module that owns the effect (`Transport.Client` in `llm/`, `Tools.Files` and `Session.Clock` in `agent/`, `Config.Save` in `config/`); its adapter lives in `adapters/` and exports it finished (`Files.port`), so `main.roc` only plugs them in. The app's ports live in `Session.Ports` as one field each; `Config.Save` is passed beside it.
 - **Boundaries.** Only `main.roc` imports `adapters/`. `cli/` talks to the core only through `Session` and `Server` (plus `llm/` and `agent/` types for display), and never decides anything: progress comes as `Session.AskEvent` / `Server.WaitEvent`, which `ChatView`, `ToolView` and `View` render.
 - **Shape.** Export only what other modules use; tests in the same file can call private helpers. File layout: imports, a short `##` module doc, the exported block, private helpers, then `# Tests` at the end (test helpers included, with `#` comments). `##` documents the definition below it, exported or not, in one or two lines that say what the name doesn't; `#` is a note inside a body. Lines stay within 100 columns; a record with three or more fields goes one field per line (a test fixture may be long).
 - **Tests.** Test pure functions with `expect`. An `expect` can't call an effectful function, not even with a fake port.
@@ -103,6 +103,7 @@ Dependencies point inward: `cli/` → `agent/` → `llm/`; `config/` → `agent/
 ## Reference
 
 - [docs/behavior.md](docs/behavior.md) — what nido does, string by string: start-up, setup, picker, turns, approval, commands, slash commands, configuration. Read it before changing user-facing behavior.
+- [docs/architecture.md](docs/architecture.md) — the shape of the code, its vocabulary and its voice. Read it before adding a module, a type or a message.
 - [docs/llama-cpp.md](docs/llama-cpp.md) — the llama.cpp server API nido depends on.
 - [docs/roadmap.md](docs/roadmap.md) — what's planned and open questions.
 - [docs/roc-0.1.md](docs/roc-0.1.md) — environment, basic-cli 0.29.0 APIs, verified Roc 0.1.0 syntax.
