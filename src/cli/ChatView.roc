@@ -1,15 +1,14 @@
 import ./Ansi
+import ./ToolView
 import ./View
 import ../agent/Session
-import ../agent/Tools
-import ../agent/tools/RunCommand
 import ../llm/Chat
 
 ## What nido prints while the model answers: the status line, the streamed
-## text, tool calls and the usage line. Pure. Like everything nido prints,
-## each block (reasoning, answer, a step's tool calls, the usage line) starts
-## with a blank line and ends at the start of a line; a status line stands
-## where the next block's first line will be.
+## text and the usage line; `ToolView` prints the tool calls. Pure. Like
+## everything nido prints, each block (reasoning, answer, a step's tool calls,
+## the usage line) starts with a blank line and ends at the start of a line;
+## a status line stands where the next block's first line will be.
 ChatView :: [].{
 
 	## What `/setup` changes here. `statistics` shows the usage line after an answer.
@@ -30,52 +29,13 @@ ChatView :: [].{
 					Full => finish(reply)
 					Collapsed => collapsed_finish(reply)
 				}
-			# The note follows on the same line, except for commands, which show output.
-			Ran(Run(command)) => "${ran(Run(command))}\n"
-			Ran(action) => ran(action)
-			Performed(Run(_), _) => ""
-			Performed(_, note) => "  ${Ansi.dim(note)}\n"
-			Refused(call, message) => "${refused(call)}\n  ${Ansi.dim(message)}\n"
-			Skipped(call) => "${skipped(call)}\n"
-			Command(Running(progress)) => running(progress)
-			Command(Finished(outcome)) => finished(outcome)
+			Ran(action) => ToolView.ran(action)
+			Performed(action, note) => ToolView.performed(action, note)
+			Refused(call, message) => ToolView.refused(call, message)
+			Skipped(call) => ToolView.skipped(call)
+			Command(Running(progress)) => ToolView.running(progress)
+			Command(Finished(outcome)) => ToolView.finished(outcome)
 		}
-
-	## A change to approve: what it does, then the start of the content.
-	preview : Tools.Action -> Str
-	preview = |action|
-		match action {
-			Write(w) => {
-				size =
-					match w.existing {
-						New => "new file, ${lines_text(w.lines)}"
-						Replaces(file) => "${lines_text(w.lines)}, replaces ${file.lines.to_str()}"
-					}
-				header = "${View.accent("› write")} ${w.path}  ${Ansi.dim("(${size})")}"
-				Str.join_with([header].concat(numbered(w.content, w.lines)), "\n").concat("\n")
-			}
-			Edit(e) => {
-				places = if (e.count > 1) "  ${Ansi.dim("(${e.count.to_str()} places)")}" else ""
-				header = "${View.accent("› edit")} ${e.path}:${e.line.to_str()}${places}"
-				lines = [header].concat(marked(e.old_text, "-", Ansi.red)).concat(marked(e.new_text, "+", Ansi.green))
-				Str.join_with(lines, "\n").concat("\n")
-			}
-			Run(command) => {
-				lines = Str.split_on(Str.replace_each(command, "\r\n", "\n"), "\n")
-				first = lines.first() ?? ""
-				rest = lines.drop_first(1).map(|line| "      ${line}")
-				Str.join_with(["${View.accent("› run")}  ${first}"].concat(rest), "\n").concat("\n")
-			}
-			_ => "${ran(action)}\n"
-		}
-
-	## The question after a preview; the answer is typed after it.
-	approve_prompt : Str
-	approve_prompt = "${View.accent("allow?")} ${Ansi.dim("y yes · n no · a always (this session)")} "
-
-	## After n: the reason goes to the model.
-	why_prompt : Str
-	why_prompt = "${View.accent("why?")} ${Ansi.dim("(Enter to skip)")} "
 
 	## One dim line after the answer, as a block: tokens read and generated,
 	## the generation speed, the turn's time and the context in use.
@@ -119,7 +79,7 @@ streamed = |before, d, progress| {
 		text = if (blank(after)) "" else delta(before, d)
 		text.concat(tool_status(before, after))
 	} else if blank(after) {
-		status_line(phase(progress))
+		View.status_line(phase(progress))
 	} else {
 		delta(before, d)
 	}
@@ -135,7 +95,7 @@ tool_status = |before, after| {
 			Ok(call) if !call.name.is_empty() => ["writing a tool call", call.name, size(call.arguments.count_utf8_bytes())]
 			_ => ["writing a tool call"]
 		}
-	separator.concat(status_line(Str.join_with(parts, " · ")))
+	separator.concat(View.status_line(Str.join_with(parts, " · ")))
 }
 
 ## Until the answer starts, the status line, then one line counting the
@@ -151,13 +111,13 @@ collapsed = |before, ev, thought| {
 		text.concat(tool_status(before, { ..after, reasoning: "" }))
 	} else if has_text(after.content) {
 		starts = !has_text(before.content)
-		summary = if (reasoned and starts) status_line(thought_line("thought", thought)) else ""
+		summary = if (reasoned and starts) View.status_line(thought_line("thought", thought)) else ""
 		summary.concat(added(before.content, after.reasoning, ev.delta.content, |text| text))
 	} else if reasoned {
 		verb = if (ev.timings.is_ok()) "thought" else "thinking"
-		status_line(thought_line(verb, thought))
+		View.status_line(thought_line(verb, thought))
 	} else {
-		status_line(phase(ev.progress))
+		View.status_line(phase(ev.progress))
 	}
 }
 
@@ -210,134 +170,6 @@ collapsed_finish = |reply|
 		finish(reply)
 	}
 
-## A call that runs without asking: `› reading src/main.roc`, the verb in the accent color.
-ran : Tools.Action -> Str
-ran = |action| {
-	detail =
-		match action {
-			Read(path) | Listing(path) | Run(path) => path
-			Write(w) => w.path
-			Edit(e) => e.path
-		}
-	doing = Tools.find(Tools.name(action)).map_ok(|tool| tool.doing) ?? Tools.name(action)
-	tool_line(doing, detail)
-}
-
-## A call that can't run, as the model sent it: `› write nido.conf`.
-refused : Chat.ToolCall -> Str
-refused = |call| {
-	s = Tools.summary(call)
-	tool_line(verb_of(s.tool), s.detail)
-}
-
-## A call not run because the user denied an earlier one: `› skipped write a.roc`, dim.
-skipped : Chat.ToolCall -> Str
-skipped = |call| {
-	s = Tools.summary(call)
-	Ansi.dim("› skipped ${verb_of(s.tool)} ${s.detail}")
-}
-
-## The verb for a tool the model called, or its name if nido doesn't know it.
-verb_of : Str -> Str
-verb_of = |name| Tools.find(name).map_ok(|tool| tool.verb) ?? name
-
-## The status line while a command runs: `running · 47s · Compiling src/main.roc…`.
-running : { ms : U64, output : Str } -> Str
-running = |{ ms, output }| {
-	seconds = "${(ms // 1000).to_str()}s"
-	parts =
-		match last_lines(output, 1) {
-			[line] => ["running", seconds, shortened(line, 60)]
-			_ => ["running", seconds]
-		}
-	status_line(Str.join_with(parts, " · "))
-}
-
-## After a command: its last lines dimmed, and how it ended unless with exit code 0.
-finished : RunCommand.Outcome -> Str
-finished = |outcome| {
-	(output, ending) =
-		match outcome {
-			Ok({ status: Exited(0), output: o }) => (o, [])
-			Ok({ status: Exited(code), output: o }) => (o, ["exit code ${code.to_str()}"])
-			Ok({ status: Signaled(signal), output: o }) => (o, ["killed by signal ${signal.to_str()}"])
-			Err(TimedOut(o)) => (o, ["stopped after ${(RunCommand.timeout_ms // 60000).to_str()} minutes"])
-			Err(Stopped(o)) => (o, [])
-			Err(Failed(message)) => ("", ["could not run: ${message}"])
-		}
-	lines = last_lines(output, finished_lines).concat(ending).map(|line| Ansi.dim("  ${shortened(line, 120)}"))
-	Ansi.clear_line.concat(lines.map(|line| "${line}\n") |> Str.join_with(""))
-}
-
-finished_lines : U64
-finished_lines = 5
-
-## The last `n` lines with text, trimmed at the end.
-last_lines : Str, U64 -> List(Str)
-last_lines = |output, n| {
-	lines = Str.split_on(Str.replace_each(output, "\r\n", "\n"), "\n").map(|line| line.trim_end()).keep_if(|line| !line.is_empty())
-	if (lines.len() > n) lines.drop_first(lines.len() - n) else lines
-}
-
-## At most `max` bytes, cut at a character, with `…` if cut.
-shortened : Str, U64 -> Str
-shortened = |text, max|
-	if text.count_utf8_bytes() <= max {
-		text
-	} else {
-		"${Str.from_utf8_lossy(text.to_utf8().take_first(max)).drop_suffix("\u(fffd)")}…"
-	}
-
-tool_line : Str, Str -> Str
-tool_line = |verb, detail| "${View.accent("› ${verb}")} ${detail}"
-
-## The first `preview_lines` lines, numbered, and how many more there are.
-numbered : Str, U64 -> List(Str)
-numbered = |content, count| {
-	if count == 0 {
-		return [Ansi.dim("  (empty file)")]
-	}
-	shown = Str.split_on(Str.replace_each(content, "\r\n", "\n"), "\n").take_first(min(count, preview_lines))
-	width = shown.len().to_str().count_utf8_bytes()
-	var $lines = []
-	var $n = 0.U64
-	for line in shown {
-		$n = $n + 1
-		number = Str.repeat(" ", width - $n.to_str().count_utf8_bytes()).concat($n.to_str())
-		$lines = $lines.append("  ${Ansi.dim(number)}  ${line}")
-	}
-	if count > preview_lines {
-		rest = count - preview_lines
-		$lines = $lines.append(Ansi.dim("  … ${lines_text(rest)} more"))
-	}
-	$lines
-}
-
-## The removed or added lines of an edit, each after `sign`, colored; at most
-## `preview_lines`. Empty text (a deletion's new text) shows nothing.
-marked : Str, Str, (Str -> Str) -> List(Str)
-marked = |text, sign, color| {
-	if text.is_empty() {
-		return []
-	}
-	all = Str.split_on(Str.replace_each(text, "\r\n", "\n").drop_suffix("\n"), "\n")
-	shown = all.take_first(preview_lines).map(|line| "  ${color("${sign} ${line}")}")
-	if all.len() > preview_lines {
-		shown.append(Ansi.dim("  … ${lines_text(all.len() - preview_lines)} more"))
-	} else {
-		shown
-	}
-}
-
-preview_lines : U64
-preview_lines = 10
-
-min : U64, U64 -> U64
-min = |a, b| if (a < b) a else b
-
-lines_text : U64 -> Str
-lines_text = |n| if (n == 1) "1 line" else "${n.to_str()} lines"
-
 ## `840 B`, `3.2 kB`.
 size : U64 -> Str
 size = |bytes| if (bytes < 1000) "${bytes.to_str()} B" else "${tokens(bytes).drop_suffix("k")} kB"
@@ -348,10 +180,6 @@ blank = |reply| !has_text(reply.reasoning) and !has_text(reply.content)
 ## More than whitespace.
 has_text : Str -> Bool
 has_text = |text| !text.trim().is_empty()
-
-## Replaces the line the cursor is on with dim text.
-status_line : Str -> Str
-status_line = |text| Ansi.clear_line.concat(Ansi.dim(text))
 
 ## The new visible part of one kind of text once `piece` is added to `old`.
 ## If the `other` kind has text, a blank line separates them.
@@ -531,81 +359,15 @@ expect {
 	folded(before, no_text, Ok({ cached: 0, prompt: 9, prompt_ms: 1.0, generated: 40, generated_ms: 1.0 }), { tokens: 5, ms: 3100 }) == "${Ansi.clear_line}${Ansi.dim("thought for 3s · 5 tokens")}"
 }
 
-# Tool calls
-
-expect ran(Read("src/main.roc")) == "${View.accent("› reading")} src/main.roc"
-
-# The note follows on the same line; commands end it at once.
-expect ChatView.event(Full, Ran(Listing("."))) == "${View.accent("› listing")} ."
-
-expect ChatView.event(Full, Performed(Listing("."), "9 entries")) == "  ${Ansi.dim("9 entries")}\n"
-
-expect ChatView.event(Full, Ran(Run("ls"))) == "${View.accent("› running")} ls\n"
-
-expect ChatView.event(Full, Performed(Run("ls"), "")) == ""
-
-expect
-	ChatView.event(Full, Refused({ id: "c1", name: "write_file", arguments: "{\"path\":\"nido.conf\"}" }, "Path not allowed."))
-		== "${View.accent("› write")} nido.conf\n  ${Ansi.dim("Path not allowed.")}\n"
-
-expect ChatView.event(Full, Skipped({ id: "c2", name: "write_file", arguments: "{\"path\":\"b.roc\"}" })) == "${Ansi.dim("› skipped write b.roc")}\n"
-
-# A refused call shows the plain verb, whatever the tool; an unknown tool its name.
-expect refused({ id: "c1", name: "read_file", arguments: "{\"path\":\"../x\"}" }) == "${View.accent("› read")} ../x"
-
-expect ran(Write({ path: "a.roc", content: "", lines: 0, existing: New })) == "${View.accent("› writing")} a.roc"
-
-expect skipped({ id: "c2", name: "search", arguments: "todo" }) == Ansi.dim("› skipped search todo")
-
-# Previews
-
-write = |content, lines, existing| Write({ path: "a.roc", content, lines, existing })
-
-expect
-	ChatView.preview(write("x = 1\n", 1, New))
-		== "${View.accent("› write")} a.roc  ${Ansi.dim("(new file, 1 line)")}\n  ${Ansi.dim("1")}  x = 1\n"
-
-expect
-	ChatView.preview(write("", 0, Replaces({ lines: 40, crlf: False })))
-		== "${View.accent("› write")} a.roc  ${Ansi.dim("(0 lines, replaces 40)")}\n${Ansi.dim("  (empty file)")}\n"
-
-# Ten lines numbered, padded to the widest number, then how many more.
-expect {
-	content = Str.join_with(["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"], "\n")
-	shown = Str.split_on(ChatView.preview(write(content, 12, New)), "\n")
-	shown.get(1) == Ok("  ${Ansi.dim(" 1")}  a") and shown.get(10) == Ok("  ${Ansi.dim("10")}  j") and shown.get(11) == Ok(Ansi.dim("  … 2 lines more"))
-}
-
-# An edit: where, then the old lines in red and the new ones in green.
-expect
-	ChatView.preview(Edit({ path: "a.roc", old_text: "x = 1\n", new_text: "x = 2\ny = 3", line: 58, count: 1, text: "" }))
-		== "${View.accent("› edit")} a.roc:58\n  ${Ansi.red("- x = 1")}\n  ${Ansi.green("+ x = 2")}\n  ${Ansi.green("+ y = 3")}\n"
-
-expect
-	ChatView.preview(Edit({ path: "a.roc", old_text: "foo", new_text: "", line: 3, count: 5, text: "" }))
-		== "${View.accent("› edit")} a.roc:3  ${Ansi.dim("(5 places)")}\n  ${Ansi.red("- foo")}\n"
-
-expect ChatView.preview(Run("roc test src/main.roc")) == "${View.accent("› run")}  roc test src/main.roc\n"
-
-expect ChatView.preview(Run("cd src\nls")) == "${View.accent("› run")}  cd src\n      ls\n"
-
-# Commands
-
-expect ChatView.event(Full, Command(Running({ ms: 47200, output: "a\nCompiling src/main.roc\n\n" }))) == "${Ansi.clear_line}${Ansi.dim("running · 47s · Compiling src/main.roc")}"
-
-expect ChatView.event(Full, Command(Running({ ms: 3000, output: "" }))) == "${Ansi.clear_line}${Ansi.dim("running · 3s")}"
-
-expect
-	ChatView.event(Full, Command(Finished(Ok({ status: Exited(1), output: "1\n2\n3\n4\n5\n6\n" }))))
-		== Ansi.clear_line.concat(["2", "3", "4", "5", "6", "exit code 1"].map(|l| "${Ansi.dim("  ${l}")}\n") |> Str.join_with(""))
-
-expect ChatView.event(Full, Command(Finished(Ok({ status: Exited(0), output: "" })))) == Ansi.clear_line
-
-expect shortened("abcdef", 3) == "abc…"
-
+# The size of a streaming tool call.
 expect size(999) == "999 B"
 
 expect size(3249) == "3.2 kB"
+
+# Tool calls come from ToolView.
+expect ChatView.event(Full, Ran(Listing("."))) == ToolView.ran(Listing("."))
+
+expect ChatView.event(Full, Command(Running({ ms: 3000, output: "" }))) == ToolView.running({ ms: 3000, output: "" })
 
 # Usage
 

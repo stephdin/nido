@@ -1,0 +1,267 @@
+import ./Ansi
+import ./View
+import ../agent/Tools
+import ../agent/tools/RunCommand
+import ../llm/Chat
+
+## What nido prints for tool calls: a line per call, the preview and the
+## question before a change, and a command's progress and last lines. Pure.
+ToolView :: [].{
+
+	## A call that runs without asking: `› reading src/main.roc`. Its note
+	## follows on the same line, except for commands, which show their output.
+	ran : Tools.Action -> Str
+	ran = |action|
+		match action {
+			Run(_) => "${doing(action)}\n"
+			_ => doing(action)
+		}
+
+	## How a call went, after `ran` or the approval question; none for commands.
+	performed : Tools.Action, Str -> Str
+	performed = |action, note|
+		match action {
+			Run(_) => ""
+			_ => "  ${Ansi.dim(note)}\n"
+		}
+
+	## A call that can't run, as the model sent it, and the message it gets.
+	refused : Chat.ToolCall, Str -> Str
+	refused = |call, message| {
+		s = Tools.summary(call)
+		"${tool_line(verb(s.tool), s.detail)}\n  ${Ansi.dim(message)}\n"
+	}
+
+	## A call not run because the user denied an earlier one: `› skipped write a.roc`, dim.
+	skipped : Chat.ToolCall -> Str
+	skipped = |call| {
+		s = Tools.summary(call)
+		"${Ansi.dim("› skipped ${verb(s.tool)} ${s.detail}")}\n"
+	}
+
+	## The status line while a command runs: `running · 47s · Compiling src/main.roc…`.
+	running : { ms : U64, output : Str } -> Str
+	running = |{ ms, output }| {
+		seconds = "${(ms // 1000).to_str()}s"
+		parts =
+			match last_lines(output, 1) {
+				[line] => ["running", seconds, shortened(line, 60)]
+				_ => ["running", seconds]
+			}
+		View.status_line(Str.join_with(parts, " · "))
+	}
+
+	## After a command: its last lines dimmed, and how it ended unless with exit code 0.
+	finished : RunCommand.Outcome -> Str
+	finished = |outcome| {
+		(output, ending) =
+			match outcome {
+				Ok({ status: Exited(0), output: o }) => (o, [])
+				Ok({ status: Exited(code), output: o }) => (o, ["exit code ${code.to_str()}"])
+				Ok({ status: Signaled(signal), output: o }) => (o, ["killed by signal ${signal.to_str()}"])
+				Err(TimedOut(o)) => (o, ["stopped after ${(RunCommand.timeout_ms // 60000).to_str()} minutes"])
+				Err(Stopped(o)) => (o, [])
+				Err(Failed(message)) => ("", ["could not run: ${message}"])
+			}
+		lines = last_lines(output, finished_lines).concat(ending).map(|line| Ansi.dim("  ${shortened(line, 120)}"))
+		Ansi.clear_line.concat(lines.map(|line| "${line}\n") |> Str.join_with(""))
+	}
+
+	## A change to approve: what it does, then the start of the content.
+	preview : Tools.Action -> Str
+	preview = |action|
+		match action {
+			Write(w) => {
+				size =
+					match w.existing {
+						New => "new file, ${lines_text(w.lines)}"
+						Replaces(file) => "${lines_text(w.lines)}, replaces ${file.lines.to_str()}"
+					}
+				header = "${View.accent("› write")} ${w.path}  ${Ansi.dim("(${size})")}"
+				Str.join_with([header].concat(numbered(w.content, w.lines)), "\n").concat("\n")
+			}
+			Edit(e) => {
+				places = if (e.count > 1) "  ${Ansi.dim("(${e.count.to_str()} places)")}" else ""
+				header = "${View.accent("› edit")} ${e.path}:${e.line.to_str()}${places}"
+				lines = [header].concat(marked(e.old_text, "-", Ansi.red)).concat(marked(e.new_text, "+", Ansi.green))
+				Str.join_with(lines, "\n").concat("\n")
+			}
+			Run(command) => {
+				lines = Str.split_on(Str.replace_each(command, "\r\n", "\n"), "\n")
+				first = lines.first() ?? ""
+				rest = lines.drop_first(1).map(|line| "      ${line}")
+				Str.join_with(["${View.accent("› run")}  ${first}"].concat(rest), "\n").concat("\n")
+			}
+			_ => "${doing(action)}\n"
+		}
+
+	## The question after a preview; the answer is typed after it.
+	approve_prompt : Str
+	approve_prompt = "${View.accent("allow?")} ${Ansi.dim("y yes · n no · a always (this session)")} "
+
+	## After n: the reason goes to the model.
+	why_prompt : Str
+	why_prompt = "${View.accent("why?")} ${Ansi.dim("(Enter to skip)")} "
+}
+
+## `› reading src/main.roc`, the verb in the accent color.
+doing : Tools.Action -> Str
+doing = |action| {
+	detail =
+		match action {
+			Read(path) | Listing(path) | Run(path) => path
+			Write(w) => w.path
+			Edit(e) => e.path
+		}
+	name = Tools.name(action)
+	tool_line(Tools.find(name).map_ok(|tool| tool.doing) ?? name, detail)
+}
+
+## The verb for a tool the model called, or its name if nido doesn't know it.
+verb : Str -> Str
+verb = |name| Tools.find(name).map_ok(|tool| tool.verb) ?? name
+
+tool_line : Str, Str -> Str
+tool_line = |word, detail| "${View.accent("› ${word}")} ${detail}"
+
+finished_lines : U64
+finished_lines = 5
+
+## The last `n` lines with text, trimmed at the end.
+last_lines : Str, U64 -> List(Str)
+last_lines = |output, n| {
+	lines = Str.split_on(Str.replace_each(output, "\r\n", "\n"), "\n").map(|line| line.trim_end()).keep_if(|line| !line.is_empty())
+	if (lines.len() > n) lines.drop_first(lines.len() - n) else lines
+}
+
+## At most `max` bytes, cut at a character, with `…` if cut.
+shortened : Str, U64 -> Str
+shortened = |text, max|
+	if text.count_utf8_bytes() <= max {
+		text
+	} else {
+		"${Str.from_utf8_lossy(text.to_utf8().take_first(max)).drop_suffix("\u(fffd)")}…"
+	}
+
+## The first `preview_lines` lines, numbered, and how many more there are.
+numbered : Str, U64 -> List(Str)
+numbered = |content, count| {
+	if count == 0 {
+		return [Ansi.dim("  (empty file)")]
+	}
+	shown = Str.split_on(Str.replace_each(content, "\r\n", "\n"), "\n").take_first(min(count, preview_lines))
+	width = shown.len().to_str().count_utf8_bytes()
+	var $lines = []
+	var $n = 0.U64
+	for line in shown {
+		$n = $n + 1
+		number = Str.repeat(" ", width - $n.to_str().count_utf8_bytes()).concat($n.to_str())
+		$lines = $lines.append("  ${Ansi.dim(number)}  ${line}")
+	}
+	if count > preview_lines {
+		rest = count - preview_lines
+		$lines = $lines.append(Ansi.dim("  … ${lines_text(rest)} more"))
+	}
+	$lines
+}
+
+## The removed or added lines of an edit, each after `sign`, colored; at most
+## `preview_lines`. Empty text (a deletion's new text) shows nothing.
+marked : Str, Str, (Str -> Str) -> List(Str)
+marked = |text, sign, color| {
+	if text.is_empty() {
+		return []
+	}
+	all = Str.split_on(Str.replace_each(text, "\r\n", "\n").drop_suffix("\n"), "\n")
+	shown = all.take_first(preview_lines).map(|line| "  ${color("${sign} ${line}")}")
+	if all.len() > preview_lines {
+		shown.append(Ansi.dim("  … ${lines_text(all.len() - preview_lines)} more"))
+	} else {
+		shown
+	}
+}
+
+preview_lines : U64
+preview_lines = 10
+
+min : U64, U64 -> U64
+min = |a, b| if (a < b) a else b
+
+lines_text : U64 -> Str
+lines_text = |n| if (n == 1) "1 line" else "${n.to_str()} lines"
+
+# Tests
+
+# Calls run without asking: the note follows on the same line; commands end it at once.
+
+expect ToolView.ran(Read("src/main.roc")) == "${View.accent("› reading")} src/main.roc"
+
+expect ToolView.ran(Listing(".")) == "${View.accent("› listing")} ."
+
+expect ToolView.ran(Write({ path: "a.roc", content: "", lines: 0, existing: New })) == "${View.accent("› writing")} a.roc"
+
+expect ToolView.performed(Listing("."), "9 entries") == "  ${Ansi.dim("9 entries")}\n"
+
+expect ToolView.ran(Run("ls")) == "${View.accent("› running")} ls\n"
+
+expect ToolView.performed(Run("ls"), "") == ""
+
+# Calls that can't run or are skipped show the plain verb; an unknown tool its name.
+
+expect
+	ToolView.refused({ id: "c1", name: "write_file", arguments: "{\"path\":\"nido.conf\"}" }, "Path not allowed.")
+		== "${View.accent("› write")} nido.conf\n  ${Ansi.dim("Path not allowed.")}\n"
+
+expect
+	ToolView.refused({ id: "c1", name: "read_file", arguments: "{\"path\":\"../x\"}" }, "Path not allowed.")
+		== "${View.accent("› read")} ../x\n  ${Ansi.dim("Path not allowed.")}\n"
+
+expect ToolView.skipped({ id: "c2", name: "write_file", arguments: "{\"path\":\"b.roc\"}" }) == "${Ansi.dim("› skipped write b.roc")}\n"
+
+expect ToolView.skipped({ id: "c2", name: "search", arguments: "todo" }) == "${Ansi.dim("› skipped search todo")}\n"
+
+# Previews
+
+write = |content, lines, existing| Write({ path: "a.roc", content, lines, existing })
+
+expect
+	ToolView.preview(write("x = 1\n", 1, New))
+		== "${View.accent("› write")} a.roc  ${Ansi.dim("(new file, 1 line)")}\n  ${Ansi.dim("1")}  x = 1\n"
+
+expect
+	ToolView.preview(write("", 0, Replaces({ lines: 40, crlf: False })))
+		== "${View.accent("› write")} a.roc  ${Ansi.dim("(0 lines, replaces 40)")}\n${Ansi.dim("  (empty file)")}\n"
+
+# Ten lines numbered, padded to the widest number, then how many more.
+expect {
+	content = Str.join_with(["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"], "\n")
+	shown = Str.split_on(ToolView.preview(write(content, 12, New)), "\n")
+	shown.get(1) == Ok("  ${Ansi.dim(" 1")}  a") and shown.get(10) == Ok("  ${Ansi.dim("10")}  j") and shown.get(11) == Ok(Ansi.dim("  … 2 lines more"))
+}
+
+# An edit: where, then the old lines in red and the new ones in green.
+expect
+	ToolView.preview(Edit({ path: "a.roc", old_text: "x = 1\n", new_text: "x = 2\ny = 3", line: 58, count: 1, text: "" }))
+		== "${View.accent("› edit")} a.roc:58\n  ${Ansi.red("- x = 1")}\n  ${Ansi.green("+ x = 2")}\n  ${Ansi.green("+ y = 3")}\n"
+
+expect
+	ToolView.preview(Edit({ path: "a.roc", old_text: "foo", new_text: "", line: 3, count: 5, text: "" }))
+		== "${View.accent("› edit")} a.roc:3  ${Ansi.dim("(5 places)")}\n  ${Ansi.red("- foo")}\n"
+
+expect ToolView.preview(Run("roc test src/main.roc")) == "${View.accent("› run")}  roc test src/main.roc\n"
+
+expect ToolView.preview(Run("cd src\nls")) == "${View.accent("› run")}  cd src\n      ls\n"
+
+# Commands
+
+expect ToolView.running({ ms: 47200, output: "a\nCompiling src/main.roc\n\n" }) == "${Ansi.clear_line}${Ansi.dim("running · 47s · Compiling src/main.roc")}"
+
+expect ToolView.running({ ms: 3000, output: "" }) == "${Ansi.clear_line}${Ansi.dim("running · 3s")}"
+
+expect
+	ToolView.finished(Ok({ status: Exited(1), output: "1\n2\n3\n4\n5\n6\n" }))
+		== Ansi.clear_line.concat(["2", "3", "4", "5", "6", "exit code 1"].map(|l| "${Ansi.dim("  ${l}")}\n") |> Str.join_with(""))
+
+expect ToolView.finished(Ok({ status: Exited(0), output: "" })) == Ansi.clear_line
+
+expect shortened("abcdef", 3) == "abc…"

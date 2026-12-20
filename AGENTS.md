@@ -49,8 +49,9 @@ src/
     Clock.roc           Session.Ports.now!, ms!, sleep! (basic-cli Utc, Sleep)
   cli/                  driving side: the terminal interface
     Ansi.roc            escape codes
-    View.roc            text for start-up, the picker, commands and errors; pure
-    ChatView.roc        text while the model answers (ChatView.event for AskEvents), previews and the approval question, Display; pure
+    View.roc            text for start-up, the picker, commands and errors, plus accent, block and status_line; pure
+    ChatView.roc        text while the model answers: ChatView.event for AskEvents (the stream, collapsed thinking), the usage line, Display; pure
+    ToolView.roc        text for tool calls: ran, performed, refused, skipped, a command's progress and last lines, previews and the approval question; pure
     Start.roc           start-up: connect, preferred model or picker, load
     Setup.roc           first! and change! (/setup): url, statistics, thinking; permissions! (/tools); saves at the end
     Picker.roc          pick!: the numbered list and the `model › ` prompt
@@ -63,11 +64,11 @@ Dependencies point inward: `cli/` → `agent/` → `llm/`; `config/` → `agent/
 Rules:
 - `llm/`, `agent/` and `config/` never import `pf.*`. Effects go through ports (records of `!` functions) and stay tiny; logic lives in pure functions.
 - A port is defined by the module that uses it (`Transport.Client` in `llm/`, `Tools.Files` and `now!` in `agent/`); its adapter lives in `adapters/`. A new port (e.g. `approve!`) goes into `Session.Ports`.
-- Only `main.roc` imports `adapters/`. `cli/` talks to the core only through `Session`, `Server` and `Input` (plus `llm/` and `agent/` types for display), and never decides anything: progress comes as `Session.AskEvent` / `Server.WaitEvent`, which `ChatView` / `View` render.
+- Only `main.roc` imports `adapters/`. `cli/` talks to the core only through `Session`, `Server` and `Input` (plus `llm/` and `agent/` types for display), and never decides anything: progress comes as `Session.AskEvent` / `Server.WaitEvent`, which `ChatView`, `ToolView` and `View` render.
 - Export only what other modules use; tests in the same file can call private helpers.
 - Test pure functions with `expect`. An `expect` can't call an effectful function, not even with a fake port.
 - File layout: imports, a short `##` module doc, the exported block, private helpers, then `# Tests` at the end (test helpers included, with `#` comments). Doc comments are one or two lines and say what the name doesn't.
-- A new tool gets its own module in `agent/tools/` (`tool : Tool.Spec`, `parse`, `result`, `note`, all pure) and an entry in `Tools.all`; the config key, `/tools`, the definitions and the verbs follow from that. Then a case in `Tools.Action`, a branch each in `Tools.prepare!`, `Tools.perform!` and `Tools.name` (and `ChatView.ran` / `preview`), and its port function in `Tools.Files`. Tools that change files use `PathArg.check_writable`.
+- A new tool gets its own module in `agent/tools/` (`tool : Tool.Spec`, `parse`, `result`, `note`, all pure) and an entry in `Tools.all`; the config key, `/tools`, the definitions and the verbs follow from that. Then a case in `Tools.Action`, a branch each in `Tools.prepare!`, `Tools.perform!` and `Tools.name` (and `ToolView` for `doing` / `preview`), and its port function in `Tools.Files`. Tools that change files use `PathArg.check_writable`.
 - Errors are tags (`TransportErr(Str)`, `BadStatus(U16, Str)`, `LoadFailed(Str)`, ...). `View.error` turns them into text.
 - Spacing: every printed block (reasoning, answer, a step's tool calls, the usage line, a message like `Tools saved …`, the prompt) starts with one blank line and ends at the start of a line; nothing adds a blank line after itself. Print messages with `View.block(text)`; `View.prompt` brings its own blank line. Lines that belong together stay together (tool calls of one step, a preview and its question, a command and its last lines). A status line (`waiting…`, `loading…`, `checking…`) stands where the next block's first line goes, so whatever replaces it doesn't add another blank line; a turn that ends without text erases the status line and moves up one line (`Ansi.up`).
 - Tool results are always a sentence for the model, never empty. Paths must stay inside the project (no `..`, absolute paths, `~` or drive letters).

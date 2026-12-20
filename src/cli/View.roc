@@ -17,6 +17,10 @@ View :: [].{
 	block : Str -> Str
 	block = |text| "\n${text}\n"
 
+	## Replaces the line the cursor is on with dim text: `waiting…`, `loading…`.
+	status_line : Str -> Str
+	status_line = |text| Ansi.clear_line.concat(Ansi.dim(text))
+
 	## The name and a dim status line, no newline: the title or `not_connected` replaces it.
 	connecting : Str -> Str
 	connecting = |url| "${Ansi.bold("nido")}${dot}${Ansi.dim("connecting to ${host(url)}…")}"

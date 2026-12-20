@@ -1,7 +1,7 @@
 import pf.Signal
 import pf.Stdin
 import pf.Stdout
-import ./ChatView
+import ./ToolView
 import ../agent/Input
 import ../agent/Session
 import ../agent/Tools
@@ -14,9 +14,9 @@ Approve :: [].{
 	## Ctrl+C or Ctrl+D: `Stop`, also at the reason.
 	ask! : Tools.Action => [Allow, AllowAlways, Deny(Str), Stop]
 	ask! = |action| {
-		Stdout.write!(ChatView.preview(action)) ?? {}
+		Stdout.write!(ToolView.preview(action)) ?? {}
 		while True {
-			Stdout.write!(ChatView.approve_prompt) ?? {}
+			Stdout.write!(ToolView.approve_prompt) ?? {}
 			match Stdin.line!() {
 				Ok(line) => {
 					match Input.answer(line) {
@@ -43,7 +43,7 @@ Approve :: [].{
 
 ## The reason after n, for the model; Enter skips it.
 reason! = || {
-	Stdout.write!(ChatView.why_prompt) ?? {}
+	Stdout.write!(ToolView.why_prompt) ?? {}
 	match Stdin.line!() {
 		Ok(line) => Deny(line.trim())
 		Err(BadUtf8(_)) => Deny("")
