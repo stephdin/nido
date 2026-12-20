@@ -79,6 +79,9 @@ src/
     Shell.roc           detect!: Tools.Shell for the shell found
     Clock.roc           port: Session.Clock
     ConfigFile.roc      load! and save: Config.Save
+lint/                   the house rules a machine can check: `task lint`
+  main.roc              read every .roc file, print the problems
+  Lint.roc              the checks, pure
 ```
 
 ## Ports and boundaries
@@ -195,6 +198,10 @@ noticed, nowhere else.
   a record value that doesn't fit on one line. Test fixtures may be long.
 - Pure functions are tested with `expect`. An `expect` can't call an effectful
   function, not even with a fake port.
+
+`task lint` (part of `task check`) checks what a machine can: the rings and
+pure imports, line width, one-line record types, the module's `##` doc and
+retired words like "round". The rest of this page is for the reader.
 
 ## Adding a tool
 

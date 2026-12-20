@@ -14,7 +14,7 @@ Work only inside this repository. Don't read other projects or folders next to i
 
 ## Commands
 
-[Task](https://taskfile.dev): `task dev`, `task check`, `task test`, `task fmt`, `task build` (to `dist/nido.exe`), `task start`, `task clean`. Pass arguments after `--`.
+[Task](https://taskfile.dev): `task dev`, `task check` (type-check, then `task lint`), `task test`, `task fmt`, `task build` (to `dist/nido.exe`), `task start`, `task clean`. Pass arguments after `--`.
 
 A change is done when `task fmt`, `task check` and `task test` pass, new pure logic has its `expect`s, and the docs say what the code does.
 

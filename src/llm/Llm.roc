@@ -7,12 +7,8 @@ import ./Transport
 ## `Transport.Client` port.
 Llm :: [].{
 
-	## `tools` is a JSON array of tool definitions, or `""` for none.
-	Input : {
-		model : Str,
-		messages : List(Chat.Message),
-		tools : Str,
-	}
+	## What to ask the model.
+	Input : Chat.Input
 
 	## The reply, the server's timings, and whether Ctrl+C cut it off.
 	Completed : {

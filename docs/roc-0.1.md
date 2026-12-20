@@ -45,7 +45,12 @@ Most material online uses older syntax. Avoid `when ... is`, `List Str`, `f arg`
 - **Ports:** pass functions in a record and call them as `(ports.send!)(req)`; the parentheses are required.
 - **Strings:** no `"""` strings; use `Str.join_with(list, "\n")` (not `list.join_with`). `"\u(1b)"` escapes work. Interpolated values must already be `Str`.
 - **Records:** a one-field shorthand record needs a trailing comma: `{ path, }`. An annotated record parameter is closed: passing a record with more fields is a type error, so build one with just the fields.
-- **Reserved words:** `var` can't be a name (e.g. a loop variable).
+- **Reserved words:** `var`, `module` and `imports` can't be names (e.g. a loop variable).
+- **Characters:** `'{'`, `'\t'` are number literals, so `byte == '{'` works on a `U8` from `.to_utf8()`.
+- **`break` in a value:** a `match` branch of an assignment may end the loop: `line = match x { A => { break } ... }`.
+- **Defaults are inline only:** a record with defaults (`Http.send_streaming!(req, { idle_timeout: NoTimeout })`) must be written in the call; bound to a name first, it's missing the defaulted fields.
+- **`roc fmt`** puts a function type back on one line; give a long one a name (`Llm.OnEvent(state)`).
+- **Top-level code** outside a module's `.{ }` block reaches the block's items only qualified: `RunCommand.timeout_ms`.
 - **Builtins:** there is no `List.range`; `list.set(i, x)` returns a `Try`; `Str.repeat`, `.concat`, `Str.replace_each`, `Str.split_on`, `.contains`, `.keep_if`, `.take_first`, `.count_utf8_bytes()`, `U64.from_str` work. There is no `List.walk`; use a `for` loop.
 - **Numbers:** literals default to `Dec`, also in `var $n = 0` (so `$n.to_str()` isn't `"1"`; write `0.U64`); write `404.U16`, `0.U64` or `0.F64` where needed. `F64` has no `round`; use `x.round_to_u64_try()` (rounds) or `x.to_u64_wrap()` (truncates). `Dec` has `round` and `round_to`.
 - **basic-cli:** `IOErr` is nominal; compare with `err == NotFound`, describe with `err.to_str()`. `Path.type!` gives `IsFile` / `IsDir` / ...; `Path.list!` returns full paths, so get names with `Path.display(Path.filename(p) ?? p)`.

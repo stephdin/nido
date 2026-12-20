@@ -2,6 +2,7 @@ version: '3'
 
 vars:
   APP: src/main.roc
+  LINT: lint/main.roc
   BIN: dist/nido{{exeExt}}
 
 tasks:
@@ -17,19 +18,27 @@ tasks:
       - roc {{.APP}} {{.CLI_ARGS}}
 
   check:
-    desc: Type-check the app
+    desc: Type-check the app and the linter, then lint
     cmds:
       - roc check {{.APP}}
+      - roc check {{.LINT}}
+      - task: lint
+
+  lint:
+    desc: Check the house rules a machine can check
+    cmds:
+      - roc {{.LINT}}
 
   test:
-    desc: Run all expects in the app and the modules it imports
+    desc: Run all expects in the app, the linter and the modules they import
     cmds:
       - roc test {{.APP}}
+      - roc test {{.LINT}}
 
   fmt:
     desc: Format all Roc files
     cmds:
-      - roc fmt src
+      - roc fmt src lint
 
   build:
     desc: Build an optimized binary into dist/

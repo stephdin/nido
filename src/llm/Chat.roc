@@ -68,8 +68,15 @@ Chat :: [].{
 		timings : Try(Timings, [NoTimings]),
 	}
 
-	## `tools` is a JSON array of tool definitions, or `""` for none.
-	request : Str, { model : Str, messages : List(Message), tools : Str } -> Transport.Request
+	## What to ask the model. `tools` is a JSON array of tool definitions, or
+	## `""` for none.
+	Input : {
+		model : Str,
+		messages : List(Message),
+		tools : Str,
+	}
+
+	request : Str, Input -> Transport.Request
 	request = |base_url, { model, messages, tools }| {
 		messages_json = Str.join_with(messages.map(message_json), ",")
 		fields = [
@@ -184,6 +191,13 @@ TimingsJson : {
 	predicted_ms : F64,
 }
 
+## The OpenAI shape of a tool call: the name and arguments under `function`.
+CallJson : {
+	id : Str,
+	type : Str,
+	function : { name : Str, arguments : Str },
+}
+
 ## The fields differ per role, so each message is encoded on its own.
 message_json : Message -> Str
 message_json = |message|
@@ -200,8 +214,8 @@ message_json = |message|
 		Tool({ call_id, content }) => Json.to_str({ role: "tool", tool_call_id: call_id, content })
 	}
 
-## The OpenAI shape of a tool call: the name and arguments under `function`.
-call_json : ToolCall -> { id : Str, type : Str, function : { name : Str, arguments : Str } }
+## A tool call as the server expects it back.
+call_json : ToolCall -> CallJson
 call_json = |call| {
 	id: call.id,
 	type: "function",
