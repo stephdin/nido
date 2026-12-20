@@ -18,7 +18,7 @@ Start :: [].{
 				Ok(list) => list
 				Err(Interrupted) => return Err(Quit)
 				Err(err) => {
-					Stdout.line!(View.not_connected) ?? {}
+					Stdout.line!(View.nido) ?? {}
 					return failed!(err)
 				}
 			}
@@ -32,7 +32,7 @@ Start :: [].{
 					Err(Pick) => {
 						# The first time, the name replaces the connecting line.
 						if !$picked {
-							Stdout.write!(View.not_connected) ?? {}
+							Stdout.write!(View.nido) ?? {}
 						}
 						$picked = True
 						match Picker.pick!(ports, Err(None)) {

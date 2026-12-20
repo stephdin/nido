@@ -1,8 +1,7 @@
-import pf.Signal
 import pf.Stderr
-import pf.Stdin
 import pf.Stdout
 import ./Input
+import ./Read
 import ./View
 import ../agent/Server
 import ../agent/Session
@@ -24,22 +23,17 @@ Picker :: [].{
 
 		Stdout.line!(View.picker(models, current)) ?? {}
 		while True {
-			Stdout.write!(View.pick_prompt) ?? {}
-			match Stdin.line!() {
-				Ok(line) => {
-					match Input.choice(models, line) {
-						Chosen(m) => return Ok(m)
-						Empty if current.is_ok() => return Err(Cancelled)
-						Empty => {}
-						Invalid => Stdout.line!(View.not_listed) ?? {}
-					}
+			choice =
+				match Read.line!(View.pick_prompt) {
+					Typed(line) => Input.choice(models, line)
+					Garbled => Invalid
+					Interrupted | Closed => return Err(Quit)
 				}
-				Err(BadUtf8(_)) => Stdout.line!(View.not_listed) ?? {}
-				Err(Interrupted) => {
-					_ = Signal.poll!()
-					return Err(Quit)
-				}
-				Err(_) => return Err(Quit)
+			match choice {
+				Chosen(m) => return Ok(m)
+				Empty if current.is_ok() => return Err(Cancelled)
+				Empty => {}
+				Invalid => Stdout.line!(View.not_listed) ?? {}
 			}
 		}
 	}

@@ -1,10 +1,9 @@
-import pf.Signal
 import pf.Stderr
-import pf.Stdin
 import pf.Stdout
 import ./Ansi
 import ./Input
 import ./Picker
+import ./Read
 import ./Start
 import ./View
 import ../agent/Server
@@ -133,19 +132,13 @@ option! = |{ question, items }, current, prompt| {
 	}
 }
 
-## One line after `prompt`. Ctrl+C or Ctrl+D cancel.
+## One line after `prompt`. Ctrl+C, Ctrl+D or a garbled line cancel.
 read! : Str => Try(Str, [Cancelled])
-read! = |prompt| {
-	Stdout.write!(prompt) ?? {}
-	match Stdin.line!() {
-		Ok(line) => Ok(line)
-		Err(Interrupted) => {
-			_ = Signal.poll!()
-			Err(Cancelled)
-		}
-		Err(_) => Err(Cancelled)
+read! = |prompt|
+	match Read.line!(prompt) {
+		Typed(line) => Ok(line)
+		_ => Err(Cancelled)
 	}
-}
 
 ## The model to use on the new server: the current one if listed, else a pick.
 move! = |answered, current| {

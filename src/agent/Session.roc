@@ -96,33 +96,39 @@ Session :: [].{
 	## ended and the usage.
 	ask! = |active, conversation, prompt, on_event!| {
 		started = (active.ports.clock.ms!)()
-		ports = {
-			complete!: |history, tools| {
-				on_event!(Requested)
-				result = Llm.stream!(
-					active.ports.client,
-					{ model: active.model.id, messages: history, tools },
-					{ tokens: 0, since: Err(NotYet) },
-					|counted, before, event| {
-						now = (active.ports.clock.ms!)()
-						next = count(counted, event.delta, now)
-						on_event!(Streamed(before, event, thought(next, now)))
-						next
-					},
-				)
-				on_event!(Replied(received(result)))
-				result
-			},
-			prepare!: |call| Tools.prepare!(active.ports.files, call),
-			approve!: active.ports.approve!,
-			perform!: |action| Tools.perform!(active.ports.files, active.ports.shell, action, |event| on_event!(Command(event))),
-			on_tool!: |event| on_event!(event),
-		}
-
 		turn = { history: conversation.messages.append(User(prompt)), timings: [], allowed: conversation.allowed }
-		done = Agent.run!(ports, turn, conversation.permissions)?
+		done = Agent.run!(agent_ports(active, on_event!), turn, conversation.permissions)?
 		next = { ..conversation, messages: done.turn.history, allowed: done.turn.allowed }
 		Ok({ conversation: next, ending: done.ending, usage: usage(done.turn.timings, (active.ports.clock.ms!)() - started) })
+	}
+}
+
+## The loop's ports, built from the session's; each event goes to `on_event!`.
+## Unannotated: an `Agent.Ports` return annotation fails to unify the wider
+## `on_tool!` (`roc-0.1.md`); the call in `ask!` widens it instead.
+agent_ports = |active, on_event!| {
+	complete! = |history, tools| {
+		on_event!(Requested)
+		result = Llm.stream!(
+			active.ports.client,
+			{ model: active.model.id, messages: history, tools },
+			{ tokens: 0, since: Err(NotYet) },
+			|counted, before, event| {
+				now = (active.ports.clock.ms!)()
+				next = count(counted, event.delta, now)
+				on_event!(Streamed(before, event, thought(next, now)))
+				next
+			},
+		)
+		on_event!(Replied(received(result)))
+		result
+	}
+	{
+		complete!,
+		prepare!: |call| Tools.prepare!(active.ports.files, call),
+		approve!: active.ports.approve!,
+		perform!: |action| Tools.perform!(active.ports.files, active.ports.shell, action, |event| on_event!(Command(event))),
+		on_tool!: |event| on_event!(event),
 	}
 }
 

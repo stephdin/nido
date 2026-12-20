@@ -2,11 +2,12 @@ import pf.Env
 import pf.Path
 import pf.Signal
 import pf.Stderr
-import pf.Stdin
 import pf.Stdout
 import ./Ansi
 import ./ChatView
+import ./Input
 import ./Picker
+import ./Read
 import ./Setup
 import ./Start
 import ./View
@@ -53,49 +54,44 @@ Repl :: [].{
 		while True {
 			# A Ctrl+C left pending would interrupt the next read too.
 			_ = Signal.poll!()
-			Stdout.write!(View.prompt)?
-
-			match Stdin.line!().map_ok(Str.trim) {
-				Ok("/exit") => {
-					break
-				}
-				Err(Interrupted) | Err(EndOfInput) => {
+			match Read.line!(View.prompt) {
+				# Ctrl+C or Ctrl+D: leave quietly, on a new line.
+				Interrupted | Closed => {
 					Stdout.line!("")?
 					break
 				}
-				Ok("/help") => {
-					Stdout.write!(View.block(View.help))?
-				}
-				Ok("/model") => {
-					$active = switch!($active)?
-				}
-				Ok("/setup") => {
-					changed = Setup.change!($active, $display)
-					$active = changed.active
-					$display = changed.display
-				}
-				Ok("/new") => {
-					$conversation = Session.new_conversation!($active, $conversation.permissions)
-					Stdout.write!(Ansi.clear_screen)?
-					Stdout.line!(View.title({ model: $active.model, folder }))?
-				}
-				Ok("/tools") => {
-					match Setup.tools!($active, $conversation.permissions) {
-						Ok(permissions) => {
-							$conversation = Session.with_permissions($active, $conversation, permissions)
+				Garbled => {}
+				Typed(line) => {
+					match Input.command(line) {
+						Empty => {}
+						Quit => break
+						Help => Stdout.write!(View.block(View.help))?
+						Model => {
+							$active = switch!($active)?
 						}
-						Err(Cancelled) => {}
+						Setup => {
+							changed = Setup.change!($active, $display)
+							$active = changed.active
+							$display = changed.display
+						}
+						New => {
+							$conversation = Session.new_conversation!($active, $conversation.permissions)
+							Stdout.write!(Ansi.clear_screen)?
+							Stdout.line!(View.title({ model: $active.model, folder }))?
+						}
+						Tools => {
+							match Setup.tools!($active, $conversation.permissions) {
+								Ok(permissions) => {
+									$conversation = Session.with_permissions($active, $conversation, permissions)
+								}
+								Err(Cancelled) => {}
+							}
+						}
+						Unknown(command) => Stdout.write!(View.block(View.unknown_command(command)))?
+						Message(prompt) => {
+							$conversation = ask!($active, $display, $conversation, prompt)?
+						}
 					}
-				}
-				Ok("") => {}
-				Ok(command) if command.starts_with("/") and !command.contains(" ") => {
-					Stdout.write!(View.block(View.unknown_command(command)))?
-				}
-				Ok(prompt) => {
-					$conversation = ask!($active, $display, $conversation, prompt)?
-				}
-				Err(err) => {
-					return Err(err)
 				}
 			}
 		}

@@ -1,5 +1,5 @@
 ## What the user typed, read without effects: a server URL, a choice from a
-## numbered list, an answer to an approval question.
+## numbered list, an answer to an approval question, a command or a message.
 Input :: [].{
 
 	## A server URL as typed, with the gaps filled: `127.0.0.1:9931` →
@@ -40,6 +40,23 @@ Input :: [].{
 			"a" | "always" => Always
 			_ => Invalid
 		}
+
+	## What the user typed at the chat prompt: a command, or a message for the
+	## model. A line with a space in it is a message, even one starting with `/`.
+	Command : [Empty, Message(Str), Unknown(Str), New, Model, Setup, Tools, Help, Quit]
+	command : Str -> Command
+	command = |line|
+		match line.trim() {
+			"" => Empty
+			"/exit" => Quit
+			"/help" => Help
+			"/model" => Model
+			"/setup" => Setup
+			"/new" => New
+			"/tools" => Tools
+			other if other.starts_with("/") and !other.contains(" ") => Unknown(other)
+			other => Message(other)
+		}
 }
 
 # Tests
@@ -71,3 +88,18 @@ expect Input.answer("") == Invalid
 expect Input.answer("a") == Always
 
 expect Input.answer("x") == Invalid
+
+expect Input.command("") == Empty
+
+expect Input.command("  ") == Empty
+
+expect Input.command("/exit") == Quit
+
+expect Input.command(" /help ") == Help
+
+expect Input.command("/foo") == Unknown("/foo")
+
+# A slash word with a space is a message for the model.
+expect Input.command("/foo bar") == Message("/foo bar")
+
+expect Input.command(" fix the parser ") == Message("fix the parser")

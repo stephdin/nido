@@ -54,33 +54,10 @@ Agent :: [].{
 					return Ok({ turn: $turn, ending: Answered })
 				}
 				RunTools(calls) => {
-					# After a denial or Ctrl+C, the remaining calls are not run.
-					var $state = Running
-					for call in calls {
-						handled =
-							match $state {
-								Running => handle!(ports, permissions, $turn.allowed, call)
-								AfterDenial => {
-									(ports.on_tool!)(Skipped(call))
-									{ content: not_run_denied, next: Denied }
-								}
-								AfterStop => { content: not_run_stopped, next: Stopped }
-							}
-						$turn = added($turn, [Tool({ call_id: call.id, content: handled.content })])
-						match handled.next {
-							Continue => {}
-							AllowAlways(tool) => {
-								$turn = { ..$turn, allowed: $turn.allowed.append(tool) }
-							}
-							Denied => {
-								$state = AfterDenial
-							}
-							Stopped => {
-								$state = AfterStop
-							}
-						}
-					}
-					if $state == AfterStop {
+					ran = run_tools!(ports, permissions, $turn.allowed, calls)
+					$turn = added($turn, ran.messages)
+					$turn = { ..$turn, allowed: ran.allowed }
+					if ran.stopped {
 						return Ok({ turn: $turn, ending: Interrupted })
 					}
 				}
@@ -99,6 +76,43 @@ Agent :: [].{
 ## The turn with more messages.
 added : Turn, List(Chat.Message) -> Turn
 added = |turn, messages| { ..turn, history: turn.history.concat(messages) }
+
+## The calls of one step, handled in order: what they add to the history, the
+## tools allowed from now on, and whether Ctrl+C ended the turn.
+Ran : { messages : List(Chat.Message), allowed : List(Str), stopped : Bool }
+
+run_tools! : Ports, Tools.Permissions, List(Str), Calls => Ran
+run_tools! = |ports, permissions, allowed, calls| {
+	# After a denial or Ctrl+C, the remaining calls are not run.
+	var $messages = []
+	var $allowed = allowed
+	var $state = Running
+	for call in calls {
+		handled =
+			match $state {
+				Running => handle!(ports, permissions, $allowed, call)
+				AfterDenial => {
+					(ports.on_tool!)(Skipped(call))
+					{ content: not_run_denied, next: Denied }
+				}
+				AfterStop => { content: not_run_stopped, next: Stopped }
+			}
+		$messages = $messages.append(Tool({ call_id: call.id, content: handled.content }))
+		match handled.next {
+			Continue => {}
+			AllowAlways(tool) => {
+				$allowed = $allowed.append(tool)
+			}
+			Denied => {
+				$state = AfterDenial
+			}
+			Stopped => {
+				$state = AfterStop
+			}
+		}
+	}
+	{ messages: $messages, allowed: $allowed, stopped: $state == AfterStop }
+}
 
 ## One call handled: the result for the model, and what follows for the calls after it.
 Handled : { content : Str, next : Next }

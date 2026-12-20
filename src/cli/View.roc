@@ -20,13 +20,14 @@ View :: [].{
 	status_line : Str -> Str
 	status_line = |text| Ansi.clear_line.concat(Ansi.dim(text))
 
-	## The name and a dim status line, no newline: the title or `not_connected` replaces it.
-	connecting : Str -> Str
-	connecting = |url| "${Ansi.bold("nido")}${dot}${Ansi.dim("connecting to ${host(url)}…")}"
+	## The name on its own, replacing the status line: before the picker, or
+	## above the message when no server answers.
+	nido : Str
+	nido = "${Ansi.clear_line}${Ansi.bold("nido")}"
 
-	## Just the name, replacing the status line.
-	not_connected : Str
-	not_connected = "${Ansi.clear_line}${Ansi.bold("nido")}"
+	## The name and a dim status line, no newline: the title or `nido` replaces it.
+	connecting : Str -> Str
+	connecting = |url| heading(Ansi.dim("connecting to ${host(url)}…"))
 
 	## The waiting lines for `Server.WaitEvent`s; each replaces the status line.
 	wait_event : Server.WaitEvent -> Str
@@ -34,7 +35,7 @@ View :: [].{
 		match e {
 			ServerDown(url) =>
 				[
-					not_connected,
+					nido,
 					"No llama.cpp server at ${url}",
 					Ansi.dim("Start llama-server, or change url in nido.conf."),
 					waiting_for_server(0),
@@ -49,7 +50,7 @@ View :: [].{
 	title : { model : Models.Model, folder : Str } -> Str
 	title = |{ model, folder }|
 		[
-			"${Ansi.clear_line}${Ansi.bold("nido")}${dot}${model.name}",
+			"${Ansi.clear_line}${heading(model.name)}",
 			Ansi.dim(folder),
 			"",
 			Ansi.dim("Type a message, or /help for commands."),
@@ -86,7 +87,7 @@ View :: [].{
 	setup_title : Str
 	setup_title =
 		[
-			"${Ansi.bold("nido")}${dot}${Ansi.dim("setup")}",
+			heading(Ansi.dim("setup")),
 			Ansi.dim("Enter keeps the current value, Ctrl+C cancels."),
 		]
 			|> Str.join_with("\n")
@@ -146,7 +147,7 @@ View :: [].{
 	tools_title : Str
 	tools_title =
 		[
-			"${Ansi.bold("nido")}${dot}${Ansi.dim("tools")}",
+			heading(Ansi.dim("tools")),
 			Ansi.dim("What the model may do with each tool. Enter keeps the current value, Ctrl+C cancels."),
 		]
 			|> Str.join_with("\n")
@@ -250,6 +251,10 @@ View :: [].{
 dot : Str
 dot = Ansi.dim(" · ")
 
+## `nido · text`: the name and what is going on.
+heading : Str -> Str
+heading = |text| "${Ansi.bold("nido")}${dot}${text}"
+
 ## `http://127.0.0.1:9931/v1` → `127.0.0.1:9931`.
 host : Str -> Str
 host = |url| {
@@ -309,7 +314,7 @@ expect host("127.0.0.1:9931/v1") == "127.0.0.1:9931"
 
 expect
 	View.wait_event(ServerDown("http://x/v1"))
-		== "${View.not_connected}\nNo llama.cpp server at http://x/v1\n${Ansi.dim("Start llama-server, or change url in nido.conf.")}\n${Ansi.dim("waiting for the server… 0s (Ctrl+C to quit)")}"
+		== "${View.nido}\nNo llama.cpp server at http://x/v1\n${Ansi.dim("Start llama-server, or change url in nido.conf.")}\n${Ansi.dim("waiting for the server… 0s (Ctrl+C to quit)")}"
 
 expect View.wait_event(StillDown(14)) == "${Ansi.clear_line}${Ansi.dim("waiting for the server… 14s (Ctrl+C to quit)")}"
 

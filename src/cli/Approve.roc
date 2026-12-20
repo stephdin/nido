@@ -1,7 +1,6 @@
-import pf.Signal
-import pf.Stdin
 import pf.Stdout
 import ./Input
+import ./Read
 import ./ToolView
 import ../agent/Session
 import ../agent/Tools
@@ -16,45 +15,33 @@ Approve :: [].{
 	ask! = |action| {
 		Stdout.write!(ToolView.preview(action)) ?? {}
 		while True {
-			Stdout.write!(ToolView.approve_prompt) ?? {}
-			match Stdin.line!() {
-				Ok(line) => {
-					match Input.answer(line) {
-						Yes => return Allow
-						Always => return AllowAlways
-						No => return reason!()
-						Invalid => {}
+			answer =
+				match Read.line!(ToolView.approve_prompt) {
+					Typed(line) => Input.answer(line)
+					Garbled => Invalid
+					# Ctrl+C or Ctrl+D: leave the cursor after the question.
+					Interrupted | Closed => {
+						Stdout.line!("") ?? {}
+						return Stop
 					}
 				}
-				Err(BadUtf8(_)) => {}
-				Err(Interrupted) => {
-					_ = Signal.poll!()
-					Stdout.line!("") ?? {}
-					return Stop
-				}
-				Err(_) => {
-					Stdout.line!("") ?? {}
-					return Stop
-				}
+			match answer {
+				Yes => return Allow
+				Always => return AllowAlways
+				No => return reason!()
+				Invalid => {}
 			}
 		}
 	}
 }
 
 ## The reason after n, for the model; Enter skips it.
-reason! = || {
-	Stdout.write!(ToolView.why_prompt) ?? {}
-	match Stdin.line!() {
-		Ok(line) => Deny(line.trim())
-		Err(BadUtf8(_)) => Deny("")
-		Err(Interrupted) => {
-			_ = Signal.poll!()
-			Stdout.line!("") ?? {}
-			Stop
-		}
-		Err(_) => {
+reason! = ||
+	match Read.line!(ToolView.why_prompt) {
+		Typed(line) => Deny(line.trim())
+		Garbled => Deny("")
+		Interrupted | Closed => {
 			Stdout.line!("") ?? {}
 			Stop
 		}
 	}
-}
