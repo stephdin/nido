@@ -6,29 +6,32 @@ _nido_ is Italian for nest, where new things hatch.
 
 ```text
 nido · qwen4-35b
-~/code/storefront
+~/code/blog
 
 Type a message, or /help for commands.
 
-› remember dark mode after a page reload
+› the tests fail, can you fix them?
 
-› reading src/theme.ts  19 lines
-› edit src/theme.ts:14
-  -   document.documentElement.dataset.theme = theme
-  +   document.documentElement.dataset.theme = theme
-  +   localStorage.setItem("theme", theme)
+› run  pnpm test
+allow? y yes · n no · a always (this session) a
+  FAIL  src/slug.test.ts > slugify > joins every word
+  expected 'hello-big world' to be 'hello-big-world'
+  Tests  1 failed | 2 passed (3)
+  exit code 1
+
+› reading src/slug.ts  4 lines
+› edit src/slug.ts:2
+  -   return title.toLowerCase().replace(" ", "-")
+  +   return title.toLowerCase().replaceAll(" ", "-")
 allow? y yes · n no · a always (this session) y
   edited
 
-› run  pnpm test
-allow? y yes · n no · a always (this session) y
-  Test Files  1 passed (1)
-  Tests       3 passed (3)
-  Duration    412ms
+› running pnpm test
+  Tests  3 passed (3)
 
-Dark mode now persists across reloads, and the theme tests pass.
+`replace` only changed the first space. `replaceAll` changes every one, and all 3 tests pass now.
 
-  2.6k in · 214 out · 112.4 tok/s · 3s · context 2% of 131.1k
+  3.1k in · 168 out · 112.4 tok/s · 4s · context 2% of 131.1k
 ```
 
 ## start
