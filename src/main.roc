@@ -31,20 +31,15 @@ main! = |_args| {
 	}
 
 	config = loaded.settings
-	shell = Shell.detect!()
-	client_for = |url| { base_url: url, send!: HttpTransport.send!, stream!: HttpTransport.stream! }
 	ports = {
-		client: client_for(config.url),
-		client_for,
-		files: { read_file!: Files.read_file!, list_dir!: Files.list_dir!, write_file!: Files.write_file! },
-		shell: { name: shell.name, run!: |command, timeout_ms, on_progress!| Shell.run!({ program: shell.program, flag: shell.flag }, command, timeout_ms, on_progress!) },
-		now!: Clock.now!,
-		ms!: Clock.ms!,
-		sleep!: Clock.sleep!,
-		save_model!: ConfigFile.save_model!,
-		save_settings!: ConfigFile.save_settings!,
-		save_permissions!: ConfigFile.save_permissions!,
+		client: HttpTransport.client(config.url),
+		client_for: HttpTransport.client,
+		files: Files.port,
+		shell: Shell.detect!(),
+		clock: Clock.port,
+		save: ConfigFile.save,
 		approve!: Approve.ask!,
 	}
-	Repl.run!(ports, { preferred: config.model, display: config.display, permissions: config.permissions, fresh: loaded.fresh })
+	options = { preferred: config.model, display: config.display, permissions: config.permissions, fresh: loaded.fresh }
+	Repl.run!(ports, options)
 }

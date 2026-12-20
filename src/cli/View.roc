@@ -92,7 +92,7 @@ View :: [].{
 			|> Str.join_with("\n")
 
 	url_question : Str -> Str
-	url_question = |current| "\nllama.cpp server url ${Ansi.dim("(Enter keeps ${current})")}"
+	url_question = |current| "\nllama.cpp server URL ${Ansi.dim("(Enter keeps ${current})")}"
 
 	## The prompt for every setup question.
 	setup_prompt : Str
@@ -119,7 +119,7 @@ View :: [].{
 
 	## The setup's lists: the question, then label, note and value of each option.
 	statistics_options : { question : Str, items : List((Str, Str, Bool)) }
-	statistics_options = { question: "show statistics after answer", items: [("yes", "", True), ("no", "", False)] }
+	statistics_options = { question: "statistics", items: [("yes", "a line after each answer", True), ("no", "", False)] }
 
 	thinking_options : { question : Str, items : List((Str, Str, [Full, Collapsed])) }
 	thinking_options = {
@@ -165,14 +165,14 @@ View :: [].{
 	tools_prompt : Str
 	tools_prompt = "${Ansi.dim("tools")} ${accent("›")} "
 
-	tools_canceled : Str
-	tools_canceled = Ansi.dim("Tools unchanged.")
+	tools_unchanged : Str
+	tools_unchanged = Ansi.dim("Tools unchanged.")
 
 	tools_saved : Str
 	tools_saved = Ansi.dim("Tools saved in nido.conf; they apply from the next message.")
 
-	setup_canceled : Str
-	setup_canceled = Ansi.dim("Setup canceled.")
+	settings_unchanged : Str
+	settings_unchanged = Ansi.dim("Settings unchanged.")
 
 	settings_saved : Str
 	settings_saved = Ansi.dim("Settings saved in nido.conf.")
@@ -181,8 +181,8 @@ View :: [].{
 	pick_prompt : Str
 	pick_prompt = "${Ansi.dim("model")} ${accent("›")} "
 
-	pick_canceled : Str
-	pick_canceled = Ansi.dim("Model selection canceled.")
+	model_unchanged : Str
+	model_unchanged = Ansi.dim("Model unchanged.")
 
 	not_listed : Str
 	not_listed = Ansi.dim("Type one of the numbers above.")
@@ -210,7 +210,7 @@ View :: [].{
 			row("/new", "start a new conversation"),
 			row("/model", "pick another model"),
 			row("/setup", "change the settings"),
-			row("/tools", "what the model may do with each tool"),
+			row("/tools", "choose what the model may do"),
 			row("/help", "show this"),
 			row("/exit", "quit"),
 			row("Ctrl+C", "stop an answer, or quit at the prompt"),
@@ -258,7 +258,7 @@ host = |url| {
 }
 
 waiting_in_setup : U64 -> Str
-waiting_in_setup = |seconds| Ansi.dim("waiting… ${seconds.to_str()}s (Ctrl+C to change the url)")
+waiting_in_setup = |seconds| Ansi.dim("waiting for the server… ${seconds.to_str()}s (Ctrl+C to change the URL)")
 
 waiting_for_server : U64 -> Str
 waiting_for_server = |seconds| Ansi.dim("waiting for the server… ${seconds.to_str()}s (Ctrl+C to quit)")

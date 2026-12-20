@@ -19,8 +19,13 @@ Agent :: [].{
 		prepare! : Chat.ToolCall => Try(Tools.Action, Str),
 		approve! : Tools.Action => [Allow, AllowAlways, Deny(Str), Stop],
 		perform! : Tools.Action => Try({ text : Str, note : Str }, [Stopped(Str)]),
-		on_tool! : [Started(Tools.Action), Finished(Tools.Action, Str), Refused(Chat.ToolCall, Str), Skipped(Chat.ToolCall)] => {},
+		on_tool! : ToolEvent => {},
 	}
+
+	## What happened to a call: it started without asking, finished (with a
+	## note on how it went), was refused (with the message for the model) or
+	## skipped after a denied call.
+	ToolEvent : [Started(Tools.Action), Finished(Tools.Action, Str), Refused(Chat.ToolCall, Str), Skipped(Chat.ToolCall)]
 
 	## A turn so far: the history, the timings of each step, and the tools the
 	## user said "always" to.
@@ -81,10 +86,10 @@ Agent :: [].{
 					}
 				}
 				StepLimit(calls) => {
-					$turn = added($turn, calls.map(|call| Tool({ call_id: call.id, content: not_run })))
+					$turn = added($turn, past_limit(calls))
 				}
 				GiveUp(calls) => {
-					return Ok({ turn: added($turn, calls.map(|call| Tool({ call_id: call.id, content: not_run }))), ending: GaveUp })
+					return Ok({ turn: added($turn, past_limit(calls)), ending: GaveUp })
 				}
 			}
 			$step = $step + 1
@@ -153,7 +158,11 @@ needs_asking = |permission, allowed, tool| permission == Ask and !allowed.contai
 denied : Str -> Str
 denied = |reason| {
 	why = reason.trim()
-	if (why.is_empty()) "The user denied this. Don't try it again; ask the user what to do instead." else "The user denied this: ${why}"
+	if why.is_empty() {
+		"The user denied this. Don't try it again; ask the user what to do instead."
+	} else {
+		"The user denied this: ${why}"
+	}
 }
 
 ## The result of the call at which the user pressed Ctrl+C.
@@ -169,7 +178,7 @@ not_run_stopped : Str
 not_run_stopped = "Not run: the user stopped the turn."
 
 ## What to do with a reply in round `step` (counting from 0).
-decide : Chat.Reply, U64, U64 -> [Answer, RunTools(List(Chat.ToolCall)), StepLimit(List(Chat.ToolCall)), GiveUp(List(Chat.ToolCall))]
+decide : Chat.Reply, U64, U64 -> [Answer, RunTools(Calls), StepLimit(Calls), GiveUp(Calls)]
 decide = |reply, step, max|
 	if reply.tool_calls.is_empty() {
 		Answer
@@ -181,7 +190,12 @@ decide = |reply, step, max|
 		GiveUp(reply.tool_calls)
 	}
 
-## The result for tool calls past the limit.
+Calls : List(Chat.ToolCall)
+
+## The results for tool calls past the limit, which don't run.
+past_limit : Calls -> List(Chat.Message)
+past_limit = |calls| calls.map(|call| Tool({ call_id: call.id, content: not_run }))
+
 not_run : Str
 not_run = "Not run: the step limit is reached. Do not call more tools. Answer with what you have."
 

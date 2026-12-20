@@ -63,11 +63,11 @@ Setup :: [].{
 				Ok(p) => p
 				Err(Cancelled) => {
 					# Ctrl+C or Ctrl+D leave the cursor after the prompt.
-					Stdout.write!("\n${View.block(View.tools_canceled)}") ?? {}
+					Stdout.write!("\n${View.block(View.tools_unchanged)}") ?? {}
 					return Err(Cancelled)
 				}
 			}
-		match (active.ports.save_permissions!)(answered) {
+		match (active.ports.save.permissions!)(answered) {
 			Ok({}) => Stdout.write!(View.block(View.tools_saved)) ?? {}
 			Err(SaveFailed(msg)) => Stderr.write!(View.block(View.error(SaveFailed(msg)))) ?? {}
 		}
@@ -85,8 +85,11 @@ ask_permissions! = |current| {
 	Ok($answered)
 }
 
+## The answers, the ports for the new URL and that server's models.
+Answered : { settings : Session.Settings, ports : Session.Ports, models : List(Models.Model) }
+
 ## The questions. Ctrl+C while waiting for the server asks for the URL again.
-ask! : Session.Ports, Session.Display => Try({ settings : Session.Settings, ports : Session.Ports, models : List(Models.Model) }, [Cancelled])
+ask! : Session.Ports, Session.Display => Try(Answered, [Cancelled])
 ask! = |ports, display| {
 	var $default = ports.client.base_url
 	while True {
@@ -175,13 +178,13 @@ move! = |answered, current| {
 ## A failure is printed; the settings still apply until nido quits.
 save! : Session.Ports, Session.Settings => {}
 save! = |ports, settings|
-	match (ports.save_settings!)(settings) {
+	match (ports.save.settings!)(settings) {
 		Ok({}) => Stdout.write!(View.block(View.settings_saved)) ?? {}
 		Err(SaveFailed(msg)) => Stderr.write!(View.block(View.error(SaveFailed(msg)))) ?? {}
 	}
 
 ## Ctrl+C leaves the cursor after a prompt or a status line.
 canceled! = |active, display| {
-	Stdout.write!("\n${View.block(View.setup_canceled)}") ?? {}
+	Stdout.write!("\n${View.block(View.settings_unchanged)}") ?? {}
 	{ active, display }
 }

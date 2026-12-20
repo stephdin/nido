@@ -11,6 +11,9 @@ WriteFile :: [].{
 	## What `Tools.Files.write_file!` returns.
 	Outcome : Try({}, [Other(Str)])
 
+	## A checked write, ready to ask about and run.
+	Write : { path : Str, content : Str, lines : U64, existing : Existing }
+
 	## Its entry in `Tools.all`.
 	tool : Tool.Spec
 	tool = {
@@ -49,52 +52,31 @@ WriteFile :: [].{
 		Ok({ path, content: args.content })
 	}
 
-	## What the file is now, read before asking. `Err` holds the message for the model.
-	existing : Str, ReadFile.Outcome -> Try(Existing, Str)
-	existing = |path, outcome|
-		match outcome {
-			Ok(current) => Ok(Replaces({ lines: line_count(current), crlf: current.contains("\r\n") }))
-			Err(NotFound) => Ok(New)
-			Err(IsADirectory) => Err("${path} is a directory. Give the path of a file.")
-			Err(Other(message)) => Err("Could not read ${path} before writing it: ${message}.")
-		}
+	## The write, once the file is read. `Err` holds the message for the model.
+	prepare : { path : Str, content : Str }, ReadFile.Outcome -> Try(Write, Str)
+	prepare = |args, outcome|
+		existing(args.path, outcome).map_ok(|file| { path: args.path, content: args.content, lines: line_count(args.content), existing: file })
 
 	## The text to write: the content with the line endings of the file it
 	## replaces. New files get `\n`.
-	text : Str, Existing -> Str
-	text = |content, existing_file| {
-		lf = Str.replace_each(content, "\r\n", "\n")
-		match existing_file {
-			Replaces(file) if file.crlf => Str.replace_each(lf, "\n", "\r\n")
-			_ => lf
-		}
-	}
-
-	## Lines in a text; a final newline doesn't start another one.
-	line_count : Str -> U64
-	line_count = |content|
-		if content.is_empty() {
-			0
-		} else {
-			parts = Str.split_on(content, "\n").len()
-			if (content.ends_with("\n")) parts - 1 else parts
-		}
+	text : Write -> Str
+	text = |w| line_endings(w.content, w.existing)
 
 	## The text the model gets back.
-	result : Str, U64, Existing, Outcome -> Str
-	result = |path, lines, existing_file, outcome|
-		match (outcome, existing_file) {
-			(Ok({}), New) => "Created ${path} (${lines_text(lines)})."
-			(Ok({}), Replaces(_)) => "Wrote ${path} (${lines_text(lines)})."
-			(Err(Other(message)), _) => "Could not write ${path}: ${message}."
+	result : Write, Outcome -> Str
+	result = |w, outcome|
+		match (outcome, w.existing) {
+			(Ok({}), New) => "Created ${w.path} (${Tool.lines(w.lines)})."
+			(Ok({}), Replaces(_)) => "Wrote ${w.path} (${Tool.lines(w.lines)})."
+			(Err(Other(message)), _) => "Could not write ${w.path}: ${message}."
 		}
 
 	## A few words for the user about how it went, like `created · 12 lines`.
-	note : U64, Existing, Outcome -> Str
-	note = |lines, existing_file, outcome|
-		match (outcome, existing_file) {
-			(Ok({}), New) => "created · ${lines_text(lines)}"
-			(Ok({}), Replaces(_)) => "replaced · ${lines_text(lines)}"
+	note : Write, Outcome -> Str
+	note = |w, outcome|
+		match (outcome, w.existing) {
+			(Ok({}), New) => "created · ${Tool.lines(w.lines)}"
+			(Ok({}), Replaces(_)) => "replaced · ${Tool.lines(w.lines)}"
 			(Err(Other(message)), _) => "could not write: ${message}"
 		}
 }
@@ -111,10 +93,40 @@ invalid = |arguments|
 		"The arguments were cut off. Write large files in smaller parts."
 	}
 
-lines_text : U64 -> Str
-lines_text = |n| if (n == 1) "1 line" else "${n.to_str()} lines"
+## What the file is now, read before asking. `Err` holds the message for the model.
+existing : Str, ReadFile.Outcome -> Try(Existing, Str)
+existing = |path, outcome|
+	match outcome {
+		Ok(current) => Ok(Replaces({ lines: line_count(current), crlf: current.contains("\r\n") }))
+		Err(NotFound) => Ok(New)
+		Err(IsADirectory) => Err("${path} is a directory. Give the path of a file.")
+		Err(Other(message)) => Err("Could not read ${path} before writing it: ${message}.")
+	}
+
+## The content with the line endings of the file it replaces.
+line_endings : Str, Existing -> Str
+line_endings = |content, existing_file| {
+	lf = Str.replace_each(content, "\r\n", "\n")
+	match existing_file {
+		Replaces(file) if file.crlf => Str.replace_each(lf, "\n", "\r\n")
+		_ => lf
+	}
+}
+
+## Lines in a text; a final newline doesn't start another one.
+line_count : Str -> U64
+line_count = |content|
+	if content.is_empty() {
+		0
+	} else {
+		parts = Str.split_on(content, "\n").len()
+		if (content.ends_with("\n")) parts - 1 else parts
+	}
 
 # Tests
+
+# A write of `lines` lines to a.roc.
+write = |lines, existing_file| { path: "a.roc", content: "", lines, existing: existing_file }
 
 expect WriteFile.tool.definition.starts_with("{\"function\":{\"description\":\"Create a file")
 
@@ -126,39 +138,41 @@ expect WriteFile.parse("{\"path\":\"a.roc\"}") == Err("Invalid arguments for wri
 
 expect WriteFile.parse("{\"path\":\"a.roc\",\"content\":\"line 1\\nline") == Err("The arguments were cut off. Write large files in smaller parts.")
 
-expect WriteFile.existing("a.roc", Err(NotFound)) == Ok(New)
+expect existing("a.roc", Err(NotFound)) == Ok(New)
 
-expect WriteFile.existing("a.roc", Ok("a\r\nb\r\n")) == Ok(Replaces({ lines: 2, crlf: True }))
+expect existing("a.roc", Ok("a\r\nb\r\n")) == Ok(Replaces({ lines: 2, crlf: True }))
 
-expect WriteFile.existing("a.roc", Ok("a\nb")) == Ok(Replaces({ lines: 2, crlf: False }))
+expect existing("a.roc", Ok("a\nb")) == Ok(Replaces({ lines: 2, crlf: False }))
 
-expect WriteFile.existing("src", Err(IsADirectory)) == Err("src is a directory. Give the path of a file.")
+expect existing("src", Err(IsADirectory)) == Err("src is a directory. Give the path of a file.")
 
-expect WriteFile.text("a\nb\n", Replaces({ lines: 1, crlf: True })) == "a\r\nb\r\n"
+expect line_endings("a\nb\n", Replaces({ lines: 1, crlf: True })) == "a\r\nb\r\n"
 
 # Already CRLF in the content: not doubled.
-expect WriteFile.text("a\r\nb", Replaces({ lines: 1, crlf: True })) == "a\r\nb"
+expect line_endings("a\r\nb", Replaces({ lines: 1, crlf: True })) == "a\r\nb"
 
-expect WriteFile.text("a\r\nb", New) == "a\nb"
+expect line_endings("a\r\nb", New) == "a\nb"
 
-expect WriteFile.text("a\nb", Replaces({ lines: 1, crlf: False })) == "a\nb"
+expect line_endings("a\nb", Replaces({ lines: 1, crlf: False })) == "a\nb"
 
-expect WriteFile.line_count("") == 0
+expect line_count("") == 0
 
-expect WriteFile.line_count("a") == 1
+expect line_count("a") == 1
 
-expect WriteFile.line_count("a\nb\n") == 2
+expect line_count("a\nb\n") == 2
 
-expect WriteFile.line_count("a\n\n") == 2
+expect line_count("a\n\n") == 2
 
-expect WriteFile.result("a.roc", 12, New, Ok({})) == "Created a.roc (12 lines)."
+expect WriteFile.result(write(12, New), Ok({})) == "Created a.roc (12 lines)."
 
-expect WriteFile.result("a.roc", 1, Replaces({ lines: 40, crlf: False }), Ok({})) == "Wrote a.roc (1 line)."
+expect WriteFile.result(write(1, Replaces({ lines: 40, crlf: False })), Ok({})) == "Wrote a.roc (1 line)."
 
-expect WriteFile.result("a.roc", 1, New, Err(Other("access denied"))) == "Could not write a.roc: access denied."
+expect WriteFile.result(write(1, New), Err(Other("access denied"))) == "Could not write a.roc: access denied."
 
-expect WriteFile.note(12, New, Ok({})) == "created · 12 lines"
+expect WriteFile.note(write(12, New), Ok({})) == "created · 12 lines"
 
-expect WriteFile.note(1, Replaces({ lines: 40, crlf: False }), Ok({})) == "replaced · 1 line"
+expect WriteFile.note(write(1, Replaces({ lines: 40, crlf: False })), Ok({})) == "replaced · 1 line"
 
-expect WriteFile.note(1, New, Err(Other("access denied"))) == "could not write: access denied"
+expect WriteFile.note(write(1, New), Err(Other("access denied"))) == "could not write: access denied"
+
+expect WriteFile.prepare({ path: "a.roc", content: "x\n" }, Err(NotFound)) == Ok({ path: "a.roc", content: "x\n", lines: 1, existing: New })

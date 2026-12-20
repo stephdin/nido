@@ -67,7 +67,14 @@ Chat :: [].{
 			}
 		timings =
 			match parsed.timings {
-				Ok(Ok(t)) => Ok({ cached: t.cache_n, prompt: t.prompt_n, prompt_ms: t.prompt_ms, generated: t.predicted_n, generated_ms: t.predicted_ms })
+				Ok(Ok(t)) =>
+					Ok({
+						cached: t.cache_n,
+						prompt: t.prompt_n,
+						prompt_ms: t.prompt_ms,
+						generated: t.predicted_n,
+						generated_ms: t.predicted_ms,
+					})
 				_ => Err(NoTimings)
 			}
 

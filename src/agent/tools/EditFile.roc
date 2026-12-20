@@ -1,4 +1,5 @@
 import ./ReadFile
+import ./WriteFile
 import ../Tool
 
 ## The `edit_file` tool: its entry in `Tools.all`, the argument check, the
@@ -11,9 +12,10 @@ EditFile :: [].{
 		parser_for : _
 	}
 
-	## An edit that applies: the file's new text (in its own line endings),
-	## the line of the first match and how many places change.
-	Applied : { text : Str, line : U64, count : U64 }
+	## A checked edit, ready to ask about and run: `text` is the whole file
+	## after it (in the file's line endings), `line` that of the first match,
+	## `count` how many places change.
+	Edit : { path : Str, old_text : Str, new_text : Str, line : U64, count : U64, text : Str }
 
 	## Its entry in `Tools.all`.
 	tool : Tool.Spec
@@ -62,10 +64,11 @@ EditFile :: [].{
 		Ok({ path, old_text, new_text, replace_all })
 	}
 
-	## Apply the edit to the file as read. Line endings don't count when
+	## The edit applied to the file as read. Line endings don't count when
 	## matching; the result keeps the file's. `Err` holds the message for the model.
-	apply : Str, ReadFile.Outcome, { old_text : Str, new_text : Str, replace_all : Bool } -> Try(Applied, Str)
-	apply = |path, outcome, edit| {
+	prepare : { path : Str, old_text : Str, new_text : Str, replace_all : Bool }, ReadFile.Outcome -> Try(Edit, Str)
+	prepare = |edit, outcome| {
+		path = edit.path
 		current =
 			match outcome {
 				Ok(text) => text
@@ -88,24 +91,24 @@ EditFile :: [].{
 		text = if (current.contains("\r\n")) Str.replace_each(edited, "\n", "\r\n") else edited
 		before = pieces.first() ?? ""
 		line = Str.split_on(before, "\n").len()
-		Ok({ text, line, count })
+		Ok({ path, old_text: edit.old_text, new_text: edit.new_text, line, count, text })
 	}
 
 	## The text the model gets back.
-	result : Str, U64, Try({}, [Other(Str)]) -> Str
-	result = |path, count, outcome|
+	result : Edit, WriteFile.Outcome -> Str
+	result = |e, outcome|
 		match outcome {
-			Ok({}) if count == 1 => "Edited ${path}."
-			Ok({}) => "Edited ${path}: replaced ${count.to_str()} places."
-			Err(Other(message)) => "Could not write ${path}: ${message}."
+			Ok({}) if e.count == 1 => "Edited ${e.path}."
+			Ok({}) => "Edited ${e.path}: replaced ${e.count.to_str()} places."
+			Err(Other(message)) => "Could not write ${e.path}: ${message}."
 		}
 
 	## A few words for the user about how it went, like `edited · 5 places`.
-	note : U64, Try({}, [Other(Str)]) -> Str
-	note = |count, outcome|
+	note : Edit, WriteFile.Outcome -> Str
+	note = |e, outcome|
 		match outcome {
-			Ok({}) if count == 1 => "edited"
-			Ok({}) => "edited · ${count.to_str()} places"
+			Ok({}) if e.count == 1 => "edited"
+			Ok({}) => "edited · ${e.count.to_str()} places"
 			Err(Other(message)) => "could not write: ${message}"
 		}
 }
@@ -128,7 +131,10 @@ invalid = |arguments|
 # Tests
 
 # An edit of `old_text` to `new_text`, once.
-once = |old_text, new_text| { old_text, new_text, replace_all: False }
+once = |old_text, new_text| { path: "a.roc", old_text, new_text, replace_all: False }
+
+# The edit of a.roc that `prepare` makes, at `line`, `count` places.
+edit = |old_text, new_text, line, count, text| { path: "a.roc", old_text, new_text, line, count, text }
 
 expect EditFile.tool.definition.starts_with("{\"function\":{\"description\":\"Replace text in a file.")
 
@@ -146,28 +152,28 @@ expect EditFile.parse("{\"path\":\"a.roc\",\"old_text\":\"x\"}") == Err("Invalid
 
 expect EditFile.parse("{\"path\":\"a.roc\",\"old_text\":\"x\",\"new_te") == Err("The arguments were cut off. Edit large parts in smaller pieces.")
 
-expect EditFile.apply("a.roc", Ok("a\nb\nc\n"), once("b", "B")) == Ok({ text: "a\nB\nc\n", line: 2, count: 1 })
+expect EditFile.prepare(once("b", "B"), Ok("a\nb\nc\n")) == Ok(edit("b", "B", 2, 1, "a\nB\nc\n"))
 
 # Deleting: new_text may be empty.
-expect EditFile.apply("a.roc", Ok("a\nb\nc\n"), once("b\n", "")) == Ok({ text: "a\nc\n", line: 2, count: 1 })
+expect EditFile.prepare(once("b\n", ""), Ok("a\nb\nc\n")) == Ok(edit("b\n", "", 2, 1, "a\nc\n"))
 
-expect EditFile.apply("a.roc", Ok("a\nb\n"), once("x", "y")) == Err("old_text was not found in a.roc. Copy it exactly from read_file, including indentation.")
+expect EditFile.prepare(once("x", "y"), Ok("a\nb\n")) == Err("old_text was not found in a.roc. Copy it exactly from read_file, including indentation.")
 
-expect EditFile.apply("a.roc", Ok("x\nx\n"), once("x", "y")) == Err("old_text was found 2 times in a.roc. Add surrounding lines to pick one, or set replace_all to replace all 2.")
+expect EditFile.prepare(once("x", "y"), Ok("x\nx\n")) == Err("old_text was found 2 times in a.roc. Add surrounding lines to pick one, or set replace_all to replace all 2.")
 
-expect EditFile.apply("a.roc", Ok("x\nx\n"), { old_text: "x", new_text: "y", replace_all: True }) == Ok({ text: "y\ny\n", line: 1, count: 2 })
+expect EditFile.prepare({ path: "a.roc", old_text: "x", new_text: "y", replace_all: True }, Ok("x\nx\n")) == Ok(edit("x", "y", 1, 2, "y\ny\n"))
 
 # A CRLF file matches text sent with \n, and stays CRLF.
-expect EditFile.apply("a.roc", Ok("a\r\nb\r\nc\r\n"), once("a\nb", "A\nB\nX")) == Ok({ text: "A\r\nB\r\nX\r\nc\r\n", line: 1, count: 1 })
+expect EditFile.prepare(once("a\nb", "A\nB\nX"), Ok("a\r\nb\r\nc\r\n")) == Ok(edit("a\nb", "A\nB\nX", 1, 1, "A\r\nB\r\nX\r\nc\r\n"))
 
-expect EditFile.apply("a.roc", Err(NotFound), once("x", "y")) == Err("File not found: a.roc. Use write_file to create it.")
+expect EditFile.prepare(once("x", "y"), Err(NotFound)) == Err("File not found: a.roc. Use write_file to create it.")
 
-expect EditFile.result("a.roc", 1, Ok({})) == "Edited a.roc."
+expect EditFile.result(edit("x", "y", 1, 1, ""), Ok({})) == "Edited a.roc."
 
-expect EditFile.result("a.roc", 5, Ok({})) == "Edited a.roc: replaced 5 places."
+expect EditFile.result(edit("x", "y", 1, 5, ""), Ok({})) == "Edited a.roc: replaced 5 places."
 
-expect EditFile.result("a.roc", 1, Err(Other("denied"))) == "Could not write a.roc: denied."
+expect EditFile.result(edit("x", "y", 1, 1, ""), Err(Other("denied"))) == "Could not write a.roc: denied."
 
-expect EditFile.note(1, Ok({})) == "edited"
+expect EditFile.note(edit("x", "y", 1, 1, ""), Ok({})) == "edited"
 
-expect EditFile.note(5, Ok({})) == "edited · 5 places"
+expect EditFile.note(edit("x", "y", 1, 5, ""), Ok({})) == "edited · 5 places"

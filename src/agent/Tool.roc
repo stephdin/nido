@@ -10,6 +10,10 @@ Tool :: [].{
 	## Run it unasked, ask first, or not at all.
 	Permission : [Allow, Ask, Deny]
 
+	## `1 line`, `12 lines`: for notes and results.
+	lines : U64 -> Str
+	lines = |n| if (n == 1) "1 line" else "${n.to_str()} lines"
+
 	## The path in a tool call's arguments.
 	path_in : Str -> Try(Str, [InvalidJson(Str)])
 	path_in = |arguments| {
@@ -28,7 +32,8 @@ Tool :: [].{
 		}
 
 		segments = Str.split_on(Str.replace_each(trimmed, "\\", "/"), "/")
-		absolute = trimmed.starts_with("/") or trimmed.starts_with("\\") or trimmed.starts_with("~") or trimmed.contains(":")
+		rooted = trimmed.starts_with("/") or trimmed.starts_with("\\") or trimmed.starts_with("~")
+		absolute = rooted or trimmed.contains(":")
 		if absolute or segments.contains("..") {
 			return Err("Path not allowed: ${trimmed}. Use a path inside the project, like src/main.roc.")
 		}

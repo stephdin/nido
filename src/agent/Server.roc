@@ -10,9 +10,15 @@ Server :: [].{
 	## `ServerUp`) or for a model (`Loading`). The numbers are seconds waited.
 	WaitEvent : [ServerDown(Str), StillDown(U64), ServerUp, Loading(Str, U64)]
 
+	## Why `connect!` failed: like `Llm.ListErr`, but an unreachable server is waited for.
+	ConnectErr : [TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str), Interrupted]
+
+	## Why `select!` failed: like `Llm.ListErr`, or the model didn't load.
+	SelectErr : [LoadFailed(Str), Unreachable(Str), TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str), Interrupted]
+
 	## The server's models. While no server answers, check every second until
 	## one does or Ctrl+C.
-	connect! : Session.Ports, (WaitEvent => {}) => Try(List(Models.Model), [TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str), Interrupted])
+	connect! : Session.Ports, (WaitEvent => {}) => Try(List(Models.Model), ConnectErr)
 	connect! = |ports, on_event!| {
 		var $down_since = Err(Up)
 		while True {
@@ -26,13 +32,13 @@ Server :: [].{
 				}
 				Err(Unreachable(url)) => {
 					match $down_since {
-						Ok(since) => on_event!(StillDown(((ports.ms!)() - since) // 1000))
+						Ok(since) => on_event!(StillDown(((ports.clock.ms!)() - since) // 1000))
 						Err(Up) => {
 							on_event!(ServerDown(url))
-							$down_since = Ok((ports.ms!)())
+							$down_since = Ok((ports.clock.ms!)())
 						}
 					}
-					(ports.sleep!)(1000)?
+					(ports.clock.sleep!)(1000)?
 				}
 				# One by one: `Err(other)` would still include `Unreachable`.
 				Err(TransportErr(msg)) => return Err(TransportErr(msg))
@@ -53,7 +59,7 @@ Server :: [].{
 
 	## Load the model if needed, wait until it is loaded (checking every second),
 	## then save it as the preferred model. Ctrl+C stops the waiting, not the load.
-	select! : Session.Ports, Models.Model, (WaitEvent => {}) => Try(Session.Active, [LoadFailed(Str), Unreachable(Str), TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str), Interrupted])
+	select! : Session.Ports, Models.Model, (WaitEvent => {}) => Try(Session.Active, SelectErr)
 	select! = |ports, model, on_event!| {
 		requested =
 			match model.status {
@@ -69,19 +75,19 @@ Server :: [].{
 			}
 		}
 
-		started = (ports.ms!)()
+		started = (ports.clock.ms!)()
 		var $current = model
 		var $requested = requested
 		while True {
 			match load_step($current, $requested) {
 				Ready => {
-					(ports.save_model!)(model.id) ?? {}
+					(ports.save.model!)(model.id) ?? {}
 					return Ok({ ports, model: $current })
 				}
 				Failed => return Err(LoadFailed(model.name))
 				Wait => {
-					on_event!(Loading(model.name, ((ports.ms!)() - started) // 1000))
-					(ports.sleep!)(1000)?
+					on_event!(Loading(model.name, ((ports.clock.ms!)() - started) // 1000))
+					(ports.clock.sleep!)(1000)?
 					models = Llm.list_models!(ports.client)?
 					$current = Models.find(models, model.id) ? |_| LoadFailed(model.name)
 					$requested = False
@@ -91,7 +97,7 @@ Server :: [].{
 	}
 
 	## The server's models, asked once.
-	models! : Session.Ports => Try(List(Models.Model), [Unreachable(Str), TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str), Interrupted])
+	models! : Session.Ports => Try(List(Models.Model), Llm.ListErr)
 	models! = |ports| Llm.list_models!(ports.client)
 }
 

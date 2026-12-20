@@ -15,7 +15,10 @@ Config :: [].{
 	template : Str
 	template = template_text
 
-	parse : Str -> Try(Settings, [BadConfig([BadLine(U64), UnknownKey(U64, Str), DuplicateKey(U64, Str), MissingKey(Str), BadValue(U64, Str, List(Str))])])
+	## What is wrong in the file, with the line number. `BadValue` lists the allowed words.
+	Error : [BadLine(U64), UnknownKey(U64, Str), DuplicateKey(U64, Str), MissingKey(Str), BadValue(U64, Str, List(Str))]
+
+	parse : Str -> Try(Settings, [BadConfig(Error)])
 	parse = |text| settings(text).map_err(|e| BadConfig(e))
 
 	## The file with `model` set; comments and the other lines stay as they are.

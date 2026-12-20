@@ -27,7 +27,7 @@ Models :: [].{
 
 		parsed : { data : List(Entry) }
 		parsed = Json.parse(response.body)?
-		Ok(parsed.data.map(|m| { id: m.id, name: m.aliases.first() ?? m.id, status: status_of(m.status.value), context_size: context_size(m.meta) }))
+		Ok(parsed.data.map(model_of))
 	}
 
 	find : List(Model), Str -> Try(Model, [Missing])
@@ -45,6 +45,15 @@ Models :: [].{
 ## `http://x:9931/v1` → `http://x:9931`.
 root : Str -> Str
 root = |base_url| base_url.drop_suffix("/").drop_suffix("/v1")
+
+## An entry as nido uses it, named by its first alias, else its id.
+model_of : Entry -> Models.Model
+model_of = |m| {
+	id: m.id,
+	name: m.aliases.first() ?? m.id,
+	status: status_of(m.status.value),
+	context_size: context_size(m.meta),
+}
 
 status_of : Str -> Models.Status
 status_of = |value|

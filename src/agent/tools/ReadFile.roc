@@ -58,7 +58,7 @@ ReadFile :: [].{
 				if count > max_lines {
 					"${count.to_str()} lines, ${max_lines.to_str()} sent"
 				} else {
-					lines_text(count)
+					Tool.lines(count)
 				}
 			}
 			Err(NotFound) => "not found"
@@ -69,9 +69,6 @@ ReadFile :: [].{
 
 name : Str
 name = "read_file"
-
-lines_text : U64 -> Str
-lines_text = |n| if (n == 1) "1 line" else "${n.to_str()} lines"
 
 ## Longer files are cut off, so small models keep room in their context.
 max_lines : U64

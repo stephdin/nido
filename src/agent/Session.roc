@@ -11,23 +11,33 @@ import ../llm/Transport
 ## Progress comes as events, so an interface only reads input and prints.
 Session :: [].{
 
-	## The ports a session uses. `client_for` makes a client for another server URL.
-	## `now!` gives the time as ISO 8601 UTC, `ms!` milliseconds for durations;
-	## `sleep!` fails with `Interrupted` on Ctrl+C. The `save_*!` write `nido.conf`.
-	## `approve!` shows a change and asks the user (`AllowAlways`: for the rest
-	## of the session; `Deny` with the reason, maybe empty; `Stop`: Ctrl+C).
+	## The ports a session uses, one per adapter. `client_for` makes a client
+	## for another server URL. `approve!` shows a change and asks the user
+	## (`AllowAlways`: for the rest of the session; `Deny` with the reason,
+	## maybe empty; `Stop`: Ctrl+C).
 	Ports : {
 		client : Transport.Client,
 		client_for : Str -> Transport.Client,
 		files : Tools.Files,
 		shell : Tools.Shell,
+		clock : Clock,
+		save : Save,
+		approve! : Tools.Action => [Allow, AllowAlways, Deny(Str), Stop],
+	}
+
+	## `now!` gives the time as ISO 8601 UTC, `ms!` milliseconds for durations;
+	## `sleep!` fails with `Interrupted` on Ctrl+C.
+	Clock : {
 		now! : () => Str,
 		ms! : () => U64,
 		sleep! : U64 => Try({}, [Interrupted]),
-		save_model! : Str => Try({}, [SaveFailed(Str)]),
-		save_settings! : Settings => Try({}, [SaveFailed(Str)]),
-		save_permissions! : Permissions => Try({}, [SaveFailed(Str)]),
-		approve! : Tools.Action => [Allow, AllowAlways, Deny(Str), Stop],
+	}
+
+	## Writes to `nido.conf`: the preferred model, the settings, the permissions.
+	Save : {
+		model! : Str => Try({}, [SaveFailed(Str)]),
+		settings! : Settings => Try({}, [SaveFailed(Str)]),
+		permissions! : Permissions => Try({}, [SaveFailed(Str)]),
 	}
 
 	## What `/setup` asks for.
@@ -76,7 +86,7 @@ Session :: [].{
 	## the permissions change, so the server can reuse its cache.
 	new_conversation! : Active, Permissions => Conversation
 	new_conversation! = |active, permissions| {
-		started = (active.ports.now!)()
+		started = (active.ports.clock.now!)()
 		{ messages: [system_prompt(active, started, permissions)], allowed: [], started, permissions }
 	}
 
@@ -85,15 +95,16 @@ Session :: [].{
 	## permissions apply as set.
 	with_permissions : Active, Conversation, Permissions -> Conversation
 	with_permissions = |active, conversation, permissions| {
-		rest = conversation.messages.drop_first(1)
-		{ ..conversation, messages: [system_prompt(active, conversation.started, permissions)].concat(rest), allowed: [], permissions }
+		prompt = system_prompt(active, conversation.started, permissions)
+		messages = [prompt].concat(conversation.messages.drop_first(1))
+		{ ..conversation, messages, allowed: [], permissions }
 	}
 
 	## Run the agent loop for one prompt. Returns the conversation (more
 	## messages, maybe more tools allowed), the `ending` (see `Agent.run!`) and
 	## the usage.
 	ask! = |active, conversation, prompt, on_event!| {
-		started = (active.ports.ms!)()
+		started = (active.ports.clock.ms!)()
 		ports = {
 			complete!: |history, tools| {
 				on_event!(Requested)
@@ -102,7 +113,7 @@ Session :: [].{
 					{ model: active.model.id, messages: history, tools },
 					{ tokens: 0, since: Err(NotYet) },
 					|counted, before, event| {
-						now = (active.ports.ms!)()
+						now = (active.ports.clock.ms!)()
 						next = count(counted, event.delta, now)
 						on_event!(Streamed(before, event, thought(next, now)))
 						next
@@ -119,7 +130,8 @@ Session :: [].{
 
 		turn = { history: conversation.messages.append(User(prompt)), timings: [], allowed: conversation.allowed }
 		done = Agent.run!(ports, turn, conversation.permissions)?
-		Ok({ conversation: { ..conversation, messages: done.turn.history, allowed: done.turn.allowed }, ending: done.ending, usage: usage(done.turn.timings, (active.ports.ms!)() - started) })
+		next = { ..conversation, messages: done.turn.history, allowed: done.turn.allowed }
+		Ok({ conversation: next, ending: done.ending, usage: usage(done.turn.timings, (active.ports.clock.ms!)() - started) })
 	}
 }
 

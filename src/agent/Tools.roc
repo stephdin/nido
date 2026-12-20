@@ -34,10 +34,8 @@ Tools :: [].{
 	Action : [
 		ReadFile(Str),
 		ListDir(Str),
-		WriteFile({ path : Str, content : Str, lines : U64, existing : WriteFile.Existing }),
-
-		## `text`: the whole file after the edit; `line` of the first match, `count` places.
-		EditFile({ path : Str, old_text : Str, new_text : Str, line : U64, count : U64, text : Str }),
+		WriteFile(WriteFile.Write),
+		EditFile(EditFile.Edit),
 		RunCommand(Str),
 	]
 
@@ -81,20 +79,19 @@ Tools :: [].{
 			"list_dir" => ListDir.parse(call.arguments).map_ok(|path| ListDir(path))
 			"write_file" =>
 				match WriteFile.parse(call.arguments) {
-					Ok({ path, content }) =>
-						WriteFile.existing(path, (files.read_file!)(path))
-							.map_ok(|existing| WriteFile({ path, content, lines: WriteFile.line_count(content), existing }))
+					Ok(args) => WriteFile.prepare(args, (files.read_file!)(args.path)).map_ok(|w| WriteFile(w))
 					Err(message) => Err(message)
 				}
 			"edit_file" =>
 				match EditFile.parse(call.arguments) {
-					Ok(e) =>
-						EditFile.apply(e.path, (files.read_file!)(e.path), { old_text: e.old_text, new_text: e.new_text, replace_all: e.replace_all })
-							.map_ok(|applied| EditFile({ path: e.path, old_text: e.old_text, new_text: e.new_text, line: applied.line, count: applied.count, text: applied.text }))
+					Ok(args) => EditFile.prepare(args, (files.read_file!)(args.path)).map_ok(|e| EditFile(e))
 					Err(message) => Err(message)
 				}
 			"run_command" => RunCommand.parse(call.arguments).map_ok(|command| RunCommand(command))
-			unknown => Err("Unknown tool: ${unknown}. Available tools: ${Str.join_with(all.map(|tool| tool.name), ", ")}.")
+			unknown => {
+				names = Str.join_with(all.map(|tool| tool.name), ", ")
+				Err("Unknown tool: ${unknown}. Available tools: ${names}.")
+			}
 		}
 
 	## Run a checked call. Returns the text the model gets back and a note for
@@ -112,12 +109,12 @@ Tools :: [].{
 				Ok({ text: ListDir.result(path, outcome), note: ListDir.note(outcome) })
 			}
 			WriteFile(w) => {
-				outcome = (files.write_file!)(w.path, WriteFile.text(w.content, w.existing))
-				Ok({ text: WriteFile.result(w.path, w.lines, w.existing, outcome), note: WriteFile.note(w.lines, w.existing, outcome) })
+				outcome = (files.write_file!)(w.path, WriteFile.text(w))
+				Ok({ text: WriteFile.result(w, outcome), note: WriteFile.note(w, outcome) })
 			}
 			EditFile(e) => {
 				outcome = (files.write_file!)(e.path, e.text)
-				Ok({ text: EditFile.result(e.path, e.count, outcome), note: EditFile.note(e.count, outcome) })
+				Ok({ text: EditFile.result(e, outcome), note: EditFile.note(e, outcome) })
 			}
 			RunCommand(command) => {
 				outcome = (shell.run!)(command, RunCommand.timeout_ms, |progress| on_command!(Progress(progress)))

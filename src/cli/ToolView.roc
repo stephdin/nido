@@ -1,5 +1,6 @@
 import ./Ansi
 import ./View
+import ../agent/Tool
 import ../agent/Tools
 import ../agent/tools/RunCommand
 import ../llm/Chat
@@ -74,8 +75,8 @@ ToolView :: [].{
 			WriteFile(w) => {
 				size =
 					match w.existing {
-						New => "new file, ${lines_text(w.lines)}"
-						Replaces(file) => "${lines_text(w.lines)}, replaces ${file.lines.to_str()}"
+						New => "new file, ${Tool.lines(w.lines)}"
+						Replaces(file) => "${Tool.lines(w.lines)}, replaces ${file.lines.to_str()}"
 					}
 				header = "${View.accent("› write")} ${w.path}  ${Ansi.dim("(${size})")}"
 				Str.join_with([header].concat(numbered(w.content, w.lines)), "\n").concat("\n")
@@ -129,7 +130,10 @@ finished_lines = 5
 ## The last `n` lines with text, trimmed at the end.
 last_lines : Str, U64 -> List(Str)
 last_lines = |output, n| {
-	lines = Str.split_on(Str.replace_each(output, "\r\n", "\n"), "\n").map(|line| line.trim_end()).keep_if(|line| !line.is_empty())
+	lines =
+		Str.split_on(Str.replace_each(output, "\r\n", "\n"), "\n")
+			.map(|line| line.trim_end())
+			.keep_if(|line| !line.is_empty())
 	if (lines.len() > n) lines.drop_first(lines.len() - n) else lines
 }
 
@@ -159,7 +163,7 @@ numbered = |content, count| {
 	}
 	if count > preview_lines {
 		rest = count - preview_lines
-		$lines = $lines.append(Ansi.dim("  … ${lines_text(rest)} more"))
+		$lines = $lines.append(Ansi.dim("  … ${Tool.lines(rest)} more"))
 	}
 	$lines
 }
@@ -174,7 +178,7 @@ marked = |text, sign, color| {
 	all = Str.split_on(Str.replace_each(text, "\r\n", "\n").drop_suffix("\n"), "\n")
 	shown = all.take_first(preview_lines).map(|line| "  ${color("${sign} ${line}")}")
 	if all.len() > preview_lines {
-		shown.append(Ansi.dim("  … ${lines_text(all.len() - preview_lines)} more"))
+		shown.append(Ansi.dim("  … ${Tool.lines(all.len() - preview_lines)} more"))
 	} else {
 		shown
 	}
@@ -185,9 +189,6 @@ preview_lines = 10
 
 min : U64, U64 -> U64
 min = |a, b| if (a < b) a else b
-
-lines_text : U64 -> Str
-lines_text = |n| if (n == 1) "1 line" else "${n.to_str()} lines"
 
 # Tests
 

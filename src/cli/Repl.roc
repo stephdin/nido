@@ -16,10 +16,12 @@ import ../agent/Session
 ## The `› ` loop: read a line, run a command or ask the model.
 Repl :: [].{
 
-	## `fresh`: there is no `nido.conf` yet, so the setup runs first.
-	run! : Session.Ports, { preferred : Try(Str, [Unset]), display : Session.Display, permissions : Session.Permissions, fresh : Bool } => Try({}, _)
-	run! = |given, start| {
-		ready = if (start.fresh) Setup.first!(given, start.display) else Ok({ ports: given, display: start.display })
+	## What `nido.conf` said. `fresh`: there is no `nido.conf` yet, so the setup runs first.
+	Options : { preferred : Try(Str, [Unset]), display : Session.Display, permissions : Session.Permissions, fresh : Bool }
+
+	run! : Session.Ports, Options => Try({}, _)
+	run! = |given, options| {
+		ready = if (options.fresh) Setup.first!(given, options.display) else Ok({ ports: given, display: options.display })
 		{ ports, display } = match ready {
 			Ok(r) => r
 			Err(Quit) => {
@@ -29,7 +31,7 @@ Repl :: [].{
 		}
 
 		var $display = display
-		var $active = match Start.run!(ports, start.preferred) {
+		var $active = match Start.run!(ports, options.preferred) {
 			Ok(active) => active
 			# Ctrl+C or Ctrl+D: leave quietly, on a new line.
 			Err(Quit) => {
@@ -46,7 +48,7 @@ Repl :: [].{
 			}
 		Stdout.line!(View.title({ model: $active.model, folder }))?
 
-		var $conversation = Session.new_conversation!($active, start.permissions)
+		var $conversation = Session.new_conversation!($active, options.permissions)
 		while True {
 			# A Ctrl+C left pending would interrupt the next read too.
 			_ = Signal.poll!()
@@ -102,7 +104,8 @@ Repl :: [].{
 
 ## Returns the conversation with the turn, or the old one if a request failed.
 ask! = |active, display, conversation, prompt| {
-	match Session.ask!(active, conversation, prompt, |event| Stdout.write!(ChatView.event(display.thinking, event)) ?? {}) {
+	print! = |event| Stdout.write!(ChatView.event(display.thinking, event)) ?? {}
+	match Session.ask!(active, conversation, prompt, print!) {
 		Ok({ conversation: next, ending, usage }) => {
 			match ending {
 				Answered => {}
@@ -128,12 +131,12 @@ switch! = |active| {
 			Ok(m) => m
 			Err(Failed) => return Ok(active)
 			Err(Cancelled) => {
-				Stdout.write!(View.block(View.pick_canceled))?
+				Stdout.write!(View.block(View.model_unchanged))?
 				return Ok(active)
 			}
 			# Ctrl+C or Ctrl+D leave the cursor after the prompt.
 			Err(Quit) => {
-				Stdout.write!("\n${View.block(View.pick_canceled)}")?
+				Stdout.write!("\n${View.block(View.model_unchanged)}")?
 				return Ok(active)
 			}
 		}

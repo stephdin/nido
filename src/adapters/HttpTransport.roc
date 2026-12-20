@@ -1,55 +1,59 @@
-import pf.Http
-import pf.Signal
 import http.Request
 import http.Response
+import pf.Http
+import pf.Signal
 import ../llm/Transport
 
-## `Transport.Client`'s `send!` and `stream!`, using basic-cli's Http.
+## `Transport.Client`, with basic-cli's Http.
 HttpTransport :: [].{
 
-	## basic-cli reports a refused connection as `Other`, so `Other` and
-	## `NetworkError` count as unreachable.
-	send! : Transport.Request => Try(Transport.Response, [Unreachable, Failed(Str), Interrupted])
-	send! = |req| {
-		response =
-			match Http.send!(to_http(req), {}) {
-				Ok(r) => r
+	## A client for the server at `base_url`.
+	client : Str -> Transport.Client
+	client = |base_url| { base_url, send!, stream! }
+}
+
+## basic-cli reports a refused connection as `Other`, so `Other` and
+## `NetworkError` count as unreachable.
+send! : Transport.Request => Try(Transport.Response, [Unreachable, Failed(Str), Interrupted])
+send! = |req| {
+	response =
+		match Http.send!(to_http(req), {}) {
+			Ok(r) => r
+			Err(Interrupted) => {
+				acknowledge!()
+				return Err(Interrupted)
+			}
+			Err(HttpErr(NetworkError)) | Err(HttpErr(Other(_))) => return Err(Unreachable)
+			Err(err) => return Err(Failed(failure(req, err)))
+		}
+	body = Str.from_utf8(Response.body(response)) ? |_| Failed(bad_utf8(req))
+	Ok({ status: Response.status(response), body })
+}
+
+## No idle timeout: loading a model or reading a long prompt can take minutes.
+stream! : Transport.Request => Try(Transport.Streamed, [Failed(Str), Interrupted])
+stream! = |req| {
+	response = Http.send_streaming!(to_http(req), { idle_timeout: NoTimeout }) ? |err| stream_err!(req, err)
+
+	status = response.status()
+	if status != 200 {
+		bytes = response.read_to_end!(NoLimit) ? |err| stream_err!(req, err)
+		body = Str.from_utf8(bytes) ? |_| Failed(bad_utf8(req))
+		return Ok(Rejected({ status, body }))
+	}
+
+	chunks = response.chunks().map(
+		|item|
+			match item {
+				Ok(bytes) => Ok(bytes)
 				Err(Interrupted) => {
 					acknowledge!()
-					return Err(Interrupted)
+					Err(Interrupted)
 				}
-				Err(HttpErr(NetworkError)) | Err(HttpErr(Other(_))) => return Err(Unreachable)
-				Err(err) => return Err(Failed(failure(req, err)))
-			}
-		body = Str.from_utf8(Response.body(response)) ? |_| Failed(bad_utf8(req))
-		Ok({ status: Response.status(response), body })
-	}
-
-	## No idle timeout: loading a model or reading a long prompt can take minutes.
-	stream! : Transport.Request => Try(Transport.Streamed, [Failed(Str), Interrupted])
-	stream! = |req| {
-		response = Http.send_streaming!(to_http(req), { idle_timeout: NoTimeout }) ? |err| stream_err!(req, err)
-
-		status = response.status()
-		if status != 200 {
-			bytes = response.read_to_end!(NoLimit) ? |err| stream_err!(req, err)
-			body = Str.from_utf8(bytes) ? |_| Failed(bad_utf8(req))
-			return Ok(Rejected({ status, body }))
-		}
-
-		chunks = response.chunks().map(
-			|item|
-				match item {
-					Ok(bytes) => Ok(bytes)
-					Err(Interrupted) => {
-						acknowledge!()
-						Err(Interrupted)
-					}
-					Err(HttpErr(err)) => Err(Failed("The answer from ${req.url} broke off: ${describe(HttpErr(err))}"))
-				},
-		)
-		Ok(Streaming(chunks))
-	}
+				Err(HttpErr(err)) => Err(Failed("The answer from ${req.url} broke off: ${describe(HttpErr(err))}"))
+			},
+	)
+	Ok(Streaming(chunks))
 }
 
 ## While a Ctrl+C is pending, every blocking call fails, printing included,
