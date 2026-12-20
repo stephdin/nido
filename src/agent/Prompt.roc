@@ -1,7 +1,7 @@
 import ../llm/Chat
-import "../assets/system.md" as template : Str
+import "system.md" as template : Str
 
-## The system prompt from `assets/system.md`: one short rule per line, for small models.
+## The system prompt from `system.md`: one short rule per line, for small models.
 Prompt :: [].{
 
 	## `shell` names the shell commands run in, like `bash on Windows`;

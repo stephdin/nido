@@ -1,5 +1,5 @@
 import ./KeyValue
-import "../assets/default.conf" as template_text : Str
+import "default.conf" as template_text : Str
 
 ## nido's settings in `nido.conf`. Pure: `adapters/ConfigFile` reads and writes the file.
 Config :: [].{
