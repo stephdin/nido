@@ -3,6 +3,7 @@ import pf.Stdout
 import ./Ansi
 import ./Picker
 import ./View
+import ../agent/Server
 import ../agent/Session
 
 ## Start-up: wait for the server, then use the preferred model or let the user pick one.
@@ -13,7 +14,7 @@ Start :: [].{
 	run! = |ports, preferred| {
 		Stdout.write!(View.connecting(ports.client.base_url)) ?? {}
 		models =
-			match Session.connect!(ports, on_wait!) {
+			match Server.connect!(ports, on_wait!) {
 				Ok(list) => list
 				Err(Interrupted) => return Err(Quit)
 				Err(err) => {
@@ -22,7 +23,7 @@ Start :: [].{
 				}
 			}
 
-		var $next = Session.start(models, preferred)
+		var $next = Server.start(models, preferred)
 		var $picked = False
 		while True {
 			model =
@@ -42,7 +43,7 @@ Start :: [].{
 					}
 				}
 
-			match Session.select!(ports, model, on_wait!) {
+			match Server.select!(ports, model, on_wait!) {
 				Ok(active) => {
 					# After a pick, the title starts on a clean screen.
 					if $picked {
@@ -65,8 +66,8 @@ Start :: [].{
 		}
 	}
 
-	## Prints the status line for each `Session.WaitEvent`.
-	on_wait! : Session.WaitEvent => {}
+	## Prints the status line for each `Server.WaitEvent`.
+	on_wait! : Server.WaitEvent => {}
 	on_wait! = |event| Stdout.write!(View.wait_event(event)) ?? {}
 }
 

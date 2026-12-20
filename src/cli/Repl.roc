@@ -10,6 +10,7 @@ import ./Picker
 import ./Setup
 import ./Start
 import ./View
+import ../agent/Server
 import ../agent/Session
 
 ## The `› ` loop: read a line, run a command or ask the model.
@@ -145,7 +146,7 @@ switch! = |active| {
 	# A blank line; the loading line and the result go below it.
 	Stdout.write!("\n")?
 
-	match Session.select!(active.ports, model, Start.on_wait!) {
+	match Server.select!(active.ports, model, Start.on_wait!) {
 		Ok(new) => {
 			Stdout.line!(View.switched(new.model.name))?
 			Ok(new)

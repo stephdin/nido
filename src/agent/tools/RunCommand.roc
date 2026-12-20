@@ -1,4 +1,4 @@
-import ./Tool
+import ../Tool
 
 ## The `run_command` tool: its entry in `Tools.all`, the argument check and
 ## the text for the model.

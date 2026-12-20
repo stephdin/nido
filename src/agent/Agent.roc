@@ -1,5 +1,5 @@
+import ./Tool
 import ./Tools
-import ./tools/Tool
 import ../llm/Chat
 
 ## The agent loop: ask the model, run the tools it calls, send the results

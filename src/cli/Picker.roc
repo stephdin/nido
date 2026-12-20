@@ -3,6 +3,8 @@ import pf.Stderr
 import pf.Stdin
 import pf.Stdout
 import ./View
+import ../agent/Input
+import ../agent/Server
 import ../agent/Session
 import ../llm/Models
 
@@ -14,7 +16,7 @@ Picker :: [].{
 	pick! : Session.Ports, Try(Models.Model, [None]) => Try(Models.Model, [Cancelled, Quit, Failed])
 	pick! = |ports, current| {
 		models =
-			match Session.models!(ports) {
+			match Server.models!(ports) {
 				Ok([]) => return failed!(NoModels(ports.client.base_url))
 				Ok(list) => list
 				Err(err) => return failed!(err)
@@ -25,7 +27,7 @@ Picker :: [].{
 			Stdout.write!(View.pick_prompt) ?? {}
 			match Stdin.line!() {
 				Ok(line) => {
-					match Session.choice(models, line) {
+					match Input.choice(models, line) {
 						Chosen(m) => return Ok(m)
 						Empty if current.is_ok() => return Err(Cancelled)
 						Empty => {}

@@ -25,16 +25,18 @@ src/
     Prompt.roc          the system prompt from system.md, with the start time and the shell
     system.md           the system prompt (embedded); `{now}` becomes the start time, `{shell}` the shell
     Tools.roc           all (the tools), find, Permissions (a list, defaults, permission), the Files and Shell ports, Action, CommandEvent, definitions, prepare! (check, read before a write or edit), perform!, name, summary
-    tools/              one pure module per tool
-      Tool.roc          Spec (what each tool module exports as `tool`: name, purpose, verbs, default permission, definition) and Permission
+    Tool.roc            Spec (what each tool module exports as `tool`: name, purpose, verbs, default permission, definition) and Permission
+    PathArg.roc         decoding `{"path"}`, the rule for allowed paths, check_writable (no `.git/`, `nido.conf`)
+    tools/              the tools, one pure module each
       ReadFile.roc      tool, parse (arguments → path or message), result text, note
       ListDir.roc       the same for list_dir
       WriteFile.roc     the same for write_file, plus existing (the file before), text (line endings), line_count
       EditFile.roc      the same for edit_file, plus apply (the edit on the file's text)
       RunCommand.roc    the same for run_command, plus Outcome and timeout_ms
-      PathArg.roc       decoding `{"path"}`, the rule for allowed paths, check_writable (no `.git/`, `nido.conf`)
     Agent.roc           the tool loop: pure decide and needs_asking, run! via ports (prepare, approve, perform)
-    Session.roc         the API for user interfaces: Ports, Active, Settings, Permissions, Conversation, new_conversation!, with_permissions, connect!, start, server_url, choice, answer, select! (report WaitEvents), ask! (reports AskEvents, with a step's Thought), models!
+    Session.roc         the API for user interfaces: Ports, Active, Settings, Permissions, Conversation, new_conversation!, with_permissions, ask! (reports AskEvents, with a step's Thought)
+    Server.roc          connect! and select! (report WaitEvents), start (the preferred model or the picker), models!
+    Input.roc           what the user typed, pure: server_url, choice (numbered lists), answer (y/n/a)
   config/               nido.conf as text; pure
     KeyValue.roc        the line format: parse, get, set
     Config.roc          the keys: Settings, parse (defaults, allowed words; a `tools.<name>` key per tool in `Tools.all`), with_model, with_settings, with_permissions, template (default.conf)
@@ -61,7 +63,7 @@ Dependencies point inward: `cli/` → `agent/` → `llm/`; `config/` → `agent/
 Rules:
 - `llm/`, `agent/` and `config/` never import `pf.*`. Effects go through ports (records of `!` functions) and stay tiny; logic lives in pure functions.
 - A port is defined by the module that uses it (`Transport.Client` in `llm/`, `Tools.Files` and `now!` in `agent/`); its adapter lives in `adapters/`. A new port (e.g. `approve!`) goes into `Session.Ports`.
-- Only `main.roc` imports `adapters/`. `cli/` talks to the core only through `Session` (plus `llm/` and `agent/` types for display), and never decides anything: progress comes as `Session.AskEvent` / `WaitEvent`, which `ChatView` / `View` render.
+- Only `main.roc` imports `adapters/`. `cli/` talks to the core only through `Session`, `Server` and `Input` (plus `llm/` and `agent/` types for display), and never decides anything: progress comes as `Session.AskEvent` / `Server.WaitEvent`, which `ChatView` / `View` render.
 - Export only what other modules use; tests in the same file can call private helpers.
 - Test pure functions with `expect`. An `expect` can't call an effectful function, not even with a fake port.
 - File layout: imports, a short `##` module doc, the exported block, private helpers, then `# Tests` at the end (test helpers included, with `#` comments). Doc comments are one or two lines and say what the name doesn't.

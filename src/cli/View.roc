@@ -1,7 +1,7 @@
 import ./Ansi
-import ../agent/Session
+import ../agent/Server
 import ../agent/Tools
-import ../agent/tools/Tool
+import ../agent/Tool
 import ../llm/Models
 
 ## What nido prints around the chat: start-up, the model picker, commands and
@@ -25,8 +25,8 @@ View :: [].{
 	not_connected : Str
 	not_connected = "${Ansi.clear_line}${Ansi.bold("nido")}"
 
-	## The waiting lines for `Session.WaitEvent`s; each replaces the status line.
-	wait_event : Session.WaitEvent -> Str
+	## The waiting lines for `Server.WaitEvent`s; each replaces the status line.
+	wait_event : Server.WaitEvent -> Str
 	wait_event = |e|
 		match e {
 			ServerDown(url) =>
@@ -106,7 +106,7 @@ View :: [].{
 	}
 
 	## Like `wait_event`, but Ctrl+C goes back to the url question.
-	setup_wait_event : Session.WaitEvent -> Str
+	setup_wait_event : Server.WaitEvent -> Str
 	setup_wait_event = |e|
 		match e {
 			ServerDown(url) => "${Ansi.clear_line}No llama.cpp server at ${url}\n${waiting_in_setup(0)}"

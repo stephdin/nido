@@ -1,6 +1,6 @@
-import ./PathArg
 import ./ReadFile
-import ./Tool
+import ../PathArg
+import ../Tool
 
 ## The `write_file` tool: its entry in `Tools.all`, the argument check, the
 ## file as it is before and after, and the text for the model.

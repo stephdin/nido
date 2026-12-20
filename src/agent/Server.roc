@@ -1,0 +1,123 @@
+import ./Session
+import ../llm/Llm
+import ../llm/Models
+
+## The server's side of a session: wait for it to answer, find the preferred
+## model, load one and wait until it is ready.
+Server :: [].{
+
+	## Waiting for the server (`ServerDown`, then `StillDown` after each check, then
+	## `ServerUp`) or for a model (`Loading`). The numbers are seconds waited.
+	WaitEvent : [ServerDown(Str), StillDown(U64), ServerUp, Loading(Str, U64)]
+
+	## The server's models. While no server answers, check every second until
+	## one does or Ctrl+C.
+	connect! : Session.Ports, (WaitEvent => {}) => Try(List(Models.Model), [TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str), Interrupted])
+	connect! = |ports, on_event!| {
+		var $down_since = Err(Up)
+		while True {
+			match Llm.list_models!(ports.client) {
+				Ok(models) => {
+					match $down_since {
+						Ok(_) => on_event!(ServerUp)
+						Err(Up) => {}
+					}
+					return Ok(models)
+				}
+				Err(Unreachable(url)) => {
+					match $down_since {
+						Ok(since) => on_event!(StillDown(((ports.ms!)() - since) // 1000))
+						Err(Up) => {
+							on_event!(ServerDown(url))
+							$down_since = Ok((ports.ms!)())
+						}
+					}
+					(ports.sleep!)(1000)?
+				}
+				# One by one: `Err(other)` would still include `Unreachable`.
+				Err(TransportErr(msg)) => return Err(TransportErr(msg))
+				Err(BadStatus(code, body)) => return Err(BadStatus(code, body))
+				Err(InvalidJson(msg)) => return Err(InvalidJson(msg))
+				Err(Interrupted) => return Err(Interrupted)
+			}
+		}
+	}
+
+	## The preferred model if the server has it, whatever its status. Else the user picks.
+	start : List(Models.Model), Try(Str, [Unset]) -> Try(Models.Model, [Pick])
+	start = |models, preferred|
+		match preferred {
+			Ok(id) => Models.find(models, id).map_err(|_| Pick)
+			Err(Unset) => Err(Pick)
+		}
+
+	## Load the model if needed, wait until it is loaded (checking every second),
+	## then save it as the preferred model. Ctrl+C stops the waiting, not the load.
+	select! : Session.Ports, Models.Model, (WaitEvent => {}) => Try(Session.Active, [LoadFailed(Str), Unreachable(Str), TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str), Interrupted])
+	select! = |ports, model, on_event!| {
+		requested =
+			match model.status {
+				Unloaded => True
+				_ => False
+			}
+		if requested {
+			match Llm.load_model!(ports.client, model.id) {
+				Ok({}) => {}
+				# Loaded or loading meanwhile: the checks below see it.
+				Err(BadStatus(400, _)) => {}
+				Err(err) => return Err(err)
+			}
+		}
+
+		started = (ports.ms!)()
+		var $current = model
+		var $requested = requested
+		while True {
+			match load_step($current, $requested) {
+				Ready => {
+					(ports.save_model!)(model.id) ?? {}
+					return Ok({ ports, model: $current })
+				}
+				Failed => return Err(LoadFailed(model.name))
+				Wait => {
+					on_event!(Loading(model.name, ((ports.ms!)() - started) // 1000))
+					(ports.sleep!)(1000)?
+					models = Llm.list_models!(ports.client)?
+					$current = Models.find(models, model.id) ? |_| LoadFailed(model.name)
+					$requested = False
+				}
+			}
+		}
+	}
+
+	## The server's models, asked once.
+	models! : Session.Ports => Try(List(Models.Model), [Unreachable(Str), TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str), Interrupted])
+	models! = |ports| Llm.list_models!(ports.client)
+}
+
+## A load just `requested` may still show `unloaded` before the first check.
+load_step : Models.Model, Bool -> [Ready, Wait, Failed]
+load_step = |model, requested|
+	match model.status {
+		Loaded => Ready
+		Loading => Wait
+		_ => if (requested) Wait else Failed
+	}
+
+# Tests
+
+m = |id, status| { id, name: id, status, context_size: Err(Unknown) }
+
+expect Server.start([m("a", Loaded), m("b", Unloaded)], Ok("b")) == Ok(m("b", Unloaded))
+
+expect Server.start([m("a", Loaded)], Ok("gone")) == Err(Pick)
+
+expect Server.start([m("a", Loaded)], Err(Unset)) == Err(Pick)
+
+expect load_step(m("a", Loaded), False) == Ready
+
+expect load_step(m("a", Loading), False) == Wait
+
+expect load_step(m("a", Unloaded), True) == Wait
+
+expect load_step(m("a", Unloaded), False) == Failed

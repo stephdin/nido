@@ -7,6 +7,8 @@ import ./ChatView
 import ./Picker
 import ./Start
 import ./View
+import ../agent/Input
+import ../agent/Server
 import ../agent/Session
 import ../agent/Tools
 import ../llm/Models
@@ -91,11 +93,11 @@ ask! = |ports, display| {
 	while True {
 		Stdout.line!(View.url_question($default)) ?? {}
 		input = read!(View.setup_prompt)?
-		url = if (input.trim().is_empty()) $default else Session.server_url(input)
+		url = if (input.trim().is_empty()) $default else Input.server_url(input)
 		checked = { ..ports, client: (ports.client_for)(url) }
 		# A blank line, then the status line, which `connected` replaces.
 		Stdout.write!("\n${View.checking(url)}") ?? {}
-		match Session.connect!(checked, |e| Stdout.write!(View.setup_wait_event(e)) ?? {}) {
+		match Server.connect!(checked, |e| Stdout.write!(View.setup_wait_event(e)) ?? {}) {
 			Ok(models) => {
 				Stdout.line!(View.connected(url, models.len())) ?? {}
 				statistics = option!(View.statistics_options, display.statistics, View.setup_prompt)?
@@ -121,7 +123,7 @@ option! = |{ question, items }, current, prompt| {
 	Stdout.line!(View.options(question, items.map(|(label, note, _)| (label, note)), current_label)) ?? {}
 	while True {
 		input = read!(prompt)?
-		match Session.choice(items, input) {
+		match Input.choice(items, input) {
 			Chosen((_, _, value)) => return Ok(value)
 			Empty => return Ok(current)
 			Invalid => Stdout.line!(View.not_listed) ?? {}
@@ -146,7 +148,7 @@ read! = |prompt| {
 ## The model to use on the new server: the current one if listed, else a pick.
 move! = |answered, current| {
 	model =
-		match Session.start(answered.models, Ok(current.id)) {
+		match Server.start(answered.models, Ok(current.id)) {
 			Ok(m) => m
 			Err(Pick) =>
 				match Picker.pick!(answered.ports, Err(None)) {
@@ -156,7 +158,7 @@ move! = |answered, current| {
 		}
 	# A blank line; the loading line and the result go below it.
 	Stdout.write!("\n") ?? {}
-	match Session.select!(answered.ports, model, Start.on_wait!) {
+	match Server.select!(answered.ports, model, Start.on_wait!) {
 		Ok(moved) => {
 			text = if (model.id == current.id) View.moved(model.name, answered.settings.url) else View.switched(model.name)
 			Stdout.line!(text) ?? {}

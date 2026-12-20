@@ -2,6 +2,7 @@ import pf.Signal
 import pf.Stdin
 import pf.Stdout
 import ./ChatView
+import ../agent/Input
 import ../agent/Session
 import ../agent/Tools
 
@@ -18,7 +19,7 @@ Approve :: [].{
 			Stdout.write!(ChatView.approve_prompt) ?? {}
 			match Stdin.line!() {
 				Ok(line) => {
-					match Session.answer(line) {
+					match Input.answer(line) {
 						Yes => return Allow
 						Always => return AllowAlways
 						No => return reason!()

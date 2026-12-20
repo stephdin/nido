@@ -1,6 +1,6 @@
-import ./PathArg
 import ./ReadFile
-import ./Tool
+import ../PathArg
+import ../Tool
 
 ## The `edit_file` tool: its entry in `Tools.all`, the argument check, the
 ## edit applied to the file's text and the text for the model.

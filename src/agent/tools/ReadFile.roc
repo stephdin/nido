@@ -1,5 +1,5 @@
-import ./PathArg
-import ./Tool
+import ../PathArg
+import ../Tool
 
 ## The `read_file` tool: its entry in `Tools.all`, the argument check and
 ## the text for the model.

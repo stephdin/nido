@@ -1,9 +1,9 @@
+import ./PathArg
+import ./Tool
 import ./tools/EditFile
 import ./tools/ListDir
-import ./tools/PathArg
 import ./tools/ReadFile
 import ./tools/RunCommand
-import ./tools/Tool
 import ./tools/WriteFile
 import ../llm/Chat
 
