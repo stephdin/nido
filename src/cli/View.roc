@@ -1,5 +1,7 @@
 import ./Ansi
 import ../agent/Session
+import ../agent/Tools
+import ../agent/tools/Tool
 import ../llm/Models
 
 ## What nido prints around the chat: start-up, the model picker, commands and
@@ -147,11 +149,11 @@ View :: [].{
 			|> Str.join_with("\n")
 
 	## The question for one tool: allow, ask or deny, with what each means.
-	permission_options : Str -> { question : Str, items : List((Str, Str, [Allow, Ask, Deny])) }
+	permission_options : Tool.Spec -> { question : Str, items : List((Str, Str, Tool.Permission)) }
 	permission_options = |tool| {
-		allow_note = if (tool == "run_command") "any command runs without asking" else "runs without asking"
+		allow_note = if (tool.name == "run_command") "any command runs without asking" else "runs without asking"
 		{
-			question: "${tool}  ${Ansi.dim(tool_purpose(tool))}",
+			question: "${tool.name}  ${Ansi.dim(tool.purpose)}",
 			items: [("allow", allow_note, Allow), ("ask", "asks you first", Ask), ("deny", "turned off", Deny)],
 		}
 	}
@@ -289,18 +291,6 @@ status_code = |code| code.to_str()
 
 at_line : U64 -> Str
 at_line = |line| "nido.conf, line ${line.to_str()}"
-
-## What a tool does, for `/tools`.
-tool_purpose : Str -> Str
-tool_purpose = |tool|
-	match tool {
-		"read_file" => "read files"
-		"list_dir" => "list folders"
-		"write_file" => "create or replace files"
-		"edit_file" => "change parts of files"
-		"run_command" => "run shell commands"
-		_ => ""
-	}
 
 # Tests
 

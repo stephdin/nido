@@ -237,7 +237,7 @@ Session :: [].{
 ## The system prompt; it names the shell only if commands may run.
 system_prompt : Active, Str, Permissions -> Chat.Message
 system_prompt = |active, started, permissions| {
-	shell = if (permissions.run_command == Deny) Err(NoCommands) else Ok(active.ports.shell.name)
+	shell = if (Tools.permission(permissions, "run_command") == Deny) Err(NoCommands) else Ok(active.ports.shell.name)
 	Prompt.system_message(started, shell)
 }
 

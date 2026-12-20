@@ -24,9 +24,10 @@ src/
   agent/                what makes nido an agent; pure, effects through ports
     Prompt.roc          the system prompt from system.md, with the start time and the shell
     system.md           the system prompt (embedded); `{now}` becomes the start time, `{shell}` the shell
-    Tools.roc           the Files and Shell ports, Action, CommandEvent, the definitions list, prepare! (check, read before a write or edit), perform!, changes, name, summary
+    Tools.roc           all (the tools), find, Permissions (a list, defaults, permission), the Files and Shell ports, Action, CommandEvent, definitions, prepare! (check, read before a write or edit), perform!, name, summary
     tools/              one pure module per tool
-      ReadFile.roc      definition, parse (arguments → path or message), result text
+      Tool.roc          Spec (what each tool module exports as `tool`: name, purpose, verbs, default permission, definition) and Permission
+      ReadFile.roc      tool, parse (arguments → path or message), result text, note
       ListDir.roc       the same for list_dir
       WriteFile.roc     the same for write_file, plus existing (the file before), text (line endings), line_count
       EditFile.roc      the same for edit_file, plus apply (the edit on the file's text)
@@ -36,7 +37,7 @@ src/
     Session.roc         the API for user interfaces: Ports, Active, Settings, Permissions, Conversation, new_conversation!, with_permissions, connect!, start, server_url, choice, answer, select! (report WaitEvents), ask! (reports AskEvents, with a step's Thought), models!
   config/               nido.conf as text; pure
     KeyValue.roc        the line format: parse, get, set
-    Config.roc          the keys: Settings, Permissions, parse (defaults, allowed words), with_model, with_settings, with_permissions, template (default.conf)
+    Config.roc          the keys: Settings, parse (defaults, allowed words; a `tools.<name>` key per tool in `Tools.all`), with_model, with_settings, with_permissions, template (default.conf)
     default.conf        the nido.conf written on first start (embedded)
   adapters/             effects only: implement the ports and read the config with basic-cli
     HttpTransport.roc   Transport.Client's send! and stream! (basic-cli Http)
@@ -55,7 +56,7 @@ src/
     Repl.roc            the `› ` loop and its commands (/model, /new, ...)
 ```
 
-Dependencies point inward: `cli/` → `agent/` → `llm/`; `adapters/` → port types in `agent/` and `llm/`, and `config/`; only `main.roc` sees everything. Only `adapters/` and `cli/` (and `main.roc`) touch `pf.*`.
+Dependencies point inward: `cli/` → `agent/` → `llm/`; `config/` → `agent/` (for `Tools.all` and `Tools.Permissions`); `adapters/` → port types in `agent/` and `llm/`, and `config/`; only `main.roc` sees everything. Only `adapters/` and `cli/` (and `main.roc`) touch `pf.*`.
 
 Rules:
 - `llm/`, `agent/` and `config/` never import `pf.*`. Effects go through ports (records of `!` functions) and stay tiny; logic lives in pure functions.
@@ -64,7 +65,7 @@ Rules:
 - Export only what other modules use; tests in the same file can call private helpers.
 - Test pure functions with `expect`. An `expect` can't call an effectful function, not even with a fake port.
 - File layout: imports, a short `##` module doc, the exported block, private helpers, then `# Tests` at the end (test helpers included, with `#` comments). Doc comments are one or two lines and say what the name doesn't.
-- A new tool gets its own module in `agent/tools/` (`definition`, `parse`, `result`, all pure) plus a case in `Tools.Action`, a branch each in `Tools.prepare!`, `Tools.perform!` and `Tools.changes` (and `ChatView.ran` / `preview`), a line in `Tools.definitions`, and its port function in `Tools.Files`. Tools that change files use `PathArg.check_writable`.
+- A new tool gets its own module in `agent/tools/` (`tool : Tool.Spec`, `parse`, `result`, `note`, all pure) and an entry in `Tools.all`; the config key, `/tools`, the definitions and the verbs follow from that. Then a case in `Tools.Action`, a branch each in `Tools.prepare!`, `Tools.perform!` and `Tools.name` (and `ChatView.ran` / `preview`), and its port function in `Tools.Files`. Tools that change files use `PathArg.check_writable`.
 - Errors are tags (`TransportErr(Str)`, `BadStatus(U16, Str)`, `LoadFailed(Str)`, ...). `View.error` turns them into text.
 - Spacing: every printed block (reasoning, answer, a step's tool calls, the usage line, a message like `Tools saved …`, the prompt) starts with one blank line and ends at the start of a line; nothing adds a blank line after itself. Print messages with `View.block(text)`; `View.prompt` brings its own blank line. Lines that belong together stay together (tool calls of one step, a preview and its question, a command and its last lines). A status line (`waiting…`, `loading…`, `checking…`) stands where the next block's first line goes, so whatever replaces it doesn't add another blank line; a turn that ends without text erases the status line and moves up one line (`Ansi.up`).
 - Tool results are always a sentence for the model, never empty. Paths must stay inside the project (no `..`, absolute paths, `~` or drive letters).

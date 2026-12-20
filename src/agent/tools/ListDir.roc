@@ -1,6 +1,8 @@
 import ./PathArg
+import ./Tool
 
-## The `list_dir` tool: its definition, the argument check and the text for the model.
+## The `list_dir` tool: its entry in `Tools.all`, the argument check and
+## the text for the model.
 ListDir :: [].{
 
 	## One entry of a directory: its name (no folder) and its kind.
@@ -9,19 +11,27 @@ ListDir :: [].{
 	## What `Tools.Files.list_dir!` returns.
 	Outcome : Try(List(Entry), [NotFound, NotADirectory, Other(Str)])
 
-	definition : Str
-	definition = Json.to_str({
-		type: "function",
-		function: {
-			name: "list_dir",
-			description: "List the files and folders in a project directory. Use . for the project root.",
-			parameters: {
-				type: "object",
-				properties: { path: { type: "string", description: "Directory path relative to the project root, like . or src." } },
-				required: ["path"],
+	## Its entry in `Tools.all`.
+	tool : Tool.Spec
+	tool = {
+		name,
+		purpose: "list folders",
+		verb: "list",
+		doing: "listing",
+		default: Allow,
+		definition: Json.to_str({
+			type: "function",
+			function: {
+				name,
+				description: "List the files and folders in a project directory. Use . for the project root.",
+				parameters: {
+					type: "object",
+					properties: { path: { type: "string", description: "Directory path relative to the project root, like . or src." } },
+					required: ["path"],
+				},
 			},
-		},
-	})
+		}),
+	}
 
 	## The directory to list (`.` if none is given), or the message for the model.
 	parse : Str -> Try(Str, Str)
@@ -68,6 +78,9 @@ ListDir :: [].{
 			Err(Other(message)) => "could not list: ${message}"
 		}
 }
+
+name : Str
+name = "list_dir"
 
 ## Longer listings are cut off.
 max_entries : U64

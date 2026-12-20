@@ -1,24 +1,34 @@
 import ./PathArg
+import ./Tool
 
-## The `read_file` tool: its definition, the argument check and the text for the model.
+## The `read_file` tool: its entry in `Tools.all`, the argument check and
+## the text for the model.
 ReadFile :: [].{
 
 	## What `Tools.Files.read_file!` returns.
 	Outcome : Try(Str, [NotFound, IsADirectory, Other(Str)])
 
-	definition : Str
-	definition = Json.to_str({
-		type: "function",
-		function: {
-			name: "read_file",
-			description: "Read a text file from the project. Use a path relative to the project root, like src/main.roc.",
-			parameters: {
-				type: "object",
-				properties: { path: { type: "string", description: "File path relative to the project root." } },
-				required: ["path"],
+	## Its entry in `Tools.all`.
+	tool : Tool.Spec
+	tool = {
+		name,
+		purpose: "read files",
+		verb: "read",
+		doing: "reading",
+		default: Allow,
+		definition: Json.to_str({
+			type: "function",
+			function: {
+				name,
+				description: "Read a text file from the project. Use a path relative to the project root, like src/main.roc.",
+				parameters: {
+					type: "object",
+					properties: { path: { type: "string", description: "File path relative to the project root." } },
+					required: ["path"],
+				},
 			},
-		},
-	})
+		}),
+	}
 
 	## The path to read, or the message for the model.
 	parse : Str -> Try(Str, Str)
@@ -58,6 +68,9 @@ ReadFile :: [].{
 		}
 }
 
+name : Str
+name = "read_file"
+
 lines_text : U64 -> Str
 lines_text = |n| if (n == 1) "1 line" else "${n.to_str()} lines"
 
@@ -79,7 +92,7 @@ cut_off = |text| {
 
 # Tests
 
-expect ReadFile.definition.starts_with("{\"function\":{\"description\":\"Read a text file")
+expect ReadFile.tool.definition.starts_with("{\"function\":{\"description\":\"Read a text file")
 
 expect ReadFile.parse("{\"path\":\"src/main.roc\"}") == Ok("src/main.roc")
 

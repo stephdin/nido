@@ -210,48 +210,36 @@ collapsed_finish = |reply|
 		finish(reply)
 	}
 
-## e.g. `› reading src/main.roc`, the verb in the accent color.
+## A call that runs without asking: `› reading src/main.roc`, the verb in the accent color.
 ran : Tools.Action -> Str
-ran = |action|
-	match action {
-		Read(path) => tool_line("reading", path)
-		Listing(path) => tool_line("listing", path)
-		Write(w) => tool_line("writing", w.path)
-		Edit(e) => tool_line("editing", e.path)
-		Run(command) => tool_line("running", command)
-	}
+ran = |action| {
+	detail =
+		match action {
+			Read(path) | Listing(path) | Run(path) => path
+			Write(w) => w.path
+			Edit(e) => e.path
+		}
+	doing = Tools.find(Tools.name(action)).map_ok(|tool| tool.doing) ?? Tools.name(action)
+	tool_line(doing, detail)
+}
 
-## A call that can't run, as the model sent it.
+## A call that can't run, as the model sent it: `› write nido.conf`.
 refused : Chat.ToolCall -> Str
 refused = |call| {
 	s = Tools.summary(call)
-	verb =
-		match s.tool {
-			"read_file" => "reading"
-			"list_dir" => "listing"
-			"write_file" => "write"
-			"edit_file" => "edit"
-			"run_command" => "run"
-			other => other
-		}
-	tool_line(verb, s.detail)
+	tool_line(verb_of(s.tool), s.detail)
 }
 
 ## A call not run because the user denied an earlier one: `› skipped write a.roc`, dim.
 skipped : Chat.ToolCall -> Str
 skipped = |call| {
 	s = Tools.summary(call)
-	verb =
-		match s.tool {
-			"read_file" => "read"
-			"list_dir" => "list"
-			"write_file" => "write"
-			"edit_file" => "edit"
-			"run_command" => "run"
-			other => other
-		}
-	Ansi.dim("› skipped ${verb} ${s.detail}")
+	Ansi.dim("› skipped ${verb_of(s.tool)} ${s.detail}")
 }
+
+## The verb for a tool the model called, or its name if nido doesn't know it.
+verb_of : Str -> Str
+verb_of = |name| Tools.find(name).map_ok(|tool| tool.verb) ?? name
 
 ## The status line while a command runs: `running · 47s · Compiling src/main.roc…`.
 running : { ms : U64, output : Str } -> Str
@@ -561,6 +549,13 @@ expect
 		== "${View.accent("› write")} nido.conf\n  ${Ansi.dim("Path not allowed.")}\n"
 
 expect ChatView.event(Full, Skipped({ id: "c2", name: "write_file", arguments: "{\"path\":\"b.roc\"}" })) == "${Ansi.dim("› skipped write b.roc")}\n"
+
+# A refused call shows the plain verb, whatever the tool; an unknown tool its name.
+expect refused({ id: "c1", name: "read_file", arguments: "{\"path\":\"../x\"}" }) == "${View.accent("› read")} ../x"
+
+expect ran(Write({ path: "a.roc", content: "", lines: 0, existing: New })) == "${View.accent("› writing")} a.roc"
+
+expect skipped({ id: "c2", name: "search", arguments: "todo" }) == Ansi.dim("› skipped search todo")
 
 # Previews
 

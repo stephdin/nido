@@ -1,4 +1,5 @@
 import ./Tools
+import ./tools/Tool
 import ../llm/Chat
 
 ## The agent loop: ask the model, run the tools it calls, send the results
@@ -126,7 +127,7 @@ ran = |ports, action, done|
 	}
 
 ## Tools set to `ask` need approval, unless the user said "always" to that one.
-needs_asking : Tools.Permission, List(Str), Str -> Bool
+needs_asking : Tool.Permission, List(Str), Str -> Bool
 needs_asking = |permission, allowed, tool| permission == Ask and !allowed.contains(tool)
 
 ## The result of a denied call. Without a reason, small models take a

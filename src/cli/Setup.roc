@@ -8,6 +8,7 @@ import ./Picker
 import ./Start
 import ./View
 import ../agent/Session
+import ../agent/Tools
 import ../llm/Models
 
 ## The setup: the server URL (checked right away), statistics and thinking.
@@ -75,12 +76,12 @@ Setup :: [].{
 
 ask_permissions! : Session.Permissions => Try(Session.Permissions, [Cancelled])
 ask_permissions! = |current| {
-	read_file = option!(View.permission_options("read_file"), current.read_file, View.tools_prompt)?
-	list_dir = option!(View.permission_options("list_dir"), current.list_dir, View.tools_prompt)?
-	write_file = option!(View.permission_options("write_file"), current.write_file, View.tools_prompt)?
-	edit_file = option!(View.permission_options("edit_file"), current.edit_file, View.tools_prompt)?
-	run_command = option!(View.permission_options("run_command"), current.run_command, View.tools_prompt)?
-	Ok({ read_file, list_dir, write_file, edit_file, run_command })
+	var $answered = []
+	for tool in Tools.all {
+		permission = option!(View.permission_options(tool), Tools.permission(current, tool.name), View.tools_prompt)?
+		$answered = $answered.append({ tool: tool.name, permission })
+	}
+	Ok($answered)
 }
 
 ## The questions. Ctrl+C while waiting for the server asks for the URL again.

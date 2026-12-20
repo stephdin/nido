@@ -1,8 +1,9 @@
 import ./PathArg
 import ./ReadFile
+import ./Tool
 
-## The `edit_file` tool: its definition, the argument check, the edit applied
-## to the file's text and the text for the model.
+## The `edit_file` tool: its entry in `Tools.all`, the argument check, the
+## edit applied to the file's text and the text for the model.
 EditFile :: [].{
 
 	## The arguments; `replace_all` may be left out.
@@ -15,24 +16,32 @@ EditFile :: [].{
 	## the line of the first match and how many places change.
 	Applied : { text : Str, line : U64, count : U64 }
 
-	definition : Str
-	definition = Json.to_str({
-		type: "function",
-		function: {
-			name: "edit_file",
-			description: "Replace text in a file. Copy old_text exactly from read_file, including indentation. old_text must occur once; add surrounding lines to make it unique, or set replace_all.",
-			parameters: {
-				type: "object",
-				properties: {
-					path: { type: "string", description: "File path relative to the project root." },
-					old_text: { type: "string", description: "The exact text to replace." },
-					new_text: { type: "string", description: "The text to put in its place." },
-					replace_all: { type: "boolean", description: "Replace every occurrence, not just one." },
+	## Its entry in `Tools.all`.
+	tool : Tool.Spec
+	tool = {
+		name,
+		purpose: "change parts of files",
+		verb: "edit",
+		doing: "editing",
+		default: Ask,
+		definition: Json.to_str({
+			type: "function",
+			function: {
+				name,
+				description: "Replace text in a file. Copy old_text exactly from read_file, including indentation. old_text must occur once; add surrounding lines to make it unique, or set replace_all.",
+				parameters: {
+					type: "object",
+					properties: {
+						path: { type: "string", description: "File path relative to the project root." },
+						old_text: { type: "string", description: "The exact text to replace." },
+						new_text: { type: "string", description: "The text to put in its place." },
+						replace_all: { type: "boolean", description: "Replace every occurrence, not just one." },
+					},
+					required: ["path", "old_text", "new_text"],
 				},
-				required: ["path", "old_text", "new_text"],
 			},
-		},
-	})
+		}),
+	}
 
 	## The checked arguments, or the message for the model.
 	parse : Str -> Try({ path : Str, old_text : Str, new_text : Str, replace_all : Bool }, Str)
@@ -102,6 +111,9 @@ EditFile :: [].{
 		}
 }
 
+name : Str
+name = "edit_file"
+
 lf : Str -> Str
 lf = |text| Str.replace_each(text, "\r\n", "\n")
 
@@ -119,7 +131,7 @@ invalid = |arguments|
 # An edit of `old_text` to `new_text`, once.
 once = |old_text, new_text| { old_text, new_text, replace_all: False }
 
-expect EditFile.definition.starts_with("{\"function\":{\"description\":\"Replace text in a file.")
+expect EditFile.tool.definition.starts_with("{\"function\":{\"description\":\"Replace text in a file.")
 
 expect EditFile.parse("{\"path\":\"a.roc\",\"old_text\":\"x\",\"new_text\":\"y\"}") == Ok({ path: "a.roc", old_text: "x", new_text: "y", replace_all: False })
 

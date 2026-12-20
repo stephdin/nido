@@ -1,5 +1,7 @@
-## The `run_command` tool: its definition, the argument check and the text
-## for the model.
+import ./Tool
+
+## The `run_command` tool: its entry in `Tools.all`, the argument check and
+## the text for the model.
 RunCommand :: [].{
 
 	## How a command ended, from `Tools.Shell.run!`. `TimedOut` and `Stopped`
@@ -10,19 +12,27 @@ RunCommand :: [].{
 	timeout_ms : U64
 	timeout_ms = 600000
 
-	definition : Str
-	definition = Json.to_str({
-		type: "function",
-		function: {
-			name: "run_command",
-			description: "Run a shell command in the project folder and get its output and exit code. Run commands that finish; don't start servers or watchers.",
-			parameters: {
-				type: "object",
-				properties: { command: { type: "string", description: "The command line to run." } },
-				required: ["command"],
+	## Its entry in `Tools.all`.
+	tool : Tool.Spec
+	tool = {
+		name,
+		purpose: "run shell commands",
+		verb: "run",
+		doing: "running",
+		default: Ask,
+		definition: Json.to_str({
+			type: "function",
+			function: {
+				name,
+				description: "Run a shell command in the project folder and get its output and exit code. Run commands that finish; don't start servers or watchers.",
+				parameters: {
+					type: "object",
+					properties: { command: { type: "string", description: "The command line to run." } },
+					required: ["command"],
+				},
 			},
-		},
-	})
+		}),
+	}
 
 	## The command to run, or the message for the model.
 	parse : Str -> Try(Str, Str)
@@ -57,6 +67,9 @@ RunCommand :: [].{
 			Err(Failed(message)) => "Could not run the command: ${message}."
 		}
 }
+
+name : Str
+name = "run_command"
 
 ## JSON that stops before its end was cut off by the output limit.
 invalid : Str -> Str
@@ -110,7 +123,7 @@ numbers = |n| {
 	Str.join_with($lines, "\n")
 }
 
-expect RunCommand.definition.starts_with("{\"function\":{\"description\":\"Run a shell command")
+expect RunCommand.tool.definition.starts_with("{\"function\":{\"description\":\"Run a shell command")
 
 expect RunCommand.parse("{\"command\":\" ls src \"}") == Ok("ls src")
 

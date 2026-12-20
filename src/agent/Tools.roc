@@ -3,6 +3,7 @@ import ./tools/ListDir
 import ./tools/PathArg
 import ./tools/ReadFile
 import ./tools/RunCommand
+import ./tools/Tool
 import ./tools/WriteFile
 import ../llm/Chat
 
@@ -41,40 +42,34 @@ Tools :: [].{
 		Run(Str),
 	]
 
+	## Every tool, in the order nido shows them.
+	all : List(Tool.Spec)
+	all = [ReadFile.tool, ListDir.tool, WriteFile.tool, EditFile.tool, RunCommand.tool]
+
+	## The tool the model calls by `name`.
+	find : Str -> Try(Tool.Spec, [NotFound])
+	find = |tool_name| all.keep_if(|tool| tool.name == tool_name).first().map_err(|_| NotFound)
+
 	## What the model may do with each tool: run it unasked, ask first, or not at all.
-	Permissions : {
-		read_file : Permission,
-		list_dir : Permission,
-		write_file : Permission,
-		edit_file : Permission,
-		run_command : Permission,
-	}
+	Permissions : List({ tool : Str, permission : Tool.Permission })
 
-	Permission : [Allow, Ask, Deny]
+	## Every tool with its default permission.
+	defaults : Permissions
+	defaults = all.map(|tool| { tool: tool.name, permission: tool.default })
 
-	## The permission for a tool by the name the model calls it; unknown tools ask.
-	permission : Permissions, Str -> Permission
-	permission = |p, tool|
-		match tool {
-			"read_file" => p.read_file
-			"list_dir" => p.list_dir
-			"write_file" => p.write_file
-			"edit_file" => p.edit_file
-			"run_command" => p.run_command
-			_ => Ask
+	## The permission for a tool by the name the model calls it. A tool missing
+	## from `p` has its default; an unknown tool asks.
+	permission : Permissions, Str -> Tool.Permission
+	permission = |p, tool_name|
+		match p.keep_if(|entry| entry.tool == tool_name).first() {
+			Ok(entry) => entry.permission
+			Err(_) => find(tool_name).map_ok(|tool| tool.default) ?? Ask
 		}
 
 	## The definitions of the tools not denied, as a JSON array for the request.
 	definitions : Permissions -> Str
 	definitions = |p| {
-		all = [
-			("read_file", ReadFile.definition),
-			("list_dir", ListDir.definition),
-			("write_file", WriteFile.definition),
-			("edit_file", EditFile.definition),
-			("run_command", RunCommand.definition),
-		]
-		offered = all.keep_if(|(tool, _)| permission(p, tool) != Deny).map(|(_, definition)| definition)
+		offered = all.keep_if(|tool| permission(p, tool.name) != Deny).map(|tool| tool.definition)
 		"[${Str.join_with(offered, ",")}]"
 	}
 
@@ -100,7 +95,7 @@ Tools :: [].{
 					Err(message) => Err(message)
 				}
 			"run_command" => RunCommand.parse(call.arguments).map_ok(|command| Run(command))
-			unknown => Err("Unknown tool: ${unknown}. Available tools: read_file, list_dir, write_file, edit_file, run_command.")
+			unknown => Err("Unknown tool: ${unknown}. Available tools: ${Str.join_with(all.map(|tool| tool.name), ", ")}.")
 		}
 
 	## Run a checked call. Returns the text the model gets back and a note for
@@ -173,19 +168,31 @@ shortened = |text| {
 
 call = |name, arguments| { id: "c1", name, arguments }
 
-all_allowed = { read_file: Allow, list_dir: Allow, write_file: Allow, edit_file: Allow, run_command: Allow }
+# Every tool set to `permission`.
+all_set = |permission| Tools.all.map(|tool| { tool: tool.name, permission })
+
+all_allowed = all_set(Allow)
 
 expect Tools.definitions(all_allowed).starts_with("[{\"function\":{\"description\":\"Read a text file")
 
 expect Tools.definitions(all_allowed).contains("\"run_command\"")
 
-expect !Tools.definitions({ ..all_allowed, run_command: Deny }).contains("\"run_command\"")
+expect !Tools.definitions([{ tool: "run_command", permission: Deny }]).contains("\"run_command\"")
 
-expect Tools.definitions({ read_file: Deny, list_dir: Deny, write_file: Deny, edit_file: Deny, run_command: Deny }) == "[]"
+expect Tools.definitions(all_set(Deny)) == "[]"
 
-expect Tools.permission({ ..all_allowed, edit_file: Ask }, "edit_file") == Ask
+expect Tools.permission([{ tool: "edit_file", permission: Allow }], "edit_file") == Allow
+
+# Missing from the list: the tool's default.
+expect Tools.permission([], "read_file") == Allow
+
+expect Tools.permission([], "write_file") == Ask
 
 expect Tools.permission(all_allowed, "search") == Ask
+
+expect Tools.find("list_dir").map_ok(|tool| tool.verb) == Ok("list")
+
+expect Tools.find("search").is_err()
 
 expect Tools.name(Listing(".")) == "list_dir"
 

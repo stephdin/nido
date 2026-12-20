@@ -1,8 +1,9 @@
 import ./PathArg
 import ./ReadFile
+import ./Tool
 
-## The `write_file` tool: its definition, the argument check, the file as it
-## is before and after, and the text for the model.
+## The `write_file` tool: its entry in `Tools.all`, the argument check, the
+## file as it is before and after, and the text for the model.
 WriteFile :: [].{
 
 	## The file the write would replace. `crlf`: it has Windows line endings, which the write keeps.
@@ -11,22 +12,30 @@ WriteFile :: [].{
 	## What `Tools.Files.write_file!` returns.
 	Outcome : Try({}, [Other(Str)])
 
-	definition : Str
-	definition = Json.to_str({
-		type: "function",
-		function: {
-			name: "write_file",
-			description: "Create a file, or replace a whole file. Give the complete content. Use edit_file to change part of a file. Use a path relative to the project root, like src/main.roc.",
-			parameters: {
-				type: "object",
-				properties: {
-					path: { type: "string", description: "File path relative to the project root." },
-					content: { type: "string", description: "The complete content of the file." },
+	## Its entry in `Tools.all`.
+	tool : Tool.Spec
+	tool = {
+		name,
+		purpose: "create or replace files",
+		verb: "write",
+		doing: "writing",
+		default: Ask,
+		definition: Json.to_str({
+			type: "function",
+			function: {
+				name,
+				description: "Create a file, or replace a whole file. Give the complete content. Use edit_file to change part of a file. Use a path relative to the project root, like src/main.roc.",
+				parameters: {
+					type: "object",
+					properties: {
+						path: { type: "string", description: "File path relative to the project root." },
+						content: { type: "string", description: "The complete content of the file." },
+					},
+					required: ["path", "content"],
 				},
-				required: ["path", "content"],
 			},
-		},
-	})
+		}),
+	}
 
 	## The path and content to write, or the message for the model.
 	parse : Str -> Try({ path : Str, content : Str }, Str)
@@ -91,6 +100,9 @@ WriteFile :: [].{
 		}
 }
 
+name : Str
+name = "write_file"
+
 ## JSON that stops before its end was cut off by the output limit.
 invalid : Str -> Str
 invalid = |arguments|
@@ -105,7 +117,7 @@ lines_text = |n| if (n == 1) "1 line" else "${n.to_str()} lines"
 
 # Tests
 
-expect WriteFile.definition.starts_with("{\"function\":{\"description\":\"Create a file")
+expect WriteFile.tool.definition.starts_with("{\"function\":{\"description\":\"Create a file")
 
 expect WriteFile.parse("{\"path\":\"a.roc\",\"content\":\"x\"}") == Ok({ path: "a.roc", content: "x" })
 
