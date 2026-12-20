@@ -51,15 +51,17 @@ Session :: [].{
 	## before it), `Replied` with what arrived, even if the stream broke off.
 	## `Ran` for a call run without asking, `Refused` (with the message for the
 	## model) for one that can't run, `Skipped` for one after a denied call.
-	## `Command` while a command runs and when it ends.
-	AskEvent : [Thinking, Streamed(Chat.Reply, Chat.Event, Thought), Replied(Chat.Reply), Ran(Tools.Action), Refused(Chat.ToolCall, Str), Skipped(Chat.ToolCall), Command(Tools.CommandEvent)]
+	## `Performed` after a call ran, with a note on how it went. `Command`
+	## while a command runs and when it ends.
+	AskEvent : [Thinking, Streamed(Chat.Reply, Chat.Event, Thought), Replied(Chat.Reply), Ran(Tools.Action), Performed(Tools.Action, Str), Refused(Chat.ToolCall, Str), Skipped(Chat.ToolCall), Command(Tools.CommandEvent)]
 
 	## A step's reasoning so far: pieces received (about one token each) and
 	## milliseconds since the first.
 	Thought : { tokens : U64, ms : U64 }
 
-	## Tokens read and generated over all steps, and the context in use after the last.
-	Usage : { generated : U64, generated_ms : F64, prompt : U64, prompt_ms : F64, context : U64 }
+	## Tokens read and generated over all steps, the context in use after the
+	## last, and how long the whole turn took (`ms`).
+	Usage : { generated : U64, generated_ms : F64, prompt : U64, prompt_ms : F64, context : U64, ms : U64 }
 
 	## A new conversation, starting now. Its system prompt stays the same until
 	## the permissions change, so the server can reuse its cache.
@@ -203,6 +205,7 @@ Session :: [].{
 	## messages, maybe more tools allowed), the `ending` (see `Agent.run!`) and
 	## the usage.
 	ask! = |active, conversation, prompt, on_event!| {
+		started = (active.ports.ms!)()
 		ports = {
 			complete!: |history, tools| {
 				on_event!(Thinking)
@@ -227,7 +230,7 @@ Session :: [].{
 		}
 
 		done = Agent.run!(ports, conversation.messages.append(User(prompt)), conversation.permissions, Agent.max_steps, conversation.allowed)?
-		Ok({ conversation: { ..conversation, messages: done.history, allowed: done.allowed }, ending: done.ending, usage: usage(done.timings) })
+		Ok({ conversation: { ..conversation, messages: done.history, allowed: done.allowed }, ending: done.ending, usage: usage(done.timings, (active.ports.ms!)() - started) })
 	}
 }
 
@@ -266,20 +269,21 @@ thought = |counted, now|
 		Err(NotYet) => { tokens: counted.tokens, ms: 0 }
 	}
 
-## The timings of all steps added up. The context is the last step's.
-usage : List(Try(Chat.Timings, [NoTimings])) -> Try(Usage, [NoTimings])
-usage = |steps| {
+## The timings of all steps added up, and the turn's time. The context is the last step's.
+usage : List(Try(Chat.Timings, [NoTimings])), U64 -> Try(Usage, [NoTimings])
+usage = |steps, ms| {
 	var $total = Err(NoTimings)
 	for step in steps {
 		match step {
 			Ok(t) => {
-				u = $total ?? { generated: 0, generated_ms: 0, prompt: 0, prompt_ms: 0, context: 0 }
+				u = $total ?? { generated: 0, generated_ms: 0, prompt: 0, prompt_ms: 0, context: 0, ms }
 				$total = Ok({
 					generated: u.generated + t.generated,
 					generated_ms: u.generated_ms + t.generated_ms,
 					prompt: u.prompt + t.prompt,
 					prompt_ms: u.prompt_ms + t.prompt_ms,
 					context: t.cached + t.prompt + t.generated,
+					ms,
 				})
 			}
 			Err(NoTimings) => {}
@@ -309,10 +313,10 @@ expect received(Err(Broken(partial, BadUtf8))) == partial
 expect received(Err(TransportErr("down"))) == Chat.empty
 
 expect
-	usage([step(0, 1000, 50), Err(NoTimings), step(1050, 30, 200)])
-		== Ok({ generated: 250, generated_ms: 2000.0, prompt: 1030, prompt_ms: 200.0, context: 1280 })
+	usage([step(0, 1000, 50), Err(NoTimings), step(1050, 30, 200)], 4200)
+		== Ok({ generated: 250, generated_ms: 2000.0, prompt: 1030, prompt_ms: 200.0, context: 1280, ms: 4200 })
 
-expect usage([Err(NoTimings)]) == Err(NoTimings)
+expect usage([Err(NoTimings)], 10) == Err(NoTimings)
 
 # A delta with only reasoning.
 reasoning = |text| { content: "", reasoning: text, tool_calls: [] }

@@ -91,6 +91,15 @@ EditFile :: [].{
 			Ok({}) => "Edited ${path}: replaced ${count.to_str()} places."
 			Err(Other(message)) => "Could not write ${path}: ${message}."
 		}
+
+	## A few words for the user about how it went, like `edited · 5 places`.
+	note : U64, Try({}, [Other(Str)]) -> Str
+	note = |count, outcome|
+		match outcome {
+			Ok({}) if count == 1 => "edited"
+			Ok({}) => "edited · ${count.to_str()} places"
+			Err(Other(message)) => "could not write: ${message}"
+		}
 }
 
 lf : Str -> Str
@@ -147,3 +156,7 @@ expect EditFile.result("a.roc", 1, Ok({})) == "Edited a.roc."
 expect EditFile.result("a.roc", 5, Ok({})) == "Edited a.roc: replaced 5 places."
 
 expect EditFile.result("a.roc", 1, Err(Other("denied"))) == "Could not write a.roc: denied."
+
+expect EditFile.note(1, Ok({})) == "edited"
+
+expect EditFile.note(5, Ok({})) == "edited · 5 places"

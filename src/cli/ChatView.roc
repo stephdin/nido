@@ -30,7 +30,11 @@ ChatView :: [].{
 					Full => finish(reply)
 					Collapsed => collapsed_finish(reply)
 				}
-			Ran(action) => "${ran(action)}\n"
+			# The note follows on the same line, except for commands, which show output.
+			Ran(Run(command)) => "${ran(Run(command))}\n"
+			Ran(action) => ran(action)
+			Performed(Run(_), _) => ""
+			Performed(_, note) => "  ${Ansi.dim(note)}\n"
 			Refused(call, message) => "${refused(call)}\n  ${Ansi.dim(message)}\n"
 			Skipped(call) => "${skipped(call)}\n"
 			Command(Running(progress)) => running(progress)
@@ -73,20 +77,24 @@ ChatView :: [].{
 	why_prompt : Str
 	why_prompt = "${View.accent("why?")} ${Ansi.dim("(Enter to skip)")} "
 
-	## One dim line after the answer, as a block: input, output and context.
+	## One dim line after the answer, as a block: tokens read and generated,
+	## the generation speed, the turn's time and the context in use.
+	## `1.2k in · 122 out · 13.3 tok/s · 12s · context 2% of 32.8k`.
 	usage : Try(Session.Usage, [NoTimings]), Try(U64, [Unknown]) -> Str
 	usage = |result, context_size|
 		match result {
 			Err(NoTimings) => ""
 			Ok(u) => {
-				read = if (u.prompt == 0) [] else ["input ${u.prompt.to_str()} tokens${speed(u.prompt, u.prompt_ms)}"]
-				generated = "output ${u.generated.to_str()} tokens${speed(u.generated, u.generated_ms)}"
+				read = if (u.prompt == 0) [] else ["${tokens(u.prompt)} in"]
+				generated = ["${tokens(u.generated)} out"]
+				rate = speed(u.generated, u.generated_ms).map_ok(|s| [s]) ?? []
 				context =
 					match context_size {
-						Ok(size) if size > 0 => "context ${tokens(u.context)} of ${tokens(size)} (${(u.context * 100 // size).to_str()}%)"
+						Ok(size) if size > 0 => "context ${(u.context * 100 // size).to_str()}% of ${tokens(size)}"
 						_ => "context ${tokens(u.context)}"
 					}
-				"\n${Ansi.dim(Str.join_with(read.concat([generated, context]), " · "))}\n"
+				parts = read.concat(generated).concat(rate).concat([duration(u.ms), context])
+				"\n${Ansi.dim(Str.join_with(parts, " · "))}\n"
 			}
 		}
 
@@ -373,15 +381,28 @@ added = |old, other, piece, style| {
 	}
 }
 
-## ` at 12.5 tok/s`, or nothing if no time passed.
-speed : U64, F64 -> Str
+## `12.5 tok/s`, unless no time passed.
+speed : U64, F64 -> Try(Str, [NoTime])
 speed = |count, ms|
 	if ms <= 0 {
-		""
+		Err(NoTime)
 	} else {
 		tenths = (count.to_f64() * 10000 / ms).round_to_u64_try() ?? 0
-		" at ${(tenths // 10).to_str()}.${(tenths % 10).to_str()} tok/s"
+		Ok("${(tenths // 10).to_str()}.${(tenths % 10).to_str()} tok/s")
 	}
+
+## `12s`, `2m 05s`.
+duration : U64 -> Str
+duration = |ms| {
+	seconds = ms // 1000
+	if seconds < 60 {
+		"${seconds.to_str()}s"
+	} else {
+		rest = seconds % 60
+		pad = if (rest < 10) "0" else ""
+		"${(seconds // 60).to_str()}m ${pad}${rest.to_str()}s"
+	}
+}
 
 ## `842`, `32.8k`.
 tokens : U64 -> Str
@@ -526,7 +547,14 @@ expect {
 
 expect ran(Read("src/main.roc")) == "${View.accent("› reading")} src/main.roc"
 
-expect ChatView.event(Full, Ran(Listing("."))) == "${View.accent("› listing")} .\n"
+# The note follows on the same line; commands end it at once.
+expect ChatView.event(Full, Ran(Listing("."))) == "${View.accent("› listing")} ."
+
+expect ChatView.event(Full, Performed(Listing("."), "9 entries")) == "  ${Ansi.dim("9 entries")}\n"
+
+expect ChatView.event(Full, Ran(Run("ls"))) == "${View.accent("› running")} ls\n"
+
+expect ChatView.event(Full, Performed(Run("ls"), "")) == ""
 
 expect
 	ChatView.event(Full, Refused({ id: "c1", name: "write_file", arguments: "{\"path\":\"nido.conf\"}" }, "Path not allowed."))
@@ -587,12 +615,16 @@ expect size(3249) == "3.2 kB"
 # Usage
 
 expect
-	ChatView.usage(Ok({ generated: 250, generated_ms: 20000.0, prompt: 1030, prompt_ms: 200.0, context: 1280 }), Ok(32768))
-		== "\n${Ansi.dim("input 1030 tokens at 5150.0 tok/s · output 250 tokens at 12.5 tok/s · context 1.3k of 32.8k (3%)")}\n"
+	ChatView.usage(Ok({ generated: 250, generated_ms: 20000.0, prompt: 1030, prompt_ms: 200.0, context: 1280, ms: 12400 }), Ok(32768))
+		== "\n${Ansi.dim("1.0k in · 250 out · 12.5 tok/s · 12s · context 3% of 32.8k")}\n"
 
 # A fully cached prompt has no input; the context size may be unknown.
 expect
-	ChatView.usage(Ok({ generated: 20, generated_ms: 1195.387, prompt: 0, prompt_ms: 0.0, context: 842 }), Err(Unknown))
-		== "\n${Ansi.dim("output 20 tokens at 16.7 tok/s · context 842")}\n"
+	ChatView.usage(Ok({ generated: 20, generated_ms: 1195.387, prompt: 0, prompt_ms: 0.0, context: 842, ms: 125000 }), Err(Unknown))
+		== "\n${Ansi.dim("20 out · 16.7 tok/s · 2m 05s · context 842")}\n"
+
+expect duration(59999) == "59s"
+
+expect duration(60000) == "1m 00s"
 
 expect ChatView.usage(Err(NoTimings), Ok(32768)) == ""

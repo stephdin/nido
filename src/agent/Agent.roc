@@ -99,14 +99,14 @@ handle! = |ports, permissions, allowed, call| {
 		}
 		Ok(action) if needs_asking(permission, allowed, Tools.name(action)) =>
 			match (ports.approve!)(action) {
-				Allow => ran((ports.perform!)(action), |content| Done(content))
-				AllowAlways => ran((ports.perform!)(action), |content| Always(Tools.name(action), content))
+				Allow => ran(ports, action, |content| Done(content))
+				AllowAlways => ran(ports, action, |content| Always(Tools.name(action), content))
 				Deny(reason) => Denied(denied(reason))
 				Stop => Stopped(stopped)
 			}
 		Ok(action) => {
 			(ports.on_tool!)(Ran(action))
-			ran((ports.perform!)(action), |content| Done(content))
+			ran(ports, action, |content| Done(content))
 		}
 	}
 }
@@ -115,10 +115,13 @@ handle! = |ports, permissions, allowed, call| {
 turned_off : Str
 turned_off = "This tool is turned off."
 
-## What `perform!` returned, as the outcome of `handle!`.
-ran = |performed, done|
-	match performed {
-		Ok(content) => done(content)
+## Perform the action and report its note; the outcome of `handle!`.
+ran = |ports, action, done|
+	match (ports.perform!)(action) {
+		Ok({ text, note }) => {
+			(ports.on_tool!)(Performed(action, note))
+			done(text)
+		}
 		Err(Stopped(content)) => Stopped(content)
 	}
 

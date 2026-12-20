@@ -55,6 +55,18 @@ ListDir :: [].{
 			Err(NotADirectory) => "${path} is a file, not a directory. Use read_file to read it."
 			Err(Other(message)) => "Could not list ${path}: ${message}."
 		}
+
+	## A few words for the user about how it went, like `9 entries`.
+	note : Outcome -> Str
+	note = |outcome|
+		match outcome {
+			Ok([]) => "empty"
+			Ok([_]) => "1 entry"
+			Ok(entries) => "${entries.len().to_str()} entries"
+			Err(NotFound) => "not found"
+			Err(NotADirectory) => "a file"
+			Err(Other(message)) => "could not list: ${message}"
+		}
 }
 
 ## Longer listings are cut off.
@@ -90,5 +102,9 @@ expect ListDir.result("src/", Ok([{ name: "cli", is_dir: True }])) == "src/cli/"
 expect ListDir.result("src", Ok([])) == "The directory src is empty."
 
 expect ListDir.result("x", Err(NotFound)) == "Directory not found: x."
+
+expect ListDir.note(Ok([{ name: "a", is_dir: False }, { name: "b", is_dir: True }])) == "2 entries"
+
+expect ListDir.note(Ok([])) == "empty"
 
 expect ListDir.result("a.roc", Err(NotADirectory)) == "a.roc is a file, not a directory. Use read_file to read it."

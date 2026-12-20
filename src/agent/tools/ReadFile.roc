@@ -38,7 +38,28 @@ ReadFile :: [].{
 			Err(IsADirectory) => "${path} is a directory, not a file. Use list_dir to see what is in it."
 			Err(Other(message)) => "Could not read ${path}: ${message}."
 		}
+
+	## A few words for the user about how it went, like `42 lines`.
+	note : Outcome -> Str
+	note = |outcome|
+		match outcome {
+			Ok(text) if text.trim().is_empty() => "empty"
+			Ok(text) => {
+				count = Str.split_on(text.drop_suffix("\n"), "\n").len()
+				if count > max_lines {
+					"${count.to_str()} lines, ${max_lines.to_str()} sent"
+				} else {
+					lines_text(count)
+				}
+			}
+			Err(NotFound) => "not found"
+			Err(IsADirectory) => "a directory"
+			Err(Other(message)) => "could not read: ${message}"
+		}
 }
+
+lines_text : U64 -> Str
+lines_text = |n| if (n == 1) "1 line" else "${n.to_str()} lines"
 
 ## Longer files are cut off, so small models keep room in their context.
 max_lines : U64
@@ -79,3 +100,11 @@ expect ReadFile.result("src", Err(IsADirectory)) == "src is a directory, not a f
 expect ReadFile.result("a.roc", Ok(Str.repeat("x\n", 300).concat("last"))) == "${Str.repeat("x\n", 300)}[Cut off: showing 300 of 301 lines.]"
 
 expect ReadFile.result("a.roc", Ok("a\nb")) == "a\nb"
+
+expect ReadFile.note(Ok("a\nb\n")) == "2 lines"
+
+expect ReadFile.note(Ok("x")) == "1 line"
+
+expect ReadFile.note(Ok(Str.repeat("x\n", 400))) == "400 lines, 300 sent"
+
+expect ReadFile.note(Err(NotFound)) == "not found"

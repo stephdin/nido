@@ -80,6 +80,15 @@ WriteFile :: [].{
 			(Ok({}), Replaces(_)) => "Wrote ${path} (${lines_text(lines)})."
 			(Err(Other(message)), _) => "Could not write ${path}: ${message}."
 		}
+
+	## A few words for the user about how it went, like `created · 12 lines`.
+	note : U64, Existing, Outcome -> Str
+	note = |lines, existing_file, outcome|
+		match (outcome, existing_file) {
+			(Ok({}), New) => "created · ${lines_text(lines)}"
+			(Ok({}), Replaces(_)) => "replaced · ${lines_text(lines)}"
+			(Err(Other(message)), _) => "could not write: ${message}"
+		}
 }
 
 ## JSON that stops before its end was cut off by the output limit.
@@ -136,3 +145,9 @@ expect WriteFile.result("a.roc", 12, New, Ok({})) == "Created a.roc (12 lines)."
 expect WriteFile.result("a.roc", 1, Replaces({ lines: 40, crlf: False }), Ok({})) == "Wrote a.roc (1 line)."
 
 expect WriteFile.result("a.roc", 1, New, Err(Other("access denied"))) == "Could not write a.roc: access denied."
+
+expect WriteFile.note(12, New, Ok({})) == "created · 12 lines"
+
+expect WriteFile.note(1, Replaces({ lines: 40, crlf: False }), Ok({})) == "replaced · 1 line"
+
+expect WriteFile.note(1, New, Err(Other("access denied"))) == "could not write: access denied"

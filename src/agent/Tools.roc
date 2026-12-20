@@ -103,22 +103,35 @@ Tools :: [].{
 			unknown => Err("Unknown tool: ${unknown}. Available tools: read_file, list_dir, write_file, edit_file, run_command.")
 		}
 
-	## Run a checked call and return the text the model gets back. `Stopped`:
+	## Run a checked call. Returns the text the model gets back and a note for
+	## the user (empty for commands, which show their output). `Stopped`:
 	## Ctrl+C stopped a command, so the turn ends.
-	perform! : Files, Shell, Action, (CommandEvent => {}) => Try(Str, [Stopped(Str)])
+	perform! : Files, Shell, Action, (CommandEvent => {}) => Try({ text : Str, note : Str }, [Stopped(Str)])
 	perform! = |files, shell, action, on_command!|
 		match action {
-			Read(path) => Ok(ReadFile.result(path, (files.read_file!)(path)))
-			Listing(path) => Ok(ListDir.result(path, (files.list_dir!)(path)))
-			Write(w) => Ok(WriteFile.result(w.path, w.lines, w.existing, (files.write_file!)(w.path, WriteFile.text(w.content, w.existing))))
-			Edit(e) => Ok(EditFile.result(e.path, e.count, (files.write_file!)(e.path, e.text)))
+			Read(path) => {
+				outcome = (files.read_file!)(path)
+				Ok({ text: ReadFile.result(path, outcome), note: ReadFile.note(outcome) })
+			}
+			Listing(path) => {
+				outcome = (files.list_dir!)(path)
+				Ok({ text: ListDir.result(path, outcome), note: ListDir.note(outcome) })
+			}
+			Write(w) => {
+				outcome = (files.write_file!)(w.path, WriteFile.text(w.content, w.existing))
+				Ok({ text: WriteFile.result(w.path, w.lines, w.existing, outcome), note: WriteFile.note(w.lines, w.existing, outcome) })
+			}
+			Edit(e) => {
+				outcome = (files.write_file!)(e.path, e.text)
+				Ok({ text: EditFile.result(e.path, e.count, outcome), note: EditFile.note(e.count, outcome) })
+			}
 			Run(command) => {
 				outcome = (shell.run!)(command, RunCommand.timeout_ms, |progress| on_command!(Running(progress)))
 				on_command!(Finished(outcome))
 				text = RunCommand.result(outcome)
 				match outcome {
 					Err(Stopped(_)) => Err(Stopped(text))
-					_ => Ok(text)
+					_ => Ok({ text, note: "" })
 				}
 			}
 		}
