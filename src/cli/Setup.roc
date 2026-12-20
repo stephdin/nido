@@ -3,11 +3,10 @@ import pf.Stderr
 import pf.Stdin
 import pf.Stdout
 import ./Ansi
-import ./ChatView
+import ./Input
 import ./Picker
 import ./Start
 import ./View
-import ../agent/Input
 import ../agent/Server
 import ../agent/Session
 import ../agent/Tools
@@ -18,7 +17,7 @@ import ../llm/Models
 Setup :: [].{
 
 	## On first start, then writes `nido.conf`. `Quit` is Ctrl+C or Ctrl+D.
-	first! : Session.Ports, ChatView.Display => Try({ ports : Session.Ports, display : ChatView.Display }, [Quit])
+	first! : Session.Ports, Session.Display => Try({ ports : Session.Ports, display : Session.Display }, [Quit])
 	first! = |ports, display| {
 		Stdout.line!(View.setup_title) ?? {}
 		answered =
@@ -28,12 +27,12 @@ Setup :: [].{
 			}
 		save!(answered.ports, answered.settings)
 		# The model picker follows below; picking clears the screen.
-		Ok({ ports: answered.ports, display: display_of(answered.settings) })
+		Ok({ ports: answered.ports, display: answered.settings.display })
 	}
 
 	## `/setup` in a session. On a new server the current model stays if it is
 	## listed there; else the user picks one. Messages are printed here.
-	change! : Session.Active, ChatView.Display => { active : Session.Active, display : ChatView.Display }
+	change! : Session.Active, Session.Display => { active : Session.Active, display : Session.Display }
 	change! = |active, display| {
 		Stdout.line!("\n${View.setup_title}") ?? {}
 		answered =
@@ -51,7 +50,7 @@ Setup :: [].{
 				}
 			}
 		save!(next.ports, answered.settings)
-		{ active: next, display: display_of(answered.settings) }
+		{ active: next, display: answered.settings.display }
 	}
 
 	## `/tools`: the permission of each tool in turn, then saved. They apply
@@ -87,7 +86,7 @@ ask_permissions! = |current| {
 }
 
 ## The questions. Ctrl+C while waiting for the server asks for the URL again.
-ask! : Session.Ports, ChatView.Display => Try({ settings : Session.Settings, ports : Session.Ports, models : List(Models.Model) }, [Cancelled])
+ask! : Session.Ports, Session.Display => Try({ settings : Session.Settings, ports : Session.Ports, models : List(Models.Model) }, [Cancelled])
 ask! = |ports, display| {
 	var $default = ports.client.base_url
 	while True {
@@ -102,7 +101,7 @@ ask! = |ports, display| {
 				Stdout.line!(View.connected(url, models.len())) ?? {}
 				statistics = option!(View.statistics_options, display.statistics, View.setup_prompt)?
 				thinking = option!(View.thinking_options, display.thinking, View.setup_prompt)?
-				return Ok({ settings: { url, statistics, thinking }, ports: checked, models })
+				return Ok({ settings: { url, display: { statistics, thinking } }, ports: checked, models })
 			}
 			Err(Interrupted) => {
 				Stdout.line!("") ?? {}
@@ -186,6 +185,3 @@ canceled! = |active, display| {
 	Stdout.write!("\n${View.block(View.setup_canceled)}") ?? {}
 	{ active, display }
 }
-
-display_of : Session.Settings -> ChatView.Display
-display_of = |settings| { statistics: settings.statistics, thinking: settings.thinking }

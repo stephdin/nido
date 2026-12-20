@@ -1,4 +1,3 @@
-import ../PathArg
 import ../Tool
 
 ## The `read_file` tool: its entry in `Tools.all`, the argument check and
@@ -33,8 +32,8 @@ ReadFile :: [].{
 	## The path to read, or the message for the model.
 	parse : Str -> Try(Str, Str)
 	parse = |arguments|
-		match PathArg.decode(arguments) {
-			Ok(path) => PathArg.check(path)
+		match Tool.path_in(arguments) {
+			Ok(path) => Tool.check_path(path)
 			Err(_) => Err("Invalid arguments for read_file. Send {\"path\": \"<file>\"}.")
 		}
 

@@ -17,7 +17,7 @@ import ../agent/Session
 Repl :: [].{
 
 	## `fresh`: there is no `nido.conf` yet, so the setup runs first.
-	run! : Session.Ports, { preferred : Try(Str, [Unset]), display : ChatView.Display, permissions : Session.Permissions, fresh : Bool } => Try({}, _)
+	run! : Session.Ports, { preferred : Try(Str, [Unset]), display : Session.Display, permissions : Session.Permissions, fresh : Bool } => Try({}, _)
 	run! = |given, start| {
 		ready = if (start.fresh) Setup.first!(given, start.display) else Ok({ ports: given, display: start.display })
 		{ ports, display } = match ready {

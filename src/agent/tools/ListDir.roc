@@ -1,4 +1,3 @@
-import ../PathArg
 import ../Tool
 
 ## The `list_dir` tool: its entry in `Tools.all`, the argument check and
@@ -36,9 +35,9 @@ ListDir :: [].{
 	## The directory to list (`.` if none is given), or the message for the model.
 	parse : Str -> Try(Str, Str)
 	parse = |arguments|
-		match PathArg.decode(arguments) {
+		match Tool.path_in(arguments) {
 			Ok(path) if path.trim().is_empty() => Ok(".")
-			Ok(path) => PathArg.check(path)
+			Ok(path) => Tool.check_path(path)
 			Err(_) => Err("Invalid arguments for list_dir. Send {\"path\": \"<directory>\"}.")
 		}
 

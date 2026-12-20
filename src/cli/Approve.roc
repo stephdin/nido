@@ -1,8 +1,8 @@
 import pf.Signal
 import pf.Stdin
 import pf.Stdout
+import ./Input
 import ./ToolView
-import ../agent/Input
 import ../agent/Session
 import ../agent/Tools
 

@@ -1,6 +1,5 @@
 import ./Ansi
 import ../agent/Server
-import ../agent/Tools
 import ../agent/Tool
 import ../llm/Models
 

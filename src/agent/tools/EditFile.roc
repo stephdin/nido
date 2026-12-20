@@ -1,5 +1,4 @@
 import ./ReadFile
-import ../PathArg
 import ../Tool
 
 ## The `edit_file` tool: its entry in `Tools.all`, the argument check, the
@@ -53,7 +52,7 @@ EditFile :: [].{
 				Err(_) => return Err(invalid(arguments))
 			}
 		{ path: raw_path, old_text, new_text, replace_all } = args
-		path = PathArg.check_writable(raw_path)?
+		path = Tool.check_writable(raw_path)?
 		if old_text.is_empty() {
 			return Err("old_text is empty. Use write_file to create a file.")
 		}

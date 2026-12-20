@@ -2,8 +2,8 @@ import pf.Signal
 import pf.Stderr
 import pf.Stdin
 import pf.Stdout
+import ./Input
 import ./View
-import ../agent/Input
 import ../agent/Server
 import ../agent/Session
 import ../llm/Models

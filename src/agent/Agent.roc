@@ -1,6 +1,7 @@
 import ./Tool
 import ./Tools
 import ../llm/Chat
+import ../llm/Llm
 
 ## The agent loop: ask the model, run the tools it calls, send the results
 ## back, and repeat until it answers without tool calls.
@@ -10,73 +11,80 @@ Agent :: [].{
 	max_steps : U64
 	max_steps = 8
 
-	## Run the loop through `ports`. `permissions` per tool; `allowed`: tools the
-	## user said "always" to. Returns the history, the timings of each step,
-	## `allowed` and the `ending`: `Answered`, `GaveUp` (past the step limit) or
-	## `Interrupted` (also Ctrl+C at an approval question).
-	run! = |ports, history, permissions, max, allowed| {
+	## What the loop needs. `complete!` sends the history and streams the reply;
+	## `prepare!` checks a call, `approve!` asks the user and `perform!` runs it;
+	## `on_tool!` reports what happened to each call.
+	Ports : {
+		complete! : List(Chat.Message), Str => Try(Llm.Completed, Llm.StreamErr),
+		prepare! : Chat.ToolCall => Try(Tools.Action, Str),
+		approve! : Tools.Action => [Allow, AllowAlways, Deny(Str), Stop],
+		perform! : Tools.Action => Try({ text : Str, note : Str }, [Stopped(Str)]),
+		on_tool! : [Started(Tools.Action), Finished(Tools.Action, Str), Refused(Chat.ToolCall, Str), Skipped(Chat.ToolCall)] => {},
+	}
+
+	## A turn so far: the history, the timings of each step, and the tools the
+	## user said "always" to.
+	Turn : { history : List(Chat.Message), timings : List(Try(Chat.Timings, [NoTimings])), allowed : List(Str) }
+
+	## `GaveUp`: past the step limit. `Interrupted`: Ctrl+C, also at an approval question.
+	Ending : [Answered, GaveUp, Interrupted]
+
+	## Run the loop from `turn` until the model answers, gives up or is interrupted.
+	run! : Ports, Turn, Tools.Permissions => Try({ turn : Turn, ending : Ending }, Llm.StreamErr)
+	run! = |ports, turn, permissions| {
 		tools = Tools.definitions(permissions)
-		var $history = history
+		var $turn = turn
 		var $step = 0.U64
-		var $timings = []
-		var $allowed = allowed
 		while True {
-			completed = (ports.complete!)($history, tools)?
+			completed = (ports.complete!)($turn.history, tools)?
 			if completed.interrupted {
-				return Ok({ history: $history.append(interrupted(completed.reply)), ending: Interrupted, timings: $timings, allowed: $allowed })
+				return Ok({ turn: added($turn, [interrupted(completed.reply)]), ending: Interrupted })
 			}
 
 			reply = completed.reply
-			$timings = $timings.append(completed.timings)
-			$history = $history.append(Assistant({ content: reply.content, tool_calls: reply.tool_calls }))
+			$turn = added($turn, [Assistant({ content: reply.content, tool_calls: reply.tool_calls })])
+			$turn = { ..$turn, timings: $turn.timings.append(completed.timings) }
 
-			match decide(reply, $step, max) {
+			match decide(reply, $step, max_steps) {
 				Answer => {
-					return Ok({ history: $history, ending: Answered, timings: $timings, allowed: $allowed })
+					return Ok({ turn: $turn, ending: Answered })
 				}
 				RunTools(calls) => {
 					# After a denial or Ctrl+C, the remaining calls are not run.
 					var $state = Running
 					for call in calls {
-						match $state {
-							Running => {
-								match handle!(ports, permissions, $allowed, call) {
-									Done(content) => {
-										$history = $history.append(Tool({ call_id: call.id, content }))
-									}
-									Always(tool, content) => {
-										$allowed = $allowed.append(tool)
-										$history = $history.append(Tool({ call_id: call.id, content }))
-									}
-									Denied(content) => {
-										$state = AfterDenial
-										$history = $history.append(Tool({ call_id: call.id, content }))
-									}
-									Stopped(content) => {
-										$state = AfterStop
-										$history = $history.append(Tool({ call_id: call.id, content }))
-									}
+						handled =
+							match $state {
+								Running => handle!(ports, permissions, $turn.allowed, call)
+								AfterDenial => {
+									(ports.on_tool!)(Skipped(call))
+									{ content: not_run_denied, next: Denied }
 								}
+								AfterStop => { content: not_run_stopped, next: Stopped }
 							}
-							AfterDenial => {
-								(ports.on_tool!)(Skipped(call))
-								$history = $history.append(Tool({ call_id: call.id, content: not_run_denied }))
+						$turn = added($turn, [Tool({ call_id: call.id, content: handled.content })])
+						match handled.next {
+							Continue => {}
+							AllowAlways(tool) => {
+								$turn = { ..$turn, allowed: $turn.allowed.append(tool) }
 							}
-							AfterStop => {
-								$history = $history.append(Tool({ call_id: call.id, content: not_run_stopped }))
+							Denied => {
+								$state = AfterDenial
+							}
+							Stopped => {
+								$state = AfterStop
 							}
 						}
 					}
 					if $state == AfterStop {
-						return Ok({ history: $history, ending: Interrupted, timings: $timings, allowed: $allowed })
+						return Ok({ turn: $turn, ending: Interrupted })
 					}
 				}
 				StepLimit(calls) => {
-					$history = $history.concat(calls.map(|call| Tool({ call_id: call.id, content: not_run })))
+					$turn = added($turn, calls.map(|call| Tool({ call_id: call.id, content: not_run })))
 				}
 				GiveUp(calls) => {
-					$history = $history.concat(calls.map(|call| Tool({ call_id: call.id, content: not_run })))
-					return Ok({ history: $history, ending: GaveUp, timings: $timings, allowed: $allowed })
+					return Ok({ turn: added($turn, calls.map(|call| Tool({ call_id: call.id, content: not_run }))), ending: GaveUp })
 				}
 			}
 			$step = $step + 1
@@ -84,47 +92,57 @@ Agent :: [].{
 	}
 }
 
+## The turn with more messages.
+added : Turn, List(Chat.Message) -> Turn
+added = |turn, messages| { ..turn, history: turn.history.concat(messages) }
+
+## One call handled: the result for the model, and what follows for the calls after it.
+Handled : { content : Str, next : Next }
+
+## `AllowAlways`: the user allowed that tool for the session.
+Next : [Continue, AllowAlways(Str), Denied, Stopped]
+
 ## One tool call: check it, ask the user if it changes something, run it.
-## `Always`: allowed for the session. `Stopped`: Ctrl+C at the question or
-## while a command runs.
+handle! : Ports, Tools.Permissions, List(Str), Chat.ToolCall => Handled
 handle! = |ports, permissions, allowed, call| {
 	permission = Tools.permission(permissions, call.name)
 	if permission == Deny {
 		(ports.on_tool!)(Refused(call, turned_off))
-		return Done(turned_off)
+		return { content: turned_off, next: Continue }
 	}
 	match (ports.prepare!)(call) {
 		Err(message) => {
 			(ports.on_tool!)(Refused(call, message))
-			Done(message)
+			{ content: message, next: Continue }
 		}
 		Ok(action) if needs_asking(permission, allowed, Tools.name(action)) =>
 			match (ports.approve!)(action) {
-				Allow => ran(ports, action, |content| Done(content))
-				AllowAlways => ran(ports, action, |content| Always(Tools.name(action), content))
-				Deny(reason) => Denied(denied(reason))
-				Stop => Stopped(stopped)
+				Allow => perform!(ports, action, Continue)
+				AllowAlways => perform!(ports, action, AllowAlways(Tools.name(action)))
+				Deny(reason) => { content: denied(reason), next: Denied }
+				Stop => { content: stopped, next: Stopped }
 			}
 		Ok(action) => {
-			(ports.on_tool!)(Ran(action))
-			ran(ports, action, |content| Done(content))
+			(ports.on_tool!)(Started(action))
+			perform!(ports, action, Continue)
 		}
 	}
 }
 
+## Run the action and report how it went; then `next`, unless Ctrl+C stopped a command.
+perform! : Ports, Tools.Action, Next => Handled
+perform! = |ports, action, next|
+	match (ports.perform!)(action) {
+		Ok({ text, note }) => {
+			(ports.on_tool!)(Finished(action, note))
+			{ content: text, next }
+		}
+		Err(Stopped(text)) => { content: text, next: Stopped }
+	}
+
 ## The result of a call to a denied tool, which isn't offered anyway.
 turned_off : Str
 turned_off = "This tool is turned off."
-
-## Perform the action and report its note; the outcome of `handle!`.
-ran = |ports, action, done|
-	match (ports.perform!)(action) {
-		Ok({ text, note }) => {
-			(ports.on_tool!)(Performed(action, note))
-			done(text)
-		}
-		Err(Stopped(content)) => Stopped(content)
-	}
 
 ## Tools set to `ask` need approval, unless the user said "always" to that one.
 needs_asking : Tool.Permission, List(Str), Str -> Bool
@@ -206,3 +224,5 @@ expect interrupted({ content: "Hel", reasoning: "Hm", tool_calls: [] }) == Assis
 
 # Before any answer text, maybe inside a tool call.
 expect interrupted(reply_with([{ id: "c1", name: "read_file", arguments: "{\"pa" }])) == Assistant({ content: "[Interrupted by the user]", tool_calls: [] })
+
+expect added({ history: [User("hi")], timings: [], allowed: [] }, [Assistant({ content: "hello", tool_calls: [] })]).history == [User("hi"), Assistant({ content: "hello", tool_calls: [] })]

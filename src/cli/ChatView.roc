@@ -11,14 +11,11 @@ import ../llm/Chat
 ## a status line stands where the next block's first line will be.
 ChatView :: [].{
 
-	## What `/setup` changes here. `statistics` shows the usage line after an answer.
-	Display : { statistics : Bool, thinking : [Full, Collapsed] }
-
 	## `Collapsed` shows the reasoning as one line that counts.
 	event : [Full, Collapsed], Session.AskEvent -> Str
 	event = |thinking, e|
 		match e {
-			Thinking => waiting
+			Requested => waiting
 			Streamed(before, ev, thought) =>
 				match thinking {
 					Full => streamed(before, ev.delta, ev.progress)
@@ -29,12 +26,12 @@ ChatView :: [].{
 					Full => finish(reply)
 					Collapsed => collapsed_finish(reply)
 				}
-			Ran(action) => ToolView.ran(action)
-			Performed(action, note) => ToolView.performed(action, note)
+			Started(action) => ToolView.started(action)
+			Finished(action, note) => ToolView.finished(action, note)
 			Refused(call, message) => ToolView.refused(call, message)
 			Skipped(call) => ToolView.skipped(call)
-			Command(Running(progress)) => ToolView.running(progress)
-			Command(Finished(outcome)) => ToolView.finished(outcome)
+			Command(Progress(progress)) => ToolView.progress(progress)
+			Command(Ended(outcome)) => ToolView.ended(outcome)
 		}
 
 	## One dim line after the answer, as a block: tokens read and generated,
@@ -365,9 +362,9 @@ expect size(999) == "999 B"
 expect size(3249) == "3.2 kB"
 
 # Tool calls come from ToolView.
-expect ChatView.event(Full, Ran(Listing("."))) == ToolView.ran(Listing("."))
+expect ChatView.event(Full, Started(ListDir("."))) == ToolView.started(ListDir("."))
 
-expect ChatView.event(Full, Command(Running({ ms: 3000, output: "" }))) == ToolView.running({ ms: 3000, output: "" })
+expect ChatView.event(Full, Command(Progress({ ms: 3000, output: "" }))) == ToolView.progress({ ms: 3000, output: "" })
 
 # Usage
 

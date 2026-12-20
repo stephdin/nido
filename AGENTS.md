@@ -24,22 +24,20 @@ src/
   agent/                what makes nido an agent; pure, effects through ports
     Prompt.roc          the system prompt from system.md, with the start time and the shell
     system.md           the system prompt (embedded); `{now}` becomes the start time, `{shell}` the shell
-    Tools.roc           all (the tools), find, Permissions (a list, defaults, permission), the Files and Shell ports, Action, CommandEvent, definitions, prepare! (check, read before a write or edit), perform!, name, summary
-    Tool.roc            Spec (what each tool module exports as `tool`: name, purpose, verbs, default permission, definition) and Permission
-    PathArg.roc         decoding `{"path"}`, the rule for allowed paths, check_writable (no `.git/`, `nido.conf`)
+    Tools.roc           all (the tools), find, Permissions (a list, defaults, permission), the Files and Shell ports, Action (one tag per tool, named like it), CommandEvent, definitions, prepare! (check, read before a write or edit), perform!, spec, name, summary
+    Tool.roc            what every tool is and shares: Spec (exported by each tool module as `tool`: name, purpose, verbs, default permission, definition), Permission, path_in (the `{"path"}` argument), check_path, check_writable (no `.git/`, `nido.conf`)
     tools/              the tools, one pure module each
       ReadFile.roc      tool, parse (arguments → path or message), result text, note
       ListDir.roc       the same for list_dir
       WriteFile.roc     the same for write_file, plus existing (the file before), text (line endings), line_count
       EditFile.roc      the same for edit_file, plus apply (the edit on the file's text)
       RunCommand.roc    the same for run_command, plus Outcome and timeout_ms
-    Agent.roc           the tool loop: pure decide and needs_asking, run! via ports (prepare, approve, perform)
-    Session.roc         the API for user interfaces: Ports, Active, Settings, Permissions, Conversation, new_conversation!, with_permissions, ask! (reports AskEvents, with a step's Thought)
+    Agent.roc           the tool loop: Ports, Turn, Ending, run!; pure decide and needs_asking
+    Session.roc         the API for user interfaces: Ports, Active, Settings, Display, Permissions, Conversation, new_conversation!, with_permissions, ask! (reports AskEvents, with a step's Thought)
     Server.roc          connect! and select! (report WaitEvents), start (the preferred model or the picker), models!
-    Input.roc           what the user typed, pure: server_url, choice (numbered lists), answer (y/n/a)
   config/               nido.conf as text; pure
     KeyValue.roc        the line format: parse, get, set
-    Config.roc          the keys: Settings, parse (defaults, allowed words; a `tools.<name>` key per tool in `Tools.all`), with_model, with_settings, with_permissions, template (default.conf)
+    Config.roc          the keys: Settings (shaped like the file: `display`, `permissions`), parse (defaults, allowed words; a `tools.<name>` key per tool in `Tools.all`), with_model, with_settings, with_permissions, template (default.conf)
     default.conf        the nido.conf written on first start (embedded)
   adapters/             effects only: implement the ports and read the config with basic-cli
     HttpTransport.roc   Transport.Client's send! and stream! (basic-cli Http)
@@ -50,8 +48,9 @@ src/
   cli/                  driving side: the terminal interface
     Ansi.roc            escape codes
     View.roc            text for start-up, the picker, commands and errors, plus accent, block and status_line; pure
-    ChatView.roc        text while the model answers: ChatView.event for AskEvents (the stream, collapsed thinking), the usage line, Display; pure
-    ToolView.roc        text for tool calls: ran, performed, refused, skipped, a command's progress and last lines, previews and the approval question; pure
+    ChatView.roc        text while the model answers: ChatView.event for AskEvents (the stream, collapsed thinking), the usage line; pure
+    ToolView.roc        text for tool calls: started, finished, refused, skipped, a command's progress and end, previews and the approval question; pure
+    Input.roc           what the user typed, pure: server_url, choice (numbered lists), answer (y/n/a)
     Start.roc           start-up: connect, preferred model or picker, load
     Setup.roc           first! and change! (/setup): url, statistics, thinking; permissions! (/tools); saves at the end
     Picker.roc          pick!: the numbered list and the `model › ` prompt
@@ -64,11 +63,11 @@ Dependencies point inward: `cli/` → `agent/` → `llm/`; `config/` → `agent/
 Rules:
 - `llm/`, `agent/` and `config/` never import `pf.*`. Effects go through ports (records of `!` functions) and stay tiny; logic lives in pure functions.
 - A port is defined by the module that uses it (`Transport.Client` in `llm/`, `Tools.Files` and `now!` in `agent/`); its adapter lives in `adapters/`. A new port (e.g. `approve!`) goes into `Session.Ports`.
-- Only `main.roc` imports `adapters/`. `cli/` talks to the core only through `Session`, `Server` and `Input` (plus `llm/` and `agent/` types for display), and never decides anything: progress comes as `Session.AskEvent` / `Server.WaitEvent`, which `ChatView`, `ToolView` and `View` render.
+- Only `main.roc` imports `adapters/`. `cli/` talks to the core only through `Session` and `Server` (plus `llm/` and `agent/` types for display), and never decides anything: progress comes as `Session.AskEvent` / `Server.WaitEvent`, which `ChatView`, `ToolView` and `View` render.
 - Export only what other modules use; tests in the same file can call private helpers.
 - Test pure functions with `expect`. An `expect` can't call an effectful function, not even with a fake port.
 - File layout: imports, a short `##` module doc, the exported block, private helpers, then `# Tests` at the end (test helpers included, with `#` comments). Doc comments are one or two lines and say what the name doesn't.
-- A new tool gets its own module in `agent/tools/` (`tool : Tool.Spec`, `parse`, `result`, `note`, all pure) and an entry in `Tools.all`; the config key, `/tools`, the definitions and the verbs follow from that. Then a case in `Tools.Action`, a branch each in `Tools.prepare!`, `Tools.perform!` and `Tools.name` (and `ToolView` for `doing` / `preview`), and its port function in `Tools.Files`. Tools that change files use `PathArg.check_writable`.
+- A new tool gets its own module in `agent/tools/` (`tool : Tool.Spec`, `parse`, `result`, `note`, all pure) and an entry in `Tools.all`; the config key, `/tools`, the definitions and the verbs follow from that. Then a case in `Tools.Action`, a branch each in `Tools.prepare!`, `Tools.perform!` and `Tools.spec` (and `ToolView` for `doing` / `preview`), and its port function in `Tools.Files`. Tools that change files use `Tool.check_writable`.
 - Errors are tags (`TransportErr(Str)`, `BadStatus(U16, Str)`, `LoadFailed(Str)`, ...). `View.error` turns them into text.
 - Spacing: every printed block (reasoning, answer, a step's tool calls, the usage line, a message like `Tools saved …`, the prompt) starts with one blank line and ends at the start of a line; nothing adds a blank line after itself. Print messages with `View.block(text)`; `View.prompt` brings its own blank line. Lines that belong together stay together (tool calls of one step, a preview and its question, a command and its last lines). A status line (`waiting…`, `loading…`, `checking…`) stands where the next block's first line goes, so whatever replaces it doesn't add another blank line; a turn that ends without text erases the status line and moves up one line (`Ansi.up`).
 - Tool results are always a sentence for the model, never empty. Paths must stay inside the project (no `..`, absolute paths, `~` or drive letters).
@@ -154,6 +153,7 @@ Most material online uses older syntax. Avoid `when ... is`, `List Str`, `f arg`
 - **Generic `==`:** `==` on a type variable (`a`) fails in an annotated function ("doesn't have a is_eq method"); leave such helpers unannotated.
 - **Closed error unions:** a value typed `[SaveFailed(Str)]` can't be passed where a larger closed union is expected (e.g. `View.error`); rebuild it in a match: `Err(SaveFailed(msg)) => View.error(SaveFailed(msg))`.
 - **Record update:** `{ ..ports, client: other }` copies a record with fields replaced.
+- **Widening through a lambda:** a port typed `[Started(Str), Skipped(Str)] => {}` accepts `|event| on_event!(event)` where `on_event!` takes a larger union (`Agent.Ports.on_tool!`).
 - **Tags are not functions:** write `map_ok(|x| ReadFile(x))`, not `map_ok(ReadFile)`.
 - **Closures** can't reassign a `var` of the enclosing function. To keep state across callbacks, pass it in and return it (as `Llm.stream!` does).
 - **Ports:** pass functions in a record and call them as `(ports.send!)(req)`; the parentheses are required.

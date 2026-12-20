@@ -1,13 +1,15 @@
 import ./KeyValue
+import ../agent/Session
 import ../agent/Tools
 import "default.conf" as template_text : Str
 
 ## nido's settings in `nido.conf`. Pure: `adapters/ConfigFile` reads and writes the file.
 Config :: [].{
 
-	## `model` is the preferred model's id; nido writes it when the user picks one.
-	## `statistics` shows the usage line after an answer.
-	Settings : { url : Str, model : Try(Str, [Unset]), statistics : Bool, thinking : [Full, Collapsed], permissions : Tools.Permissions }
+	## Shaped like the file: `display` holds the `display.*` keys, `permissions`
+	## the `tools.*` keys. `model` is the preferred model's id; nido writes it
+	## when the user picks one.
+	Settings : { url : Str, model : Try(Str, [Unset]), display : Session.Display, permissions : Tools.Permissions }
 
 	## What nido writes when there is no `nido.conf` yet.
 	template : Str
@@ -21,11 +23,11 @@ Config :: [].{
 	with_model = |text, id| KeyValue.set(text, "model", id)
 
 	## The file with the answers of `/setup` set, the same way.
-	with_settings : Str, { url : Str, statistics : Bool, thinking : [Full, Collapsed] } -> Str
+	with_settings : Str, Session.Settings -> Str
 	with_settings = |text, answers| {
 		url_set = KeyValue.set(text, "url", answers.url)
-		statistics_set = KeyValue.set(url_set, "display.statistics", word_for(statistics_words, answers.statistics))
-		KeyValue.set(statistics_set, "display.thinking", word_for(thinking_words, answers.thinking))
+		statistics_set = KeyValue.set(url_set, "display.statistics", word_for(statistics_words, answers.display.statistics))
+		KeyValue.set(statistics_set, "display.thinking", word_for(thinking_words, answers.display.thinking))
 	}
 
 	## The file with the answers of `/tools` set, the same way.
@@ -65,7 +67,7 @@ settings = |text| {
 		permission = option(entries, permission_key(tool.name), permission_words, tool.default)?
 		$permissions = $permissions.append({ tool: tool.name, permission })
 	}
-	Ok({ url, model, statistics, thinking, permissions: $permissions })
+	Ok({ url, model, display: { statistics, thinking }, permissions: $permissions })
 }
 
 ## The value of the word set for `key`, or `default` if it isn't set.
@@ -93,13 +95,13 @@ defaults = Tools.defaults
 # The defaults with one tool's permission changed.
 with_tool = |p, name, permission| p.map(|entry| if (entry.tool == name) { tool: name, permission } else entry)
 
-expect Config.parse("# local\nurl = http://127.0.0.1:9931/v1\n") == Ok({ url: "http://127.0.0.1:9931/v1", model: Err(Unset), statistics: True, thinking: Full, permissions: defaults })
+expect Config.parse("# local\nurl = http://127.0.0.1:9931/v1\n") == Ok({ url: "http://127.0.0.1:9931/v1", model: Err(Unset), display: { statistics: True, thinking: Full }, permissions: defaults })
 
-expect with_url("model = qwen3-8b") == Ok({ url: "u", model: Ok("qwen3-8b"), statistics: True, thinking: Full, permissions: defaults })
+expect with_url("model = qwen3-8b") == Ok({ url: "u", model: Ok("qwen3-8b"), display: { statistics: True, thinking: Full }, permissions: defaults })
 
-expect with_url("model =") == Ok({ url: "u", model: Err(Unset), statistics: True, thinking: Full, permissions: defaults })
+expect with_url("model =") == Ok({ url: "u", model: Err(Unset), display: { statistics: True, thinking: Full }, permissions: defaults })
 
-expect with_url("display.statistics = no\ndisplay.thinking = collapsed") == Ok({ url: "u", model: Err(Unset), statistics: False, thinking: Collapsed, permissions: defaults })
+expect with_url("display.statistics = no\ndisplay.thinking = collapsed") == Ok({ url: "u", model: Err(Unset), display: { statistics: False, thinking: Collapsed }, permissions: defaults })
 
 expect with_url("tools.run_command = deny\ntools.read_file = ask").map_ok(|s| s.permissions) == Ok(defaults |> with_tool("run_command", Deny) |> with_tool("read_file", Ask))
 
@@ -119,10 +121,10 @@ expect Config.parse("# nothing\n") == Err(BadConfig(MissingKey("url")))
 
 expect Config.parse("model_url = x") == Err(BadConfig(UnknownKey(1, "model_url")))
 
-expect Config.parse(Config.template) == Ok({ url: "http://127.0.0.1:9931/v1", model: Err(Unset), statistics: True, thinking: Full, permissions: defaults })
+expect Config.parse(Config.template) == Ok({ url: "http://127.0.0.1:9931/v1", model: Err(Unset), display: { statistics: True, thinking: Full }, permissions: defaults })
 
 expect Config.with_model("url = u\n", "q") == "url = u\nmodel = q\n"
 
 expect
-	Config.with_settings("# c\nurl = u\ndisplay.thinking = full\n", { url: "v", statistics: False, thinking: Collapsed })
+	Config.with_settings("# c\nurl = u\ndisplay.thinking = full\n", { url: "v", display: { statistics: False, thinking: Collapsed } })
 		== "# c\nurl = v\ndisplay.thinking = collapsed\ndisplay.statistics = no\n"

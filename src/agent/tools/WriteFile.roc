@@ -1,5 +1,4 @@
 import ./ReadFile
-import ../PathArg
 import ../Tool
 
 ## The `write_file` tool: its entry in `Tools.all`, the argument check, the
@@ -46,7 +45,7 @@ WriteFile :: [].{
 				Ok(a) => a
 				Err(_) => return Err(invalid(arguments))
 			}
-		path = PathArg.check_writable(args.path)?
+		path = Tool.check_writable(args.path)?
 		Ok({ path, content: args.content })
 	}
 

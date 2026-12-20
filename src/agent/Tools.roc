@@ -1,4 +1,3 @@
-import ./PathArg
 import ./Tool
 import ./tools/EditFile
 import ./tools/ListDir
@@ -29,17 +28,17 @@ Tools :: [].{
 	}
 
 	## Progress while a command runs, and how it ended.
-	CommandEvent : [Running({ ms : U64, output : Str }), Finished(RunCommand.Outcome)]
+	CommandEvent : [Progress({ ms : U64, output : Str }), Ended(RunCommand.Outcome)]
 
 	## A checked tool call, ready to run.
 	Action : [
-		Read(Str),
-		Listing(Str),
-		Write({ path : Str, content : Str, lines : U64, existing : WriteFile.Existing }),
+		ReadFile(Str),
+		ListDir(Str),
+		WriteFile({ path : Str, content : Str, lines : U64, existing : WriteFile.Existing }),
 
 		## `text`: the whole file after the edit; `line` of the first match, `count` places.
-		Edit({ path : Str, old_text : Str, new_text : Str, line : U64, count : U64, text : Str }),
-		Run(Str),
+		EditFile({ path : Str, old_text : Str, new_text : Str, line : U64, count : U64, text : Str }),
+		RunCommand(Str),
 	]
 
 	## Every tool, in the order nido shows them.
@@ -78,23 +77,23 @@ Tools :: [].{
 	prepare! : Files, Chat.ToolCall => Try(Action, Str)
 	prepare! = |files, call|
 		match call.name {
-			"read_file" => ReadFile.parse(call.arguments).map_ok(|path| Read(path))
-			"list_dir" => ListDir.parse(call.arguments).map_ok(|path| Listing(path))
+			"read_file" => ReadFile.parse(call.arguments).map_ok(|path| ReadFile(path))
+			"list_dir" => ListDir.parse(call.arguments).map_ok(|path| ListDir(path))
 			"write_file" =>
 				match WriteFile.parse(call.arguments) {
 					Ok({ path, content }) =>
 						WriteFile.existing(path, (files.read_file!)(path))
-							.map_ok(|existing| Write({ path, content, lines: WriteFile.line_count(content), existing }))
+							.map_ok(|existing| WriteFile({ path, content, lines: WriteFile.line_count(content), existing }))
 					Err(message) => Err(message)
 				}
 			"edit_file" =>
 				match EditFile.parse(call.arguments) {
 					Ok(e) =>
 						EditFile.apply(e.path, (files.read_file!)(e.path), { old_text: e.old_text, new_text: e.new_text, replace_all: e.replace_all })
-							.map_ok(|applied| Edit({ path: e.path, old_text: e.old_text, new_text: e.new_text, line: applied.line, count: applied.count, text: applied.text }))
+							.map_ok(|applied| EditFile({ path: e.path, old_text: e.old_text, new_text: e.new_text, line: applied.line, count: applied.count, text: applied.text }))
 					Err(message) => Err(message)
 				}
-			"run_command" => RunCommand.parse(call.arguments).map_ok(|command| Run(command))
+			"run_command" => RunCommand.parse(call.arguments).map_ok(|command| RunCommand(command))
 			unknown => Err("Unknown tool: ${unknown}. Available tools: ${Str.join_with(all.map(|tool| tool.name), ", ")}.")
 		}
 
@@ -104,25 +103,25 @@ Tools :: [].{
 	perform! : Files, Shell, Action, (CommandEvent => {}) => Try({ text : Str, note : Str }, [Stopped(Str)])
 	perform! = |files, shell, action, on_command!|
 		match action {
-			Read(path) => {
+			ReadFile(path) => {
 				outcome = (files.read_file!)(path)
 				Ok({ text: ReadFile.result(path, outcome), note: ReadFile.note(outcome) })
 			}
-			Listing(path) => {
+			ListDir(path) => {
 				outcome = (files.list_dir!)(path)
 				Ok({ text: ListDir.result(path, outcome), note: ListDir.note(outcome) })
 			}
-			Write(w) => {
+			WriteFile(w) => {
 				outcome = (files.write_file!)(w.path, WriteFile.text(w.content, w.existing))
 				Ok({ text: WriteFile.result(w.path, w.lines, w.existing, outcome), note: WriteFile.note(w.lines, w.existing, outcome) })
 			}
-			Edit(e) => {
+			EditFile(e) => {
 				outcome = (files.write_file!)(e.path, e.text)
 				Ok({ text: EditFile.result(e.path, e.count, outcome), note: EditFile.note(e.count, outcome) })
 			}
-			Run(command) => {
-				outcome = (shell.run!)(command, RunCommand.timeout_ms, |progress| on_command!(Running(progress)))
-				on_command!(Finished(outcome))
+			RunCommand(command) => {
+				outcome = (shell.run!)(command, RunCommand.timeout_ms, |progress| on_command!(Progress(progress)))
+				on_command!(Ended(outcome))
 				text = RunCommand.result(outcome)
 				match outcome {
 					Err(Stopped(_)) => Err(Stopped(text))
@@ -131,23 +130,27 @@ Tools :: [].{
 			}
 		}
 
+	## The tool an action came from.
+	spec : Action -> Tool.Spec
+	spec = |action|
+		match action {
+			ReadFile(_) => ReadFile.tool
+			ListDir(_) => ListDir.tool
+			WriteFile(_) => WriteFile.tool
+			EditFile(_) => EditFile.tool
+			RunCommand(_) => RunCommand.tool
+		}
+
 	## The tool an action came from, as the model calls it.
 	name : Action -> Str
-	name = |action|
-		match action {
-			Read(_) => "read_file"
-			Listing(_) => "list_dir"
-			Write(_) => "write_file"
-			Edit(_) => "edit_file"
-			Run(_) => "run_command"
-		}
+	name = |action| spec(action).name
 
 	## What the user sees for a call that didn't pass `prepare!`: the tool and
 	## its path, or the start of the raw arguments.
 	summary : Chat.ToolCall -> { tool : Str, detail : Str }
 	summary = |call| {
 		detail =
-			match (call.name, PathArg.decode(call.arguments)) {
+			match (call.name, Tool.path_in(call.arguments)) {
 				("list_dir", Ok(path)) if path.trim().is_empty() => "."
 				(_, Ok(path)) => path
 				_ => shortened(call.arguments)
@@ -194,7 +197,7 @@ expect Tools.find("list_dir").map_ok(|tool| tool.verb) == Ok("list")
 
 expect Tools.find("search").is_err()
 
-expect Tools.name(Listing(".")) == "list_dir"
+expect Tools.name(ListDir(".")) == "list_dir"
 
 expect Tools.summary(call("read_file", "{\"path\":\"src/main.roc\"}")) == { tool: "read_file", detail: "src/main.roc" }
 

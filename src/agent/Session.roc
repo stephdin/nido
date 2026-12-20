@@ -30,8 +30,12 @@ Session :: [].{
 		approve! : Tools.Action => [Allow, AllowAlways, Deny(Str), Stop],
 	}
 
-	## What `/setup` asks for. `statistics` shows the usage line after an answer.
-	Settings : { url : Str, statistics : Bool, thinking : [Full, Collapsed] }
+	## What `/setup` asks for.
+	Settings : { url : Str, display : Display }
+
+	## How answers show. `statistics` adds the usage line after an answer;
+	## `Collapsed` shows the reasoning as one line that counts.
+	Display : { statistics : Bool, thinking : [Full, Collapsed] }
 
 	## What `/tools` asks for: per tool `Allow`, `Ask` or `Deny`.
 	Permissions : Tools.Permissions
@@ -44,13 +48,21 @@ Session :: [].{
 	## permissions, which decide the tools offered.
 	Conversation : { messages : List(Chat.Message), allowed : List(Str), started : Str, permissions : Permissions }
 
-	## `Thinking` before each request, `Streamed` per event (with the reply
-	## before it), `Replied` with what arrived, even if the stream broke off.
-	## `Ran` for a call run without asking, `Refused` (with the message for the
-	## model) for one that can't run, `Skipped` for one after a denied call.
-	## `Performed` after a call ran, with a note on how it went. `Command`
-	## while a command runs and when it ends.
-	AskEvent : [Thinking, Streamed(Chat.Reply, Chat.Event, Thought), Replied(Chat.Reply), Ran(Tools.Action), Performed(Tools.Action, Str), Refused(Chat.ToolCall, Str), Skipped(Chat.ToolCall), Command(Tools.CommandEvent)]
+	## What happened during a turn. A request was sent, streamed an event (with
+	## the reply before it) and replied (with what arrived, even if the stream
+	## broke off). A call started without asking, finished (with a note on how
+	## it went), was refused (with the message for the model) or skipped after
+	## a denied call. A command made progress or ended.
+	AskEvent : [
+		Requested,
+		Streamed(Chat.Reply, Chat.Event, Thought),
+		Replied(Chat.Reply),
+		Started(Tools.Action),
+		Finished(Tools.Action, Str),
+		Refused(Chat.ToolCall, Str),
+		Skipped(Chat.ToolCall),
+		Command(Tools.CommandEvent),
+	]
 
 	## A step's reasoning so far: pieces received (about one token each) and
 	## milliseconds since the first.
@@ -84,7 +96,7 @@ Session :: [].{
 		started = (active.ports.ms!)()
 		ports = {
 			complete!: |history, tools| {
-				on_event!(Thinking)
+				on_event!(Requested)
 				result = Llm.stream!(
 					active.ports.client,
 					{ model: active.model.id, messages: history, tools },
@@ -105,8 +117,9 @@ Session :: [].{
 			on_tool!: |event| on_event!(event),
 		}
 
-		done = Agent.run!(ports, conversation.messages.append(User(prompt)), conversation.permissions, Agent.max_steps, conversation.allowed)?
-		Ok({ conversation: { ..conversation, messages: done.history, allowed: done.allowed }, ending: done.ending, usage: usage(done.timings, (active.ports.ms!)() - started) })
+		turn = { history: conversation.messages.append(User(prompt)), timings: [], allowed: conversation.allowed }
+		done = Agent.run!(ports, turn, conversation.permissions)?
+		Ok({ conversation: { ..conversation, messages: done.turn.history, allowed: done.turn.allowed }, ending: done.ending, usage: usage(done.turn.timings, (active.ports.ms!)() - started) })
 	}
 }
 
