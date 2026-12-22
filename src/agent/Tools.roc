@@ -1,5 +1,7 @@
 import ./Tool
 import ./tools/EditFile
+import ./tools/FindPath
+import ./tools/Grep
 import ./tools/ListDir
 import ./tools/ReadFile
 import ./tools/RunCommand
@@ -10,12 +12,16 @@ import ../llm/Chat
 ## and `perform!` have effects.
 Tools :: [].{
 
+	## Every file under a path, or why the walk failed.
+	Walk : Try(List(Str), [NotFound, Other(Str)])
+
 	## The port for file access. Paths are relative to the project root;
 	## `write_file!` creates missing folders.
 	Files : {
 		read_file! : Str => ReadFile.Outcome,
 		list_dir! : Str => ListDir.Outcome,
 		write_file! : Str, Str => WriteFile.Outcome,
+		walk! : Str => Walk,
 	}
 
 	## Progress while a command runs: the time and the bounded output so far.
@@ -35,6 +41,8 @@ Tools :: [].{
 	Action : [
 		ReadFile(ReadFile.Read),
 		ListDir(ListDir.Checked),
+		Grep(Grep.Query),
+		FindPath(FindPath.Query),
 		WriteFile(WriteFile.Write),
 		EditFile(EditFile.Edit),
 		RunCommand(Str),
@@ -48,7 +56,15 @@ Tools :: [].{
 
 	## Every tool, in the order nido shows them.
 	all : List(Tool.Spec)
-	all = [ReadFile.tool, ListDir.tool, WriteFile.tool, EditFile.tool, RunCommand.tool]
+	all = [
+		ReadFile.tool,
+		ListDir.tool,
+		Grep.tool,
+		FindPath.tool,
+		WriteFile.tool,
+		EditFile.tool,
+		RunCommand.tool,
+	]
 
 	## The tool the model calls by this name.
 	find : Str -> Try(Tool.Spec, [NotFound])
@@ -84,6 +100,8 @@ Tools :: [].{
 		match call.name {
 			"read_file" => ReadFile.parse(call.arguments).map_ok(|read| ReadFile(read))
 			"list_dir" => ListDir.parse(call.arguments).map_ok(|listing| ListDir(listing))
+			"grep" => Grep.parse(call.arguments).map_ok(|query| Grep(query))
+			"find_path" => FindPath.parse(call.arguments).map_ok(|query| FindPath(query))
 			"write_file" => {
 				args = WriteFile.parse(call.arguments)?
 				WriteFile.prepare(args, (files.read_file!)(args.path)).map_ok(|w| WriteFile(w))
@@ -112,6 +130,25 @@ Tools :: [].{
 				outcome = (files.list_dir!)(listing.path)
 				Ok({ result: ListDir.result(listing, outcome), note: ListDir.note(outcome) })
 			}
+			Grep(query) => {
+				outcome =
+					match (files.walk!)(query.path) {
+						Err(NotFound) => Err(NotFound)
+						Err(Other(message)) => Err(Other(message))
+						Ok(paths) => {
+							var $state = Grep.start(query)
+							for path in Grep.select(query, paths) {
+								$state = Grep.add($state, path, (files.read_file!)(path))
+							}
+							Ok($state)
+						}
+					}
+				Ok({ result: Grep.result(query, outcome), note: Grep.note(query, outcome) })
+			}
+			FindPath(query) => {
+				outcome = (files.walk!)(".")
+				Ok({ result: FindPath.result(query, outcome), note: FindPath.note(query, outcome) })
+			}
 			WriteFile(w) => {
 				outcome = (files.write_file!)(w.path, WriteFile.text(w))
 				Ok({ result: WriteFile.result(w, outcome), note: WriteFile.note(w, outcome) })
@@ -138,6 +175,8 @@ Tools :: [].{
 		match action {
 			ReadFile(_) => ReadFile.tool
 			ListDir(_) => ListDir.tool
+			Grep(_) => Grep.tool
+			FindPath(_) => FindPath.tool
 			WriteFile(_) => WriteFile.tool
 			EditFile(_) => EditFile.tool
 			RunCommand(_) => RunCommand.tool
@@ -152,10 +191,23 @@ Tools :: [].{
 	summary : Chat.ToolCall -> { tool : Str, detail : Str }
 	summary = |call| {
 		detail =
-			match (call.name, Tool.path_in(call.arguments)) {
-				("list_dir", Ok(path)) if path.trim().is_empty() => "."
-				(_, Ok(path)) => path
-				_ => shortened(call.arguments)
+			match call.name {
+				"grep" | "find_path" =>
+					match Tool.pattern_in(call.arguments) {
+						Ok(pattern) if !pattern.trim().is_empty() => pattern
+						_ => shortened(call.arguments)
+					}
+				"list_dir" =>
+					match Tool.path_in(call.arguments) {
+						Ok(path) if path.trim().is_empty() => "."
+						Ok(path) => path
+						Err(_) => shortened(call.arguments)
+					}
+				_ =>
+					match Tool.path_in(call.arguments) {
+						Ok(path) => path
+						Err(_) => shortened(call.arguments)
+					}
 			}
 		{ tool: call.name, detail }
 	}
@@ -199,6 +251,10 @@ expect Tools.permission([], "read_file") == Allow
 
 expect Tools.permission([], "write_file") == Ask
 
+expect Tools.permission([], "grep") == Allow
+
+expect Tools.permission([], "find_path") == Allow
+
 expect Tools.permission(all_allowed, "search") == Ask
 
 expect Tools.find("list_dir").map_ok(|tool| tool.verb) == Ok("list")
@@ -206,6 +262,8 @@ expect Tools.find("list_dir").map_ok(|tool| tool.verb) == Ok("list")
 expect Tools.find("search").is_err()
 
 expect Tools.name(ListDir({ path: ".", offset: 0 })) == "list_dir"
+
+expect Tools.name(FindPath({ pattern: "*.roc", offset: 0 })) == "find_path"
 
 expect Tools.summary(call("read_file", "{\"path\":\"src/main.roc\"}")) == { tool: "read_file", detail: "src/main.roc" }
 
@@ -216,6 +274,10 @@ expect Tools.summary(call("read_file", "not json")) == { tool: "read_file", deta
 expect Tools.summary(call("list_dir", "{}")) == { tool: "list_dir", detail: "." }
 
 expect Tools.summary(call("list_dir", "{\"path\":\"src\"}")) == { tool: "list_dir", detail: "src" }
+
+expect Tools.summary(call("grep", "{\"pattern\":\"foo\",\"path\":\"src\"}")) == { tool: "grep", detail: "foo" }
+
+expect Tools.summary(call("find_path", "{\"pattern\":\"**/*.roc\"}")) == { tool: "find_path", detail: "**/*.roc" }
 
 # Cut-off arguments of a write: the first line, at most 60 bytes.
 expect Tools.summary(call("write_file", "{\"content\":\"a\nb")) == { tool: "write_file", detail: "{\"content\":\"a…" }

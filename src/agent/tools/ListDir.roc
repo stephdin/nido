@@ -174,41 +174,10 @@ sort_entries = |entries|
 
 compare_names : Str, Str -> [Before, Same, After]
 compare_names = |a, b|
-	match compare_bytes(a.with_ascii_lowercased(), b.with_ascii_lowercased()) {
-		Same => compare_bytes(a, b)
+	match Tool.compare(a.with_ascii_lowercased(), b.with_ascii_lowercased()) {
+		Same => Tool.compare(a, b)
 		other => other
 	}
-
-compare_bytes : Str, Str -> [Before, Same, After]
-compare_bytes = |a, b| {
-	left = a.to_utf8()
-	right = b.to_utf8()
-	limit = if (left.len() < right.len()) left.len() else right.len()
-	var $i = 0.U64
-	var $result = Same
-	var $done = False
-	while $i < limit and !$done {
-		l = left.get($i) ?? 0
-		r = right.get($i) ?? 0
-		if l < r {
-			$result = Before
-			$done = True
-		} else if l > r {
-			$result = After
-			$done = True
-		}
-		$i = $i + 1
-	}
-	if $done {
-		$result
-	} else if left.len() < right.len() {
-		Before
-	} else if left.len() > right.len() {
-		After
-	} else {
-		Same
-	}
-}
 
 ## What goes before each name: nothing for the root, else `path/`.
 dir_prefix : Str -> Str

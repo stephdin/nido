@@ -54,6 +54,9 @@ src/
     tools/              one module per tool: tool, parse, result, note
       ReadFile.roc
       ListDir.roc
+      Grep.roc          plus Query, State
+      FindPath.roc      plus Query
+      Glob.roc          glob matching shared by Grep and FindPath
       WriteFile.roc     plus Write and prepare (the file as read, its line endings)
       EditFile.roc      plus Edit and prepare (the edit applied to the file as read)
       RunCommand.roc    plus Output, Outcome and timeout_ms
@@ -75,7 +78,7 @@ src/
     Ansi.roc            escape codes
   adapters/             effects only
     HttpTransport.roc   client: a Transport.Client for a URL
-    Files.roc           port: Tools.Files
+    Files.roc           port: Tools.Files, with recursive walk!
     Shell.roc           detect!: Tools.Shell; bounded head and tail output
     Clock.roc           port: Session.Clock
     ConfigFile.roc      load! and save: Config.Save

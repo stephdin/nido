@@ -84,6 +84,38 @@ Tool :: [].{
 	lines : U64 -> Str
 	lines = |n| if (n == 1) "1 line" else "${n.to_str()} lines"
 
+	## Byte-order comparison of two texts, for sorting.
+	compare : Str, Str -> [Before, Same, After]
+	compare = |a, b| {
+		left = a.to_utf8()
+		right = b.to_utf8()
+		limit = if (left.len() < right.len()) left.len() else right.len()
+		var $i = 0.U64
+		var $result = Same
+		var $done = False
+		while $i < limit and !$done {
+			l = left.get($i) ?? 0
+			r = right.get($i) ?? 0
+			if l < r {
+				$result = Before
+				$done = True
+			} else if l > r {
+				$result = After
+				$done = True
+			}
+			$i = $i + 1
+		}
+		if $done {
+			$result
+		} else if left.len() < right.len() {
+			Before
+		} else if left.len() > right.len() {
+			After
+		} else {
+			Same
+		}
+	}
+
 	## At most `max` bytes, cut at a character; `…` means it was cut.
 	shorten : Str, U64 -> Str
 	shorten = |text, max|
@@ -99,6 +131,14 @@ Tool :: [].{
 		args : PathArgs
 		args = Json.parse(arguments)?
 		Ok(args.path)
+	}
+
+	## The pattern in a search tool's arguments.
+	pattern_in : Str -> Try(Str, [InvalidJson(Str)])
+	pattern_in = |arguments| {
+		args : PatternArgs
+		args = Json.parse(arguments)?
+		Ok(args.pattern)
 	}
 
 	## Only paths inside the project: no absolute paths, drive letters, `~` or `..`.
@@ -151,6 +191,12 @@ PathArgs := { path : Str ?? "" }.{
 	parser_for : _
 }
 
+## The `{"pattern": ...}` argument of the search tools; a missing pattern decodes as "".
+PatternArgs := { pattern : Str ?? "" }.{
+	is_eq : _
+	parser_for : _
+}
+
 # Tests
 
 expect Tool.path_in("{\"path\":\"src\"}") == Ok("src")
@@ -158,6 +204,16 @@ expect Tool.path_in("{\"path\":\"src\"}") == Ok("src")
 expect Tool.path_in("{\"file\":\"a.roc\"}") == Ok("")
 
 expect Tool.path_in("not json").is_err()
+
+expect Tool.pattern_in("{\"pattern\":\"foo\"}") == Ok("foo")
+
+expect Tool.compare("a", "b") == Before
+
+expect Tool.compare("b", "a") == After
+
+expect Tool.compare("a", "a") == Same
+
+expect Tool.compare("a", "aa") == Before
 
 expect Tool.check_path(" src\\cli\\View.roc ") == Ok("src/cli/View.roc")
 

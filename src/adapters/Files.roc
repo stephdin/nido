@@ -5,7 +5,7 @@ import ../agent/Tools
 ## `Tools.Files`: file access relative to the working directory.
 Files :: [].{
 	port : Tools.Files
-	port = { read_file!, list_dir!, write_file! }
+	port = { read_file!, list_dir!, write_file!, walk! }
 }
 
 ## Basic-cli's UTF-8 paths split at `/`; the model may write `\` on Windows.
@@ -69,6 +69,113 @@ nearest_existing! = |path| {
 				}
 			Err(PathErr(err, _)) => return Err(Other(err.to_str()))
 		}
+	}
+}
+
+## Files paths with `/`, without empty or `.` segments.
+relative_of : Str -> Str
+relative_of = |path| {
+	segments =
+		Str.split_on(Str.replace_each(path, "\\", "/"), "/")
+			.keep_if(|segment| segment != "" and segment != ".")
+	Str.join_with(segments, "/")
+}
+
+## Whether an entry is the `.git` folder or link (any case).
+is_git : Str -> Bool
+is_git = |name| name.with_ascii_lowercased() == ".git"
+
+## Whether a symlink entry resolves to a file inside the project.
+link_file! : Path => Bool
+link_file! = |entry|
+	match inside!(entry) {
+		Err(_) => False
+		Ok({}) =>
+			match Path.canonicalize!(entry) {
+				Err(_) => False
+				Ok(target) =>
+					match Path.type!(target) {
+						Ok(IsFile) => True
+						_ => False
+					}
+			}
+	}
+
+## Every file under `dir` with `/` paths relative to the project root.
+## Unreadable folders are skipped; directory symlinks are skipped to avoid cycles.
+walk_dir! : Path, Str => Try(List(Str), [Other(Str)])
+walk_dir! = |dir, rel| {
+	entries =
+		match Path.list!(dir) {
+			Ok(paths) => paths
+			Err(PathErr(err, _)) => return Err(Other(err.to_str()))
+		}
+	var $files = []
+	for entry in entries {
+		name = Path.display(Path.filename(entry) ?? entry)
+		if !is_git(name) {
+			child = if rel.is_empty() {
+				name
+			} else {
+				"${rel}/${name}"
+			}
+			match Path.type!(entry) {
+				Ok(IsFile) => {
+					$files = $files.append(child)
+				}
+				Ok(IsDir) => {
+					match walk_dir!(entry, child) {
+						Ok(children) => {
+							$files = $files.concat(children)
+						}
+						Err(_) => {}
+					}
+				}
+				Ok(IsSymLink) => {
+					if link_file!(entry) {
+						$files = $files.append(child)
+					}
+				}
+				_ => {}
+			}
+		}
+	}
+	Ok($files)
+}
+
+## Every file under a project path, or why the walk failed.
+walk! : Str => Tools.Walk
+walk! = |path| {
+	rel = relative_of(path)
+	requested = if (rel.is_empty()) Path.utf8(".") else Path.utf8(rel)
+	match inside!(requested) {
+		Ok({}) => {}
+		Err(Other(message)) => return Err(Other(message))
+	}
+	resolved =
+		match Path.canonicalize!(requested) {
+			Ok(target) => target
+			Err(PathErr(err, _)) =>
+				return Err(
+					if err == NotFound {
+						NotFound
+					} else {
+						Other(err.to_str())
+					},
+				)
+		}
+	match Path.type!(resolved) {
+		Ok(IsFile) => Ok([rel])
+		Ok(IsDir) => walk_dir!(resolved, rel)
+		Ok(_) => Ok([])
+		Err(PathErr(err, _)) =>
+			Err(
+				if err == NotFound {
+					NotFound
+				} else {
+					Other(err.to_str())
+				},
+			)
 	}
 }
 
@@ -158,3 +265,13 @@ expect within("C:\\project", "C:/Project/src", True)
 expect within("/", "/etc/passwd", False)
 
 expect !within("/p", "/p\\../secret", False)
+
+expect relative_of("src\\cli") == "src/cli"
+
+expect relative_of("./src/") == "src"
+
+expect relative_of(".") == ""
+
+expect is_git(".GIT")
+
+expect !is_git(".gitignore")

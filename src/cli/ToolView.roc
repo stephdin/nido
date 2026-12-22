@@ -115,6 +115,8 @@ doing = |action| {
 		match action {
 			ReadFile(read) => read.path
 			ListDir(listing) => listing.path
+			Grep(query) => query.pattern
+			FindPath(query) => query.pattern
 			RunCommand(path) => path
 			WriteFile(w) => w.path
 			EditFile(e) => e.path
@@ -220,6 +222,18 @@ expect ToolView.started(listing(".")) == "${View.accent("› listing")} ."
 expect ToolView.started(WriteFile({ path: "a.roc", content: "", lines: 0, existing: New })) == "${View.accent("› writing")} a.roc"
 
 expect ToolView.finished(listing("."), "9 entries") == "  ${Ansi.dim("9 entries")}\n"
+
+grep = Grep({ pattern: "foo", path: ".", include: Err(Unset), offset: 0 })
+
+find = FindPath({ pattern: "**/*.roc", offset: 0 })
+
+expect ToolView.started(grep) == "${View.accent("› searching")} foo"
+
+expect ToolView.finished(grep, "12 matches") == "  ${Ansi.dim("12 matches")}\n"
+
+expect ToolView.started(find) == "${View.accent("› finding")} **/*.roc"
+
+expect ToolView.finished(find, "3 files") == "  ${Ansi.dim("3 files")}\n"
 
 expect ToolView.started(RunCommand("ls")) == "${View.accent("› running")} ls\n"
 

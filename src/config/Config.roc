@@ -142,13 +142,15 @@ expect with_url("display.statistics = no\ndisplay.thinking = collapsed") == Ok({
 
 expect with_url("tools.run_command = deny\ntools.read_file = ask").map_ok(|s| s.permissions) == Ok(defaults |> with_tool("run_command", Deny) |> with_tool("read_file", Ask))
 
+expect with_url("tools.grep = deny\ntools.find_path = ask").map_ok(|s| s.permissions) == Ok(defaults |> with_tool("grep", Deny) |> with_tool("find_path", Ask))
+
 expect with_url("tools.write_file = yes") == Err(BadConfig(BadValue(2, "tools.write_file", ["allow", "ask", "deny"])))
 
 expect with_url("tools.search = allow") == Err(BadConfig(UnknownKey(2, "tools.search")))
 
 expect
 	Config.with_permissions("url = u\ntools.write_file = ask\n", with_tool(defaults, "write_file", Allow))
-		== "url = u\ntools.write_file = allow\ntools.read_file = allow\ntools.list_dir = allow\ntools.edit_file = ask\ntools.run_command = ask\n"
+		== "url = u\ntools.write_file = allow\ntools.read_file = allow\ntools.list_dir = allow\ntools.grep = allow\ntools.find_path = allow\ntools.edit_file = ask\ntools.run_command = ask\n"
 
 expect with_url("display.statistics = off") == Err(BadConfig(BadValue(2, "display.statistics", ["yes", "no"])))
 

@@ -118,6 +118,10 @@ ReadFile :: [].{
 			Err(Other(message)) => "Could not read ${read.path}: ${message}."
 		}
 
+	## A line cut to the read limit, ending with the marker if it was cut.
+	cut_line : Str -> Str
+	cut_line = |line| truncate(line)
+
 	## A few words for the user about how it went, like `42 lines` or
 	## `lines 301–600 of 1240` when the page was cut.
 	note : Read, Outcome -> Str
