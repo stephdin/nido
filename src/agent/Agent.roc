@@ -9,7 +9,7 @@ Agent :: [].{
 
 	## How many steps with tool calls one turn may run.
 	max_steps : U64
-	max_steps = 8
+	max_steps = 128
 
 	## What the loop needs. `complete!` sends the history and streams the reply;
 	## `prepare!` checks a call, `approve!` asks the user and `perform!` runs it;

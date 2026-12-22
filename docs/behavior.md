@@ -16,7 +16,7 @@ A numbered list at a `model › ` prompt: server order, dim `loaded`, `▸` befo
 
 ## A turn
 
-The `› ` loop runs the agent loop for each line: streamed, full history, at most `Agent.max_steps` (8) steps. The system prompt (`Prompt.system`) has the rules from `system.md`, the OS (`The operating system is Windows.`), the shell (`Commands run in bash on Windows.`), the project folder (`The project folder is <folder>.`), the UTC time the conversation started (`The conversation started at 2026-12-15T09:30:00Z (UTC).`) and the project instructions when present (see Project instructions); without `run_command` the shell line is left out. The tools are `read_file`, `list_dir`, `grep`, `find_path`, `write_file`, `edit_file`, `delete_path`, `move_path` and `run_command`.
+The `› ` loop runs the agent loop for each line: streamed, full history, at most `Agent.max_steps` (128) steps. The system prompt (`Prompt.system`) has the rules from `system.md`, the OS (`The operating system is Windows.`), the shell (`Commands run in bash on Windows.`), the project folder (`The project folder is <folder>.`), the UTC time the conversation started (`The conversation started at 2026-12-15T09:30:00Z (UTC).`) and the project instructions when present (see Project instructions); without `run_command` the shell line is left out. The tools are `read_file`, `list_dir`, `grep`, `find_path`, `write_file`, `edit_file`, `delete_path`, `move_path` and `run_command`.
 
 ## Project instructions
 

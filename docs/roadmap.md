@@ -9,7 +9,7 @@ What's planned and open. Update this file when a plan changes or a question gets
 5. **Context management:** warn near the model's context size, then shorten old tool results in the history, later summarize older turns.
 6. **Files in parts:** `start_line` / `end_line` for `read_file`, planned in `plans/tools.md`, so large files can be read past `max_lines`.
 7. **Safety for edits:** warn when the folder isn't a git repository; maybe show `git diff` after a turn that changed files.
-8. **Step limit:** raise `Agent.max_steps` (8) once edit and test loops exist.
+8. **Step limit:** done (`Agent.max_steps` is now 128).
 9. **Sessions:** save each conversation to disk as it goes (one JSON line per message), list and resume earlier ones, search them. Open: where they live (in the project, gitignored, or per user), and how a resumed session fits the model's context (see 5).
 
 ## Open questions
