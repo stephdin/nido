@@ -10,6 +10,7 @@ import ./adapters/Clock
 import ./adapters/ConfigFile
 import ./adapters/Files
 import ./adapters/HttpTransport
+import ./adapters/Project
 import ./adapters/Shell
 import ./cli/Ansi
 import ./cli/Approve
@@ -38,6 +39,7 @@ main! = |_args| {
 		files: Files.port,
 		shell: Shell.detect!(),
 		clock: Clock.port,
+		project: Project.port!(),
 		approve!: Approve.ask!,
 	}
 	options = {

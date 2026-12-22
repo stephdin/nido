@@ -1,5 +1,3 @@
-import pf.Env
-import pf.Path
 import pf.Signal
 import pf.Stderr
 import pf.Stdout
@@ -13,6 +11,7 @@ import ./Start
 import ./View
 import ../agent/Server
 import ../agent/Session
+import ../agent/Tools
 import ../config/Config
 
 ## The `› ` loop: read a line, run a command or ask the model.
@@ -54,14 +53,11 @@ Repl :: [].{
 			Err(Failed) => return Err(Exit(1))
 		}
 
-		folder =
-			match Env.cwd!() {
-				Ok(path) => Path.display(path)
-				Err(_) => "."
-			}
+		folder = $active.ports.project.folder
 		Stdout.line!(View.title({ model: $active.model, folder }))?
 
 		var $conversation = Session.new_conversation!($active, options.permissions)
+		warn_cut!($conversation.instructions)?
 		while True {
 			# A Ctrl+C left pending would interrupt the next read too.
 			_ = Signal.poll!()
@@ -92,6 +88,7 @@ Repl :: [].{
 					$conversation = Session.new_conversation!($active, $conversation.permissions)
 					Stdout.write!(Ansi.clear_screen)?
 					Stdout.line!(View.title({ model: $active.model, folder }))?
+					warn_cut!($conversation.instructions)?
 				}
 				Tools => {
 					match Setup.tools!(save, $conversation.permissions) {
@@ -101,6 +98,19 @@ Repl :: [].{
 						Err(Cancelled) => {}
 					}
 				}
+				Context => {
+					prompt = Session.prompt_text($conversation.messages) ?? ""
+					tools = Tools.offered($conversation.permissions).map(|tool| tool.name)
+					Stdout.write!(
+						View.block(
+							View.context({
+								prompt,
+								tools,
+								messages: $conversation.messages,
+							}),
+						),
+					)?
+				}
 				Unknown(command) => Stdout.write!(View.block(View.unknown_command(command)))?
 				Message(prompt) => {
 					$conversation = ask!($active, $display, $conversation, prompt)?
@@ -108,6 +118,16 @@ Repl :: [].{
 			}
 		}
 		Ok({})
+	}
+}
+
+## The dim warning after the title when `AGENTS.md` was cut.
+warn_cut! = |instructions| {
+	warn = View.instructions_cut(instructions)
+	if warn.is_empty() {
+		Ok({})
+	} else {
+		Stdout.write!(View.block(warn))
 	}
 }
 

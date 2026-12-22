@@ -99,11 +99,15 @@ Tools :: [].{
 			Err(_) => find(tool_name).map_ok(|tool| tool.default) ?? Ask
 		}
 
+	## The tools the model is offered: every tool not denied, in `all` order.
+	offered : Permissions -> List(Tool.Spec)
+	offered = |p| all.keep_if(|tool| permission(p, tool.name) != Deny)
+
 	## The definitions of the tools not denied, as a JSON array for the request.
 	definitions : Permissions -> Str
 	definitions = |p| {
-		offered = all.keep_if(|tool| permission(p, tool.name) != Deny).map(|tool| tool.definition)
-		"[${Str.join_with(offered, ",")}]"
+		defs = offered(p).map(|tool| tool.definition)
+		"[${Str.join_with(defs, ",")}]"
 	}
 
 	## Check a call before it runs (or is shown for approval); a write or edit
@@ -372,6 +376,12 @@ expect Tools.definitions(all_allowed).contains("\"run_command\"")
 expect !Tools.definitions([{ tool: "run_command", permission: Deny }]).contains("\"run_command\"")
 
 expect Tools.definitions(all_set(Deny)) == "[]"
+
+expect Tools.offered(all_allowed).map(|tool| tool.name) == Tools.all.map(|tool| tool.name)
+
+expect Tools.offered([{ tool: "run_command", permission: Deny }]).map(|tool| tool.name) == ["read_file", "list_dir", "grep", "find_path", "write_file", "edit_file", "delete_path", "move_path"]
+
+expect Tools.offered(all_set(Deny)) == []
 
 expect Tools.permission([{ tool: "edit_file", permission: Allow }], "edit_file") == Allow
 

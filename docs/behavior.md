@@ -16,7 +16,11 @@ A numbered list at a `model › ` prompt: server order, dim `loaded`, `▸` befo
 
 ## A turn
 
-The `› ` loop runs the agent loop for each line: streamed, full history, at most `Agent.max_steps` (8) steps. The system prompt (`Prompt.system`) has the UTC time the conversation started and the shell (`Commands run in bash on Windows.`). The tools are `read_file`, `list_dir`, `grep`, `find_path`, `write_file`, `edit_file`, `delete_path`, `move_path` and `run_command`.
+The `› ` loop runs the agent loop for each line: streamed, full history, at most `Agent.max_steps` (8) steps. The system prompt (`Prompt.system`) has the rules from `system.md`, the OS (`The operating system is Windows.`), the shell (`Commands run in bash on Windows.`), the project folder (`The project folder is <folder>.`), the UTC time the conversation started (`The conversation started at 2026-12-15T09:30:00Z (UTC).`) and the project instructions when present (see Project instructions); without `run_command` the shell line is left out. The tools are `read_file`, `list_dir`, `grep`, `find_path`, `write_file`, `edit_file`, `delete_path`, `move_path` and `run_command`.
+
+## Project instructions
+
+At start-up and on `/new`, a conversation starts by reading `AGENTS.md` from the project root through `Tools.Files.read_file!` (the project path rules and symlink checks apply). A missing, empty, unreadable or non-UTF-8 file is left out silently; the read is not a tool call, adds nothing to the read paths and shows no `▸ reading` line. The trimmed text goes into the system prompt whole up to 32,000 Unicode characters (the same cap as one `read_file` page), after a blank line under `Follow the project instructions in AGENTS.md:`. Placeholders are filled in the template before the file is added, so text in `AGENTS.md` is never interpolated. Over the cap, the text is cut at the last line boundary before 32,000 characters (or at 32,000 characters when its first line is longer) and ends with `[AGENTS.md is longer; the rest is cut.]` on its own line; after the title at start-up and after `/new`, the user also sees a dim block: `AGENTS.md is 52000 characters; the model got the first 31800. Shorten it to send the rest.` No line is printed when the file fits or is missing. `/tools` rebuilds the prompt with the instructions the conversation already has; `/model` and `/setup` keep them too.
 
 ## Reading files
 
@@ -59,10 +63,25 @@ During an answer it stops the answer (dim `Interrupted.`); the history keeps the
 Unknown ones print a note instead of going to the model.
 
 - `/help` lists commands and keys.
-- `/new` resets the history to the system prompt, forgets "always" and the read paths, clears the screen and shows the title again, resetting the terminal window title too.
+- `/new` resets the history to the system prompt (reading `AGENTS.md` again), forgets "always" and the read paths, clears the screen and shows the title again, resetting the terminal window title too.
 - `/model` shows the picker; Enter, Ctrl+C or Ctrl+D keep the current model (dim `Model unchanged.`). The conversation is kept; Ctrl+C while loading stops waiting and keeps the old model.
 - `/setup` asks the setup's questions with the current values and applies them at once; a new URL keeps the current model if that server lists it, else the picker shows, and the terminal window title follows the active model. Ctrl+C cancels without saving.
-- `/tools` asks for each tool in turn at a `tools › ` prompt (`allow`, `ask` or `deny`; Enter keeps, Ctrl+C cancels), saves to `nido.conf` and applies from the next message, keeping the conversation: `Session.with_permissions` rebuilds the system prompt with the original start time, forgets "always" and keeps the read paths. A denied tool is left out of the tool list (for `run_command`, the shell line leaves the prompt too); a call to it anyway gets "This tool is turned off."
+- `/tools` asks for each tool in turn at a `tools › ` prompt (`allow`, `ask` or `deny`; Enter keeps, Ctrl+C cancels), saves to `nido.conf` and applies from the next message, keeping the conversation: `Session.with_permissions` rebuilds the system prompt with the original start time and instructions, forgets "always" and keeps the read paths. A denied tool is left out of the tool list (for `run_command`, the shell line leaves the prompt too); a call to it anyway gets "This tool is turned off."
+- `/context` prints what the model is given, in one block, and changes nothing and sends no request: the current system prompt exactly as the model gets it (rules, OS, shell, project folder, start time and the fitted `AGENTS.md`, with its cut note when cut), the tools offered to the model by name in `Tools.all` order (denied tools are left out) and the message counts by role (`0` counts still shown; a section with no entries, like `tools (0)`, has no list line):
+
+  ```
+  context
+
+  system prompt
+  <text>
+
+  tools (9)
+  read_file, list_dir, grep, find_path, write_file, edit_file, delete_path, move_path, run_command
+
+  messages (12)
+  1 system · 4 user · 5 assistant · 2 tool
+  ```
+
 - `/exit` quits.
 
 ## Configuration

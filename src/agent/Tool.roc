@@ -125,6 +125,39 @@ Tool :: [].{
 			"${Str.from_utf8_lossy(text.to_utf8().take_first(max)).drop_suffix("\u(fffd)")}…"
 		}
 
+	## Unicode characters, counting UTF-8 leading bytes, not continuation bytes.
+	char_count : Str -> U64
+	char_count = |text| {
+		var $count = 0.U64
+		for byte in text.to_utf8() {
+			if byte < 0x80 or byte >= 0xC0 {
+				$count = $count + 1
+			}
+		}
+		$count
+	}
+
+	## At most `max` Unicode characters, never splitting one.
+	take_chars : Str, U64 -> Str
+	take_chars = |text, max| {
+		var $seen = 0.U64
+		var $bytes = 0.U64
+		var $done = False
+		for byte in text.to_utf8() {
+			if !$done and (byte < 0x80 or byte >= 0xC0) {
+				if $seen == max {
+					$done = True
+				} else {
+					$seen = $seen + 1
+					$bytes = $bytes + 1
+				}
+			} else if !$done and $seen > 0 {
+				$bytes = $bytes + 1
+			}
+		}
+		Str.from_utf8_lossy(text.to_utf8().take_first($bytes))
+	}
+
 	## The path in a tool call's arguments.
 	path_in : Str -> Try(Str, [InvalidJson(Str)])
 	path_in = |arguments| {
@@ -257,6 +290,10 @@ expect Tool.shorten("abc", 3) == "abc"
 
 # A cut inside a multi-byte character drops the whole character.
 expect Tool.shorten("üü", 3) == "ü…"
+
+expect Tool.char_count("aé😀") == 3
+
+expect Tool.take_chars("aé😀", 2) == "aé"
 
 expect Tool.check_path("../secret.txt") == Err("Path not allowed: ../secret.txt. Use a path inside the project, like src/main.roc.")
 

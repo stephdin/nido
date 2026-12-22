@@ -1,6 +1,8 @@
 import ./Ansi
+import ../agent/Prompt
 import ../agent/Server
 import ../agent/Tool
+import ../llm/Chat
 import ../llm/Models
 
 ## What nido prints around the chat: start-up, the model picker, commands and
@@ -77,6 +79,47 @@ View :: [].{
 			Ansi.dim("Type a message, or /help for commands."),
 		]
 			|> Str.join_with("\n")
+
+	## The dim warning after the title when `AGENTS.md` was cut; empty when it fits
+	## or is missing.
+	instructions_cut : Try(Prompt.Instructions, [Missing]) -> Str
+	instructions_cut = |instructions|
+		match instructions {
+			Ok(fitted) if fitted.shown_chars < fitted.total_chars =>
+				Ansi.dim(cut_warning(fitted.total_chars, fitted.shown_chars))
+			_ => ""
+		}
+
+	## The `/context` block: the system prompt, the tools offered and the message
+	## counts. An empty tools section keeps its count and drops the list.
+	context : {
+		prompt : Str,
+		tools : List(Str),
+		messages : List(Chat.Message),
+	} -> Str
+	context = |input| {
+		system_section =
+			if input.prompt.is_empty() {
+				"system prompt"
+			} else {
+				"system prompt\n${input.prompt}"
+			}
+		tools_section =
+			if input.tools.is_empty() {
+				"tools (0)"
+			} else {
+				"tools (${input.tools.len().to_str()})\n${Str.join_with(input.tools, ", ")}"
+			}
+		messages_section =
+			"messages (${input.messages.len().to_str()})\n${role_counts(input.messages)}"
+		[
+			"context",
+			system_section,
+			tools_section,
+			messages_section,
+		]
+			|> Str.join_with("\n\n")
+	}
 
 	## Numbered in server order, `▸` and bold on the current model. With a
 	## current model, Enter keeps it.
@@ -272,6 +315,7 @@ View :: [].{
 			row("/model", "pick another model"),
 			row("/setup", "change the settings"),
 			row("/tools", "choose what the model may do"),
+			row("/context", "show what the model is given"),
 			row("/help", "show this"),
 			row("/exit", "quit"),
 			row("Ctrl+C", "stop an answer, or quit at the prompt"),
@@ -375,6 +419,49 @@ status_code = |code| code.to_str()
 at_line : U64 -> Str
 at_line = |line| "nido.conf, line ${line.to_str()}"
 
+## The warning when `AGENTS.md` was cut: total characters, then the part shown.
+cut_warning : U64, U64 -> Str
+cut_warning = |total, shown| {
+	got = "the model got the first ${shown.to_str()}."
+	"AGENTS.md is ${total.to_str()} characters; ${got} Shorten it to send the rest."
+}
+
+## `1 system · 4 user · 5 assistant · 2 tool`, zeros included.
+role_counts : List(Chat.Message) -> Str
+role_counts = |messages| {
+	var $system_count = 0.U64
+	var $user_count = 0.U64
+	var $assistant_count = 0.U64
+	var $tool_count = 0.U64
+	for message in messages {
+		match message {
+			System(_) => {
+				$system_count = $system_count + 1
+			}
+			User(_) => {
+				$user_count = $user_count + 1
+			}
+			Assistant(_) => {
+				$assistant_count = $assistant_count + 1
+			}
+			Tool(_) => {
+				$tool_count = $tool_count + 1
+			}
+		}
+	}
+	system_count = $system_count
+	user_count = $user_count
+	assistant_count = $assistant_count
+	tool_count = $tool_count
+	[
+		"${system_count.to_str()} system",
+		"${user_count.to_str()} user",
+		"${assistant_count.to_str()} assistant",
+		"${tool_count.to_str()} tool",
+	]
+		|> Str.join_with(" · ")
+}
+
 # Tests
 
 model = |name, state| { id: "id-${name}", name, status: state, context_size: Err(Unknown) }
@@ -407,6 +494,39 @@ expect
 	View.title({ model: model("B", Loaded), folder: "C:\\x" })
 		== "${Ansi.title("nido · B — C:\\x")}${Ansi.clear_line}${Ansi.bold("nido")}${dot}B\n${Ansi.dim("C:\\x")}\n\n${Ansi.dim("Type a message, or /help for commands.")}"
 
+# Project instructions
+
+expect
+	View.instructions_cut(Ok({ text: "x", shown_chars: 31800, total_chars: 52000 }))
+		== Ansi.dim("AGENTS.md is 52000 characters; the model got the first 31800. Shorten it to send the rest.")
+
+expect View.instructions_cut(Ok({ text: "x", shown_chars: 10, total_chars: 10 })) == ""
+
+expect View.instructions_cut(Err(Missing)) == ""
+
+# /context
+
+expect
+	View.context({
+		prompt: "You are nido.",
+		tools: ["read_file", "run_command"],
+		messages: [
+			System("You are nido."),
+			User("hi"),
+			Assistant({ content: "hello", tool_calls: [] }),
+			Tool({ call_id: "c1", content: "ok" }),
+		],
+	})
+		== "context\n\nsystem prompt\nYou are nido.\n\ntools (2)\nread_file, run_command\n\nmessages (4)\n1 system · 1 user · 1 assistant · 1 tool"
+
+expect
+	View.context({ prompt: "You are nido.", tools: [], messages: [] })
+		== "context\n\nsystem prompt\nYou are nido.\n\ntools (0)\n\nmessages (0)\n0 system · 0 user · 0 assistant · 0 tool"
+
+expect
+	View.context({ prompt: "P", tools: ["read_file"], messages: [System("P"), User("u")] })
+		.contains("\nmessages (2)\n1 system · 1 user · 0 assistant · 0 tool")
+
 # Picker
 
 expect
@@ -435,6 +555,8 @@ expect View.connected("http://h/v1", 1) == "${Ansi.clear_line}${Ansi.dim("Connec
 # Commands and errors
 
 expect View.help.contains("${View.accent("/new      ")}${Ansi.dim("start a new conversation")}")
+
+expect View.help.contains("${View.accent("/context  ")}${Ansi.dim("show what the model is given")}")
 
 expect View.block("Saved.") == "\nSaved.\n"
 

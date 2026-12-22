@@ -5,7 +5,7 @@ What's planned and open. Update this file when a plan changes or a question gets
 1. **More tools:** `write_file`, `edit_file` and `run_command` are done; the next round (read pages, search, file operations) is planned in `plans/tools.md`.
 2. **Approval:** done (y/n/a, the denial reason, skipping after a denial, `/tools` with `allow` / `ask` / `deny` per tool). Open: refusing edits of files the model hasn't read; a memory limit for command output (both in `plans/tools.md`).
 3. **Search:** `grep` and `find_path`, planned in `plans/tools.md`, so the model finds code without walking folders.
-4. **Project instructions:** `AGENTS.md` from the working directory in the system prompt, plus OS, shell and project folder.
+4. **Project instructions:** done (OS, shell, folder, `AGENTS.md` and `/context`; see `plans/project.md`).
 5. **Context management:** warn near the model's context size, then shorten old tool results in the history, later summarize older turns.
 6. **Files in parts:** `start_line` / `end_line` for `read_file`, planned in `plans/tools.md`, so large files can be read past `max_lines`.
 7. **Safety for edits:** warn when the folder isn't a git repository; maybe show `git diff` after a turn that changed files.

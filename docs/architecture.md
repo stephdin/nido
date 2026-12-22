@@ -48,7 +48,7 @@ src/
     Agent.roc           the tool loop: Ports, Turn, Ending, run!
     Session.roc         the API for user interfaces: Ports, Conversation, ask!, AskEvent
     Server.roc          connect!, select! (load and wait), WaitEvent
-    Prompt.roc          the system prompt, from system.md (embedded)
+    Prompt.roc          the system prompt from system.md, with context and AGENTS.md
     Tools.roc           all tools, Permissions, Action, Approval, the Files and Shell ports
     Tool.roc            what every tool is and shares: Spec, Permission, parameters, path rules
     Glob.roc            glob matching shared by Grep and FindPath
@@ -83,6 +83,7 @@ src/
     Files.roc           port: Tools.Files, with walk!, delete! and move!
     Shell.roc           detect!: Tools.Shell; bounded head and tail output
     Clock.roc           port: Session.Clock
+    Project.roc         port: Session.Project, the project folder and OS
     ConfigFile.roc      load! and save: Config.Save
 lint/                   the house rules a machine can check: `task lint`
   main.roc              read every .roc file, print the problems
@@ -91,10 +92,10 @@ lint/                   the house rules a machine can check: `task lint`
 
 ## Ports and boundaries
 
-- A **port** is a record of `!` functions, declared by the inner module that
-  owns the effect: `Transport.Client`, `Tools.Files`, `Tools.Shell`,
-  `Session.Clock`, `Config.Save`. Ports stay tiny; the logic around them is
-  pure and tested.
+- A **port** is a record of effects, declared by the inner module that owns
+  them: `Transport.Client`, `Tools.Files`, `Tools.Shell`, `Session.Clock`,
+  `Session.Project` (values read once), `Config.Save`. Ports stay tiny; the
+  logic around them is pure and tested.
 - Its **adapter** lives in `adapters/` and exports it finished (`Files.port`),
   so `main.roc` only plugs them in. The app's ports are `Session.Ports`, one
   field each; `Config.Save` is passed beside it.
@@ -108,20 +109,20 @@ lint/                   the house rules a machine can check: `task lint`
 
 One word per idea, in code, comments and docs.
 
-| Word              | Means                                                            | Lives in                                   |
-| ----------------- | ---------------------------------------------------------------- | ------------------------------------------ |
-| `Conversation`    | the history, "always" tools, read paths, start time, permissions | `Session`                                  |
-| `Turn`            | one prompt through to its final answer                           | `Agent`                                    |
-| `Step`            | one model call inside a turn; never "round"                      | `Agent`                                    |
-| `Call`            | one tool call the model asked for                                | `llm/Chat`                                 |
-| `Action`          | a checked call, ready to run or approve                          | `Tools`                                    |
-| `Approval`        | the user's answer to an action: allow, always, deny, stop        | `Tools`                                    |
-| `Outcome`         | what an adapter returns for a tool                               | `tools/*`                                  |
-| `result` / `note` | text for the model / a few words for the user; together `Done`   | `tools/*`, `Tools`                         |
-| `Event`           | something shown while it happens                                 | `Session`, `Server`, `Tools`, `llm/Chat`   |
-| `Port`            | a record of effects declared inside                              | owning module                              |
-| Adapter           | the implementation of a port                                     | `adapters/`                                |
-| `View`            | text for the human                                               | `cli/View`, `cli/ChatView`, `cli/ToolView` |
+| Word              | Means                                                                          | Lives in                                   |
+| ----------------- | ------------------------------------------------------------------------------ | ------------------------------------------ |
+| `Conversation`    | the history, "always" tools, read paths, start time, permissions, instructions | `Session`                                  |
+| `Turn`            | one prompt through to its final answer                                         | `Agent`                                    |
+| `Step`            | one model call inside a turn; never "round"                                    | `Agent`                                    |
+| `Call`            | one tool call the model asked for                                              | `llm/Chat`                                 |
+| `Action`          | a checked call, ready to run or approve                                        | `Tools`                                    |
+| `Approval`        | the user's answer to an action: allow, always, deny, stop                      | `Tools`                                    |
+| `Outcome`         | what an adapter returns for a tool                                             | `tools/*`                                  |
+| `result` / `note` | text for the model / a few words for the user; together `Done`                 | `tools/*`, `Tools`                         |
+| `Event`           | something shown while it happens                                               | `Session`, `Server`, `Tools`, `llm/Chat`   |
+| `Port`            | a record of effects declared inside                                            | owning module                              |
+| Adapter           | the implementation of a port                                                   | `adapters/`                                |
+| `View`            | text for the human                                                             | `cli/View`, `cli/ChatView`, `cli/ToolView` |
 
 Naming:
 

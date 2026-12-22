@@ -18,6 +18,7 @@ Session :: [].{
 		files : Tools.Files,
 		shell : Tools.Shell,
 		clock : Clock,
+		project : Project,
 		approve! : Tools.Action => Tools.Approval,
 	}
 
@@ -29,6 +30,9 @@ Session :: [].{
 		sleep! : U64 => Try({}, [Interrupted]),
 	}
 
+	## The project a session runs in: the folder shown in the prompt and its OS.
+	Project : { folder : Str, os : Str }
+
 	## What `/tools` asks for: per tool `Allow`, `Ask` or `Deny`.
 	Permissions : Tools.Permissions
 
@@ -36,13 +40,15 @@ Session :: [].{
 	Active : { ports : Ports, model : Models.Model }
 
 	## The messages (the system prompt first), the tools the user said "always"
-	## to, the paths read, the start time (for the system prompt) and the permissions.
+	## to, the paths read, the start time (for the system prompt), the permissions
+	## and the fitted project instructions.
 	Conversation : {
 		messages : List(Chat.Message),
 		allowed : List(Str),
 		read : List(Str),
 		started : Str,
 		permissions : Permissions,
+		instructions : Try(Prompt.Instructions, [Missing]),
 	}
 
 	## What happened during a turn. `Streamed` has the reply before the event,
@@ -78,12 +84,18 @@ Session :: [].{
 	new_conversation! : Active, Permissions => Conversation
 	new_conversation! = |active, permissions| {
 		started = (active.ports.clock.now!)()
+		instructions =
+			match (active.ports.files.read_file!)("AGENTS.md") {
+				Ok(text) => Prompt.fit_instructions(text)
+				Err(_) => Err(Missing)
+			}
 		{
-			messages: [system_prompt(active, started, permissions)],
+			messages: [system_prompt(active, started, permissions, instructions)],
 			allowed: [],
 			read: [],
 			started,
 			permissions,
+			instructions,
 		}
 	}
 
@@ -91,7 +103,7 @@ Session :: [].{
 	## system prompt, and "always" forgotten so they apply as set. Read paths stay.
 	with_permissions : Active, Conversation, Permissions -> Conversation
 	with_permissions = |active, conversation, permissions| {
-		prompt = system_prompt(active, conversation.started, permissions)
+		prompt = system_prompt(active, conversation.started, permissions, conversation.instructions)
 		messages = [prompt].concat(conversation.messages.drop_first(1))
 		{ ..conversation, messages, allowed: [], permissions }
 	}
@@ -115,6 +127,25 @@ Session :: [].{
 		}
 		ms = (active.ports.clock.ms!)() - started
 		Ok({ conversation: next, ending: done.ending, usage: usage(done.turn.timings, ms) })
+	}
+
+	## The current system prompt: the conversation's first `System` message.
+	prompt_text : List(Chat.Message) -> Try(Str, [Missing])
+	prompt_text = |messages| {
+		var $prompt = Err(Missing)
+		var $found = False
+		for message in messages {
+			if !$found {
+				match message {
+					System(text) => {
+						$prompt = Ok(text)
+						$found = True
+					}
+					_ => {}
+				}
+			}
+		}
+		$prompt
 	}
 }
 
@@ -151,15 +182,21 @@ agent_ports = |active, on_event!| {
 }
 
 ## The system prompt; it names the shell only if commands may run.
-system_prompt : Active, Str, Permissions -> Chat.Message
-system_prompt = |active, started, permissions| {
+system_prompt : Active, Str, Permissions, Try(Prompt.Instructions, [Missing]) -> Chat.Message
+system_prompt = |active, started, permissions, instructions| {
 	shell =
 		if Tools.permission(permissions, "run_command") == Deny {
 			Err(NoCommands)
 		} else {
 			Ok(active.ports.shell.name)
 		}
-	Prompt.system_message(started, shell)
+	Prompt.system_message({
+		now: started,
+		os: active.ports.project.os,
+		folder: active.ports.project.folder,
+		shell,
+		instructions,
+	})
 }
 
 ## A step's reasoning pieces so far, and when the first arrived.
@@ -249,3 +286,11 @@ expect count({ tokens: 2, since: Ok(500) }, { content: "Hi", reasoning: "", tool
 expect thought({ tokens: 2, since: Ok(500) }, 2600) == { tokens: 2, ms: 2100 }
 
 expect thought({ tokens: 0, since: Err(NotYet) }, 2600) == { tokens: 0, ms: 0 }
+
+expect Session.prompt_text([System("Be brief."), User("hi")]) == Ok("Be brief.")
+
+expect Session.prompt_text([User("hi"), System("late"), System("later")]) == Ok("late")
+
+expect Session.prompt_text([User("hi")]) == Err(Missing)
+
+expect Session.prompt_text([]) == Err(Missing)

@@ -251,7 +251,7 @@ page_of = |lines, first, last| {
 	for line in selected {
 		if !$full {
 			rendered = rendered_line(line)
-			chars = char_count(rendered)
+			chars = Tool.char_count(rendered)
 			if $shown >= max_lines or ($shown > 0 and $used + chars > max_chars) {
 				$full = True
 			} else {
@@ -277,44 +277,12 @@ rendered_line = |line| truncate(line.text).concat(line.ending)
 
 truncate : Str -> Str
 truncate = |text|
-	if char_count(text) <= max_line_chars {
+	if Tool.char_count(text) <= max_line_chars {
 		text
 	} else {
-		cut = take_chars(text, max_line_chars)
+		cut = Tool.take_chars(text, max_line_chars)
 		"${cut}... (line truncated to ${max_line_chars.to_str()} chars)"
 	}
-
-## Unicode characters, counting UTF-8 leading bytes, not continuation bytes.
-char_count : Str -> U64
-char_count = |text| {
-	var $count = 0.U64
-	for byte in text.to_utf8() {
-		if byte < 0x80 or byte >= 0xC0 {
-			$count = $count + 1
-		}
-	}
-	$count
-}
-
-take_chars : Str, U64 -> Str
-take_chars = |text, max| {
-	var $seen = 0.U64
-	var $bytes = 0.U64
-	var $done = False
-	for byte in text.to_utf8() {
-		if !$done and (byte < 0x80 or byte >= 0xC0) {
-			if $seen == max {
-				$done = True
-			} else {
-				$seen = $seen + 1
-				$bytes = $bytes + 1
-			}
-		} else if !$done and $seen > 0 {
-			$bytes = $bytes + 1
-		}
-	}
-	Str.from_utf8_lossy(text.to_utf8().take_first($bytes))
-}
 
 # Tests
 
@@ -442,7 +410,3 @@ expect lines_of("a\nb").len() == 2
 expect lines_of("").len() == 0
 
 expect lines_of("a\r\nb\r\n") == [{ text: "a", ending: "\r\n" }, { text: "b", ending: "\r\n" }]
-
-expect char_count("aé😀") == 3
-
-expect take_chars("aé😀", 2) == "aé"

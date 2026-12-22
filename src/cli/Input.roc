@@ -45,7 +45,7 @@ Input :: [].{
 
 	## What the user typed at the chat prompt: a command, or a message for the
 	## model. A line with a space in it is a message, even one starting with `/`.
-	Command : [Empty, Message(Str), Unknown(Str), New, Model, Setup, Tools, Help, Quit]
+	Command : [Empty, Message(Str), Unknown(Str), New, Model, Setup, Tools, Context, Help, Quit]
 	command : Str -> Command
 	command = |line|
 		match line.trim() {
@@ -56,6 +56,7 @@ Input :: [].{
 			"/setup" => Setup
 			"/new" => New
 			"/tools" => Tools
+			"/context" => Context
 			other if other.starts_with("/") and !other.contains(" ") => Unknown(other)
 			other => Message(other)
 		}
@@ -103,7 +104,11 @@ expect Input.command(" /help ") == Help
 
 expect Input.command("/foo") == Unknown("/foo")
 
+expect Input.command("/context") == Context
+
 # A slash word with a space is a message for the model.
 expect Input.command("/foo bar") == Message("/foo bar")
+
+expect Input.command("/context x") == Message("/context x")
 
 expect Input.command(" fix the parser ") == Message("fix the parser")
