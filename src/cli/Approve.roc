@@ -1,4 +1,5 @@
 import pf.Stdout
+import ./Ansi
 import ./Input
 import ./Read
 import ./ToolView
@@ -17,8 +18,14 @@ Approve :: [].{
 		while True {
 			answer =
 				match Read.line!(ToolView.approve_prompt) {
-					Typed(line) => Input.answer(line)
-					Garbled => Invalid
+					Typed(line) => {
+						Stdout.write!(Ansi.clear_above) ?? {}
+						Input.answer(line)
+					}
+					Garbled => {
+						Stdout.write!(Ansi.clear_above) ?? {}
+						Invalid
+					}
 					# Ctrl+C or Ctrl+D: leave the cursor after the question.
 					Interrupted | Closed => {
 						Stdout.line!("") ?? {}

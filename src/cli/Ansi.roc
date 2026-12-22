@@ -13,6 +13,14 @@ Ansi :: [].{
 	up : Str
 	up = "\u(1b)[1A"
 
+	## Move up one line, then clear it: erase the line just ended.
+	clear_above : Str
+	clear_above = "${up}${clear_line}"
+
+	## Set the terminal window title with an OSC sequence.
+	title : Str -> Str
+	title = |text| "\u(1b)]0;${text}\u(07)"
+
 	bold : Str -> Str
 	bold = |text| "\u(1b)[1m${text}\u(1b)[0m"
 
@@ -28,3 +36,9 @@ Ansi :: [].{
 	dim : Str -> Str
 	dim = |text| "\u(1b)[2m${text}\u(1b)[0m"
 }
+
+# Tests
+
+expect Ansi.clear_above == "${Ansi.up}${Ansi.clear_line}"
+
+expect Ansi.title("nido") == "\u(1b)]0;nido\u(07)"

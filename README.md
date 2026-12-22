@@ -12,26 +12,27 @@ Type a message, or /help for commands.
 
 › the tests fail, can you fix them?
 
-› run  pnpm test
-allow? y yes · n no · a always (this session) a
-  FAIL  src/slug.test.ts > slugify > joins every word
-  expected 'hello-big world' to be 'hello-big-world'
-  Tests  1 failed | 2 passed (3)
-  exit code 1
+▸ run pnpm test
+◌ allow? [y] yes · [n] no · [a] always (this session) a
+▸ running pnpm test
+│ FAIL  src/slug.test.ts > slugify > joins every word
+│ expected 'hello-big world' to be 'hello-big-world'
+│ Tests  1 failed | 2 passed (3)
+│ exit code 1
 
-› reading src/slug.ts  4 lines
-› edit src/slug.ts:2
-  -   return title.toLowerCase().replace(" ", "-")
-  +   return title.toLowerCase().replaceAll(" ", "-")
-allow? y yes · n no · a always (this session) y
-  edited
+▸ reading src/slug.ts  4 lines
+▸ edit src/slug.ts:2
+│ -   return title.toLowerCase().replace(" ", "-")
+│ +   return title.toLowerCase().replaceAll(" ", "-")
+◌ allow? [y] yes · [n] no · [a] always (this session) y
+edited
 
-› running pnpm test
-  Tests  3 passed (3)
+▸ running pnpm test
+│ Tests  3 passed (3)
 
 `replace` only changed the first space. `replaceAll` changes every one, and all 3 tests pass now.
 
-  3.1k in · 168 out · 112.4 tok/s · 4s · context 2% of 131.1k
+└─ 3.1k in · 168 out · 112.4 tok/s · 4s · ctx █░░░░░░░░░ 2% of 131.1k
 ```
 
 ## start

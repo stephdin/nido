@@ -108,20 +108,20 @@ lint/                   the house rules a machine can check: `task lint`
 
 One word per idea, in code, comments and docs.
 
-| Word | Means | Lives in |
-|---|---|---|
-| `Conversation` | the history, "always" tools, read paths, start time, permissions | `Session` |
-| `Turn` | one prompt through to its final answer | `Agent` |
-| `Step` | one model call inside a turn; never "round" | `Agent` |
-| `Call` | one tool call the model asked for | `llm/Chat` |
-| `Action` | a checked call, ready to run or approve | `Tools` |
-| `Approval` | the user's answer to an action: allow, always, deny, stop | `Tools` |
-| `Outcome` | what an adapter returns for a tool | `tools/*` |
-| `result` / `note` | text for the model / a few words for the user; together `Done` | `tools/*`, `Tools` |
-| `Event` | something shown while it happens | `Session`, `Server`, `Tools`, `llm/Chat` |
-| `Port` | a record of effects declared inside | owning module |
-| Adapter | the implementation of a port | `adapters/` |
-| `View` | text for the human | `cli/View`, `cli/ChatView`, `cli/ToolView` |
+| Word              | Means                                                            | Lives in                                   |
+| ----------------- | ---------------------------------------------------------------- | ------------------------------------------ |
+| `Conversation`    | the history, "always" tools, read paths, start time, permissions | `Session`                                  |
+| `Turn`            | one prompt through to its final answer                           | `Agent`                                    |
+| `Step`            | one model call inside a turn; never "round"                      | `Agent`                                    |
+| `Call`            | one tool call the model asked for                                | `llm/Chat`                                 |
+| `Action`          | a checked call, ready to run or approve                          | `Tools`                                    |
+| `Approval`        | the user's answer to an action: allow, always, deny, stop        | `Tools`                                    |
+| `Outcome`         | what an adapter returns for a tool                               | `tools/*`                                  |
+| `result` / `note` | text for the model / a few words for the user; together `Done`   | `tools/*`, `Tools`                         |
+| `Event`           | something shown while it happens                                 | `Session`, `Server`, `Tools`, `llm/Chat`   |
+| `Port`            | a record of effects declared inside                              | owning module                              |
+| Adapter           | the implementation of a port                                     | `adapters/`                                |
+| `View`            | text for the human                                               | `cli/View`, `cli/ChatView`, `cli/ToolView` |
 
 Naming:
 
@@ -145,8 +145,8 @@ Every string nido prints follows one voice; [behavior.md](behavior.md) holds
 each one verbatim.
 
 - **Status** while something happens: a lowercase fragment, no period, `…`
-  while it is still going on, ` · ` between parts: `waiting…`,
-  `loading qwen… 12s`, `allow?`.
+  while it is still going on, `·` between parts: `◌ waiting…`,
+  `◌ loading qwen… 12s`, `◌ allow?`.
 - **Outcomes and errors**: a sentence saying what happened or what to do next:
   `Connected to http://…`, `Tools saved in nido.conf.`,
   `Start llama-server, or change url in nido.conf.`
@@ -164,10 +164,16 @@ usage line, a message, the prompt) starts with one blank line and ends at the
 start of a line; nothing adds a blank line after itself. Messages go through
 `View.block(text)`; `View.prompt` brings its own blank line. Lines that belong
 together stay together: the tool calls of one step, a preview and its
-question, a command and its last lines. A status line (`waiting…`,
-`loading…`) stands where the next block's first line goes, so what replaces it
-adds no blank line; a turn that ends without text erases the status line and
-moves up one line (`Ansi.up`).
+question, a command and its last lines. A status line (`◌ waiting…`,
+`◌ loading…`) stands where the next block's first line goes, so what replaces
+it adds no blank line; a turn that ends without text erases the status line
+and moves up one line (`Ansi.up`).
+
+**Glyphs.** The prompt is `› `. The agent's activity sits at the left edge:
+a call starts with `▸` in the accent color, its output sits after a dim `│`
+rail (`View.rail`), busy statuses and approval prompts start with `◌`, a
+finished thought with `◇`, the usage footer with `└─`, and the current row
+of a picker or setup list is `▸` and bold.
 
 ## Ctrl+C
 
@@ -227,7 +233,8 @@ junctions that resolve outside it. Tools that change files also use
 
 - **A CLI, not a TUI.** Append-only output styled with ANSI codes. No
   redrawing, panes or TUI library; the only cursor moves are replacing the
-  status line and, when it goes unused, moving up one line.
+  status line, moving up one line (also to clear an answered prompt), and
+  moving up one line when a status goes unused.
 - **Everything by hand.** No SDK: nido does the tool loop, SSE parsing and
   joining of streamed tool calls itself.
 - **Keep the core pure.** Request building, response decoding, the tool loop's

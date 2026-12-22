@@ -68,7 +68,7 @@ past the end.`
 - Line endings stay the file's: CRLF counts as one line break and is returned as
   it is, so copying `old_text` still works. A final newline doesn't add a line.
 - Note for the user: `12 lines`, or `lines 301–600 of 1240` when paged (`note`
-  stays the few-words status after `› reading`).
+  stays the few-words status after `▸ reading`).
 - The port stays `read_file! : Str => ...` returning the whole file; slicing and
   counting are pure in `ReadFile` and tested with `expect`s.
 
@@ -150,8 +150,8 @@ of 312. Use offset: 50.]`; a narrower `path`/`include` gets the rest. No
   confirms it exists and counts what is there; the preview shows:
 
   ```
-  › delete src/old.roc  (40 lines)
-  › delete src/old/  (12 files, 3 folders)
+  ▸ delete src/old.roc  (40 lines)
+  ▸ delete src/old/  (12 files, 3 folders)
   ```
 
   The normal approval question follows; the model result says what was deleted
@@ -165,7 +165,7 @@ of 312. Use offset: 50.]`; a narrower `path`/`include` gets the rest. No
 - Arguments: `{ from, to }`. Moves or renames a file or folder; both paths checked
   writable, `from` must exist, `to` must not exist (no silent overwrite), the
   project root is refused, a folder can't move inside itself, and missing
-  destination folders are created. Preview: `› move src/a.roc → src/b.roc`.
+  destination folders are created. Preview: `▸ move src/a.roc → src/b.roc`.
   Result: `Moved src/a.roc to src/b.roc.`.
 - Files port gains `move!` (the adapter checks both sides inside the project).
 

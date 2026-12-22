@@ -71,6 +71,8 @@ Parse :: [].{
 					$current = []
 				}
 				$i = end + 1
+			} else if b == 27 and $i + 1 < n and (bytes.get($i + 1) ?? 0) == 93 {
+				$i = osc_end(bytes, $i + 2)
 			} else if b == 13 {
 				$i = $i + 1
 			} else if b == 10 {
@@ -88,7 +90,7 @@ Parse :: [].{
 		Str.join_with($lines, "\n")
 	}
 
-	## Tool calls nido ran without asking: `› reading src/a.roc`.
+	## Tool calls nido ran without asking: `▸ reading src/a.roc`.
 	parse_started : Str -> List(Action)
 	parse_started = |text| {
 		var $actions = []
@@ -103,7 +105,7 @@ Parse :: [].{
 		$actions
 	}
 
-	## The last tool preview in an approval block (`› write a file`), as the
+	## The last tool preview in an approval block (`▸ write a file`), as the
 	## action it would run if `approved`.
 	parse_preview_action : Str, Bool -> Try(Action, [None])
 	parse_preview_action = |text, approved| {
@@ -145,7 +147,7 @@ Parse :: [].{
 		for line in Str.split_on(text, "\n") {
 			stripped = line.trim()
 			if is_usage_line(stripped) {
-				$last = stripped
+				$last = if (stripped.starts_with("└─ ")) stripped.drop_prefix("└─ ") else stripped
 			}
 		}
 		if $last.is_empty() {
@@ -175,9 +177,9 @@ esc = "\u(1b)"
 
 prompt_marker = "${esc}[33m›${esc}[0m ".to_utf8()
 
-approve_marker = "${esc}[33mallow?${esc}[0m ".to_utf8()
+approve_marker = "${esc}[33m◌ allow?${esc}[0m ".to_utf8()
 
-why_marker = "${esc}[33mwhy?${esc}[0m ".to_utf8()
+why_marker = "${esc}[33m◌ why deny?${esc}[0m ".to_utf8()
 
 doing_tools : List((Str, Str))
 doing_tools = [
@@ -207,6 +209,11 @@ verb_tools = [
 
 ignored_prefixes : List(Str)
 ignored_prefixes = [
+	"▸ ",
+	"│ ",
+	"◌ ",
+	"◇ ",
+	"└─ ",
 	"waiting…",
 	"thinking…",
 	"reading prompt",
@@ -217,7 +224,7 @@ ignored_prefixes = [
 	"Interrupted.",
 	"Stopped:",
 	"allow?",
-	"why?",
+	"why deny?",
 ]
 
 ## Where the ANSI control sequence starting at `start` ends (its final byte).
@@ -229,6 +236,26 @@ csi_end = |bytes, start| {
 		b = bytes.get($i) ?? 0
 		if b >= 64 and b <= 126 {
 			$done = True
+		} else {
+			$i = $i + 1
+		}
+	}
+	$i
+}
+
+## Where an OSC sequence starting at `start` ends, past its BEL or ST terminator.
+osc_end : List(U8), U64 -> U64
+osc_end = |bytes, start| {
+	var $i = start
+	var $done = False
+	while !$done and $i < bytes.len() {
+		b = bytes.get($i) ?? 0
+		if b == 7 {
+			$done = True
+			$i = $i + 1
+		} else if b == 27 and $i + 1 < bytes.len() and (bytes.get($i + 1) ?? 0) == 92 {
+			$done = True
+			$i = $i + 2
 		} else {
 			$i = $i + 1
 		}
@@ -268,7 +295,7 @@ starts_at = |bytes, at, pattern| {
 started_in : Str -> Try(Parse.Action, [None])
 started_in = |line| {
 	for (doing, tool) in doing_tools {
-		prefix = "› ${doing} "
+		prefix = "▸ ${doing} "
 		if line.starts_with(prefix) {
 			return Ok({
 				tool,
@@ -283,7 +310,7 @@ started_in = |line| {
 preview_in : Str, Bool -> Try(Parse.Action, [None])
 preview_in = |line, approved| {
 	for (verb, tool) in verb_tools {
-		prefix = "› ${verb} "
+		prefix = "▸ ${verb} "
 		if line.starts_with(prefix) {
 			return Ok({
 				tool,
@@ -301,7 +328,7 @@ ignored_line = |stripped|
 
 is_usage_line : Str -> Bool
 is_usage_line = |stripped|
-	stripped.contains(" out · ") and stripped.contains("context ")
+	stripped.contains(" out · ") and stripped.contains(" · ctx ")
 
 parse_count : Str -> Try(U64, [Unknown])
 parse_count = |raw| {
@@ -352,16 +379,16 @@ prompt_text = "${esc}[33m›${esc}[0m "
 sample_turn = Str.join_with(
 	[
 		"",
-		"waiting…",
-		"thought for 1s · 12 tokens",
+		"◌ waiting…",
+		"◇ thought for 1s · 12 tokens",
 		"",
-		"› reading src/a.txt  1 line",
+		"▸ reading src/a.txt  1 line",
 		"",
-		"thought for 2s · 30 tokens",
+		"◇ thought for 2s · 30 tokens",
 		"",
 		"zebra-42",
 		"",
-		"1.9k in · 111 out · 12.0 tok/s · 31s · context 4% of 32.8k",
+		"└─ 1.9k in · 111 out · 12.0 tok/s · 31s · ctx █░░░░░░░░░ 4% of 32.8k",
 	],
 	"\n",
 )
@@ -377,7 +404,7 @@ expect {
 }
 
 expect {
-	approve = "${esc}[33mallow?${esc}[0m "
+	approve = "${esc}[33m◌ allow?${esc}[0m "
 	match Parse.find_marker("x".concat(approve).concat("y").to_utf8()) {
 		Ok(found) => found.kind == Approve and Str.from_utf8_lossy(found.before) == "x"
 		Err(_) => False
@@ -390,26 +417,30 @@ expect Parse.clean("a\r\u(1b)[2Kb\nc".to_utf8()) == "b\nc"
 
 expect Parse.clean("\u(1b)[2mold\u(1b)[0m\r\u(1b)[2Knew\n".to_utf8()) == "new"
 
+expect Parse.clean("prompt\u(1b)[1A\r\u(1b)[2Knext\n".to_utf8()) == "next"
+
+expect Parse.clean("a\u(1b)]0;title\u(07)b".to_utf8()) == "ab"
+
 expect {
 	actions = Parse.parse_started(sample_turn)
 	actions == [{ tool: "read_file", detail: "src/a.txt  1 line", approved: True }]
 }
 
 expect {
-	preview = "› edit src/greet.txt\n  Refused message\n› edit src/greet.txt:1\n  - Hello\n  + Hi"
+	preview = "▸ edit src/greet.txt\n│ Refused message\n▸ edit src/greet.txt:1\n│ - Hello\n│ + Hi"
 	Parse.parse_preview_action(preview, True)
 		== Ok({ tool: "edit_file", detail: "src/greet.txt:1", approved: True })
 }
 
 expect {
-	preview = "› run  python sum.py\n"
+	preview = "▸ run python sum.py\n"
 	Parse.parse_preview_action(preview, True)
 		== Ok({ tool: "run_command", detail: "python sum.py", approved: True })
 }
 
 expect Parse.extract_answer(sample_turn) == "zebra-42"
 
-expect Parse.extract_answer("thought for 1s · 10 tokens\n\npong\n\n1.3k in · 41 out · 12.0 tok/s · 21s · context 4% of 32.8k") == "pong"
+expect Parse.extract_answer("◇ thought for 1s · 10 tokens\n\npong\n\n└─ 1.3k in · 41 out · 12.0 tok/s · 21s · ctx ██████████ 4% of 32.8k") == "pong"
 
 expect {
 	usage = Parse.parse_usage(sample_turn)
@@ -417,7 +448,7 @@ expect {
 }
 
 expect {
-	usage = Parse.parse_usage("20 out · 16.7 tok/s · 2m 05s · context 842")
+	usage = Parse.parse_usage("20 out · 16.7 tok/s · 2m 05s · ctx 842")
 	usage.prompt_tokens == Err(Unknown) and usage.generated_tokens == Ok(20)
 }
 

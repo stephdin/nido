@@ -60,9 +60,9 @@ tools set to `ask`, `display.thinking = collapsed`, and its own fixture files.
 | `move_path`    | moves `src/old.txt` to `src/moved.txt`                                         |
 | `fix_and_test` | multi-step: reads `calc.py`, edits the bug, runs `check.py` and replies `PASS` |
 
-The harness looks for nido's exact ANSI-colored prompts (`› `, `allow? `,
-`why? `), not just their text, so model output cannot be confused with a
-prompt. File checks run against the fixture workspace before it is deleted.
+The harness looks for nido's exact ANSI-colored prompts (`› `, `◌ allow? `,
+`◌ why deny? `), not just their text, so model output cannot be confused with
+a prompt. File checks run against the fixture workspace before it is deleted.
 
 ## Modules
 

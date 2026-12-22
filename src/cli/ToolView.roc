@@ -9,13 +9,13 @@ import ../llm/Chat
 ## question before a change, and a command's progress and last lines. Pure.
 ToolView :: [].{
 
-	## A call that runs without asking: `› reading src/main.roc`. Its note
+	## A call that runs without asking: `▸ reading src/main.roc`. Its note
 	## follows on the same line, except for commands, which show their output.
 	started : Tools.Action -> Str
 	started = |action|
 		match action {
 			RunCommand(_) => "${doing(action)}\n"
-			_ => doing(action)
+			_ => "${doing(action)}  "
 		}
 
 	## How a call went, after `started` or the approval question; none for commands.
@@ -23,33 +23,33 @@ ToolView :: [].{
 	finished = |action, note|
 		match action {
 			RunCommand(_) => ""
-			_ => "  ${Ansi.dim(note)}\n"
+			_ => "${Ansi.dim(note)}\n"
 		}
 
 	## A call that can't run, as the model sent it, and the message it gets.
 	refused : Chat.ToolCall, Str -> Str
 	refused = |call, message| {
 		s = Tools.summary(call)
-		"${tool_line(verb(s.tool), s.detail)}\n  ${Ansi.dim(message)}\n"
+		"${tool_line(verb(s.tool), s.detail)}\n${View.rail}${Ansi.dim(message)}\n"
 	}
 
-	## A call not run because the user denied an earlier one: `› skipped write a.roc`, dim.
+	## A call not run because the user denied an earlier one: `▸ skipped write a.roc`, dim.
 	skipped : Chat.ToolCall -> Str
 	skipped = |call| {
 		s = Tools.summary(call)
-		"${Ansi.dim("› skipped ${verb(s.tool)} ${s.detail}")}\n"
+		"${Ansi.dim("▸ skipped ${verb(s.tool)} ${s.detail}")}\n"
 	}
 
-	## The status line while a command runs: `running · 47s · Compiling src/main.roc…`.
+	## The status line while a command runs: `◌ running · 47s · Compiling src/main.roc…`.
 	progress : Tools.CommandProgress -> Str
 	progress = |{ ms, output }| {
 		seconds = "${(ms // 1000).to_str()}s"
-		parts =
+		detail =
 			match last_lines(recent_output(output), 1) {
-				[line] => ["running", seconds, Tool.shorten(line, 60)]
-				_ => ["running", seconds]
+				[line] => " · ${seconds} · ${Tool.shorten(line, 60)}"
+				_ => " · ${seconds}"
 			}
-		View.status_line(Str.join_with(parts, " · "))
+		View.busy_line("running", Ansi.dim(detail))
 	}
 
 	## After a command: its last lines dimmed, and how it ended unless with exit code 0.
@@ -64,7 +64,7 @@ ToolView :: [].{
 				Err(Failed(message)) => ("", ["could not run: ${message}"])
 			}
 		kept = last_lines(output, finished_lines).concat(ending)
-		lines = kept.map(|line| Ansi.dim("  ${Tool.shorten(line, 120)}"))
+		lines = kept.map(|line| "${View.rail}${Ansi.dim(Tool.shorten(line, 120))}")
 		Ansi.clear_line.concat(lines.map(|line| "${line}\n") |> Str.join_with(""))
 	}
 
@@ -78,12 +78,12 @@ ToolView :: [].{
 						New => "new file, ${Tool.lines(w.lines)}"
 						Replaces(file) => "${Tool.lines(w.lines)}, replaces ${file.lines.to_str()}"
 					}
-				header = "${View.accent("› write")} ${w.path}  ${Ansi.dim("(${size})")}"
+				header = tool_line("write", "${w.path}  ${Ansi.dim("(${size})")}")
 				Str.join_with([header].concat(numbered(w.content, w.lines)), "\n").concat("\n")
 			}
 			EditFile(e) => {
 				places = if (e.count > 1) "  ${Ansi.dim("(${e.count.to_str()} places)")}" else ""
-				header = "${View.accent("› edit")} ${e.path}:${e.line.to_str()}${places}"
+				header = tool_line("edit", "${e.path}:${e.line.to_str()}${places}")
 				removed = marked(e.old_text, "-", Ansi.red)
 				added = marked(e.new_text, "+", Ansi.green)
 				Str.join_with([header].concat(removed).concat(added), "\n").concat("\n")
@@ -91,18 +91,18 @@ ToolView :: [].{
 			DeletePath(deletion) => {
 				detail = delete_size(deletion)
 				shown = delete_shown(deletion)
-				header = "${View.accent("› delete")} ${shown}  ${Ansi.dim("(${detail})")}"
+				header = tool_line("delete", "${shown}  ${Ansi.dim("(${detail})")}")
 				header.concat("\n")
 			}
 			MovePath(move) => {
-				header = "${View.accent("› move")} ${move.from} → ${move.to}"
+				header = tool_line("move", "${move.from} → ${move.to}")
 				header.concat("\n")
 			}
 			RunCommand(command) => {
 				lines = Str.split_on(Str.replace_each(command, "\r\n", "\n"), "\n")
 				first = lines.first() ?? ""
 				rest = lines.drop_first(1).map(|line| "      ${line}")
-				header = "${View.accent("› run")}  ${first}"
+				header = tool_line("run", first)
 				Str.join_with([header].concat(rest), "\n").concat("\n")
 			}
 			_ => "${doing(action)}\n"
@@ -110,12 +110,19 @@ ToolView :: [].{
 
 	## The question after a preview; the answer is typed after it.
 	approve_prompt : Str
-	approve_prompt =
-		"${View.accent("allow?")} ${Ansi.dim("y yes · n no · a always (this session)")} "
+	approve_prompt = {
+		option = |key, label| "${View.accent(Ansi.bold("[${key}]"))} ${Ansi.dim(label)}"
+		choices = [
+			option("y", "yes"),
+			option("n", "no"),
+			option("a", "always (this session)"),
+		]
+		"${View.going("allow?")} ${Str.join_with(choices, " ${Ansi.dim("·")} ")} "
+	}
 
 	## After n: the reason goes to the model.
 	why_prompt : Str
-	why_prompt = "${View.accent("why?")} ${Ansi.dim("(Enter to skip)")} "
+	why_prompt = "${View.going("why deny?")} ${Ansi.dim("(Enter to skip · sent to the model)")} "
 }
 
 ## The path shown for a deletion: folders get a trailing `/`.
@@ -137,7 +144,7 @@ delete_size = |deletion|
 		Folder({ files, folders }) => "${file_word(files)}, ${folder_word(folders)}"
 	}
 
-## `› reading src/main.roc`, the verb in the accent color.
+## `▸ reading src/main.roc`, the verb in the accent color.
 doing : Tools.Action -> Str
 doing = |action| {
 	detail =
@@ -169,7 +176,7 @@ verb : Str -> Str
 verb = |name| Tools.find(name).map_ok(|tool| tool.verb) ?? name
 
 tool_line : Str, Str -> Str
-tool_line = |word, detail| "${View.accent("› ${word}")} ${detail}"
+tool_line = |word, detail| "${View.accent("▸ ${word}")} ${detail}"
 
 finished_lines : U64
 finished_lines = 5
@@ -197,7 +204,7 @@ last_lines = |output, n| {
 numbered : Str, U64 -> List(Str)
 numbered = |content, count| {
 	if count == 0 {
-		return [Ansi.dim("  (empty file)")]
+		return ["${View.rail}${Ansi.dim("(empty file)")}"]
 	}
 	lines = Str.split_on(Str.replace_each(content, "\r\n", "\n"), "\n")
 	shown = lines.take_first(min(count, preview_lines))
@@ -207,11 +214,11 @@ numbered = |content, count| {
 	for line in shown {
 		$n = $n + 1
 		number = Str.repeat(" ", width - $n.to_str().count_utf8_bytes()).concat($n.to_str())
-		$lines = $lines.append("  ${Ansi.dim(number)}  ${line}")
+		$lines = $lines.append("${View.rail}${Ansi.dim(number)}  ${line}")
 	}
 	if count > preview_lines {
 		rest = count - preview_lines
-		$lines = $lines.append(Ansi.dim("  … ${Tool.lines(rest)} more"))
+		$lines = $lines.append("${View.rail}${Ansi.dim("… ${Tool.lines(rest)} more")}")
 	}
 	$lines
 }
@@ -224,9 +231,9 @@ marked = |text, sign, color| {
 		return []
 	}
 	all = Str.split_on(Str.replace_each(text, "\r\n", "\n").drop_suffix("\n"), "\n")
-	shown = all.take_first(preview_lines).map(|line| "  ${color("${sign} ${line}")}")
+	shown = all.take_first(preview_lines).map(|line| "${View.rail}${color("${sign} ${line}")}")
 	if all.len() > preview_lines {
-		shown.append(Ansi.dim("  … ${Tool.lines(all.len() - preview_lines)} more"))
+		shown.append("${View.rail}${Ansi.dim("… ${Tool.lines(all.len() - preview_lines)} more")}")
 	} else {
 		shown
 	}
@@ -244,29 +251,29 @@ min = |a, b| if (a < b) a else b
 
 read = |path| ReadFile({ path, start_line: 1, end_line: Err(Unset) })
 
-expect ToolView.started(read("src/main.roc")) == "${View.accent("› reading")} src/main.roc"
+expect ToolView.started(read("src/main.roc")) == "${View.accent("▸ reading")} src/main.roc  "
 
 listing = |path| ListDir({ path, offset: 0 })
 
-expect ToolView.started(listing(".")) == "${View.accent("› listing")} ."
+expect ToolView.started(listing(".")) == "${View.accent("▸ listing")} .  "
 
-expect ToolView.started(WriteFile({ path: "a.roc", content: "", lines: 0, existing: New })) == "${View.accent("› writing")} a.roc"
+expect ToolView.started(WriteFile({ path: "a.roc", content: "", lines: 0, existing: New })) == "${View.accent("▸ writing")} a.roc  "
 
-expect ToolView.finished(listing("."), "9 entries") == "  ${Ansi.dim("9 entries")}\n"
+expect ToolView.finished(listing("."), "9 entries") == "${Ansi.dim("9 entries")}\n"
 
 grep = Grep({ pattern: "foo", path: ".", include: Err(Unset), offset: 0 })
 
 find = FindPath({ pattern: "**/*.roc", offset: 0 })
 
-expect ToolView.started(grep) == "${View.accent("› searching")} foo"
+expect ToolView.started(grep) == "${View.accent("▸ searching")} foo  "
 
-expect ToolView.finished(grep, "12 matches") == "  ${Ansi.dim("12 matches")}\n"
+expect ToolView.finished(grep, "12 matches") == "${Ansi.dim("12 matches")}\n"
 
-expect ToolView.started(find) == "${View.accent("› finding")} **/*.roc"
+expect ToolView.started(find) == "${View.accent("▸ finding")} **/*.roc  "
 
-expect ToolView.finished(find, "3 files") == "  ${Ansi.dim("3 files")}\n"
+expect ToolView.finished(find, "3 files") == "${Ansi.dim("3 files")}\n"
 
-expect ToolView.started(RunCommand("ls")) == "${View.accent("› running")} ls\n"
+expect ToolView.started(RunCommand("ls")) == "${View.accent("▸ running")} ls\n"
 
 expect ToolView.finished(RunCommand("ls"), "") == ""
 
@@ -274,15 +281,15 @@ expect ToolView.finished(RunCommand("ls"), "") == ""
 
 expect
 	ToolView.refused({ id: "c1", name: "write_file", arguments: "{\"path\":\"nido.conf\"}" }, "Path not allowed.")
-		== "${View.accent("› write")} nido.conf\n  ${Ansi.dim("Path not allowed.")}\n"
+		== "${View.accent("▸ write")} nido.conf\n${View.rail}${Ansi.dim("Path not allowed.")}\n"
 
 expect
 	ToolView.refused({ id: "c1", name: "read_file", arguments: "{\"path\":\"../x\"}" }, "Path not allowed.")
-		== "${View.accent("› read")} ../x\n  ${Ansi.dim("Path not allowed.")}\n"
+		== "${View.accent("▸ read")} ../x\n${View.rail}${Ansi.dim("Path not allowed.")}\n"
 
-expect ToolView.skipped({ id: "c2", name: "write_file", arguments: "{\"path\":\"b.roc\"}" }) == "${Ansi.dim("› skipped write b.roc")}\n"
+expect ToolView.skipped({ id: "c2", name: "write_file", arguments: "{\"path\":\"b.roc\"}" }) == "${Ansi.dim("▸ skipped write b.roc")}\n"
 
-expect ToolView.skipped({ id: "c2", name: "search", arguments: "todo" }) == "${Ansi.dim("› skipped search todo")}\n"
+expect ToolView.skipped({ id: "c2", name: "search", arguments: "todo" }) == "${Ansi.dim("▸ skipped search todo")}\n"
 
 # Previews
 
@@ -290,27 +297,27 @@ write = |content, lines, existing| WriteFile({ path: "a.roc", content, lines, ex
 
 expect
 	ToolView.preview(write("x = 1\n", 1, New))
-		== "${View.accent("› write")} a.roc  ${Ansi.dim("(new file, 1 line)")}\n  ${Ansi.dim("1")}  x = 1\n"
+		== "${View.accent("▸ write")} a.roc  ${Ansi.dim("(new file, 1 line)")}\n${View.rail}${Ansi.dim("1")}  x = 1\n"
 
 expect
 	ToolView.preview(write("", 0, Replaces({ lines: 40, crlf: False })))
-		== "${View.accent("› write")} a.roc  ${Ansi.dim("(0 lines, replaces 40)")}\n${Ansi.dim("  (empty file)")}\n"
+		== "${View.accent("▸ write")} a.roc  ${Ansi.dim("(0 lines, replaces 40)")}\n${View.rail}${Ansi.dim("(empty file)")}\n"
 
 # Ten lines numbered, padded to the widest number, then how many more.
 expect {
 	content = Str.join_with(["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"], "\n")
 	shown = Str.split_on(ToolView.preview(write(content, 12, New)), "\n")
-	shown.get(1) == Ok("  ${Ansi.dim(" 1")}  a") and shown.get(10) == Ok("  ${Ansi.dim("10")}  j") and shown.get(11) == Ok(Ansi.dim("  … 2 lines more"))
+	shown.get(1) == Ok("${View.rail}${Ansi.dim(" 1")}  a") and shown.get(10) == Ok("${View.rail}${Ansi.dim("10")}  j") and shown.get(11) == Ok("${View.rail}${Ansi.dim("… 2 lines more")}")
 }
 
 # An edit: where, then the old lines in red and the new ones in green.
 expect
 	ToolView.preview(EditFile({ path: "a.roc", old_text: "x = 1\n", new_text: "x = 2\ny = 3", line: 58, count: 1, text: "" }))
-		== "${View.accent("› edit")} a.roc:58\n  ${Ansi.red("- x = 1")}\n  ${Ansi.green("+ x = 2")}\n  ${Ansi.green("+ y = 3")}\n"
+		== "${View.accent("▸ edit")} a.roc:58\n${View.rail}${Ansi.red("- x = 1")}\n${View.rail}${Ansi.green("+ x = 2")}\n${View.rail}${Ansi.green("+ y = 3")}\n"
 
 expect
 	ToolView.preview(EditFile({ path: "a.roc", old_text: "foo", new_text: "", line: 3, count: 5, text: "" }))
-		== "${View.accent("› edit")} a.roc:3  ${Ansi.dim("(5 places)")}\n  ${Ansi.red("- foo")}\n"
+		== "${View.accent("▸ edit")} a.roc:3  ${Ansi.dim("(5 places)")}\n${View.rail}${Ansi.red("- foo")}\n"
 
 gone_file = |path, lines| DeletePath({
 	path,
@@ -321,35 +328,45 @@ gone_file = |path, lines| DeletePath({
 
 gone_folder = |path, files, folders| DeletePath({ path, kind: Folder({ files, folders }) })
 
-expect ToolView.preview(gone_file("src/old.roc", 40)) == "${View.accent("› delete")} src/old.roc  ${Ansi.dim("(40 lines)")}\n"
+expect ToolView.preview(gone_file("src/old.roc", 40)) == "${View.accent("▸ delete")} src/old.roc  ${Ansi.dim("(40 lines)")}\n"
 
-expect ToolView.preview(gone_folder("src/old", 12, 3)) == "${View.accent("› delete")} src/old/  ${Ansi.dim("(12 files, 3 folders)")}\n"
+expect ToolView.preview(gone_folder("src/old", 12, 3)) == "${View.accent("▸ delete")} src/old/  ${Ansi.dim("(12 files, 3 folders)")}\n"
 
-expect ToolView.preview(MovePath({ from: "src/a.roc", to: "src/b.roc" })) == "${View.accent("› move")} src/a.roc → src/b.roc\n"
+expect ToolView.preview(MovePath({ from: "src/a.roc", to: "src/b.roc" })) == "${View.accent("▸ move")} src/a.roc → src/b.roc\n"
 
-expect ToolView.started(gone_file("a.roc", 40)) == "${View.accent("› deleting")} a.roc"
+expect ToolView.started(gone_file("a.roc", 40)) == "${View.accent("▸ deleting")} a.roc  "
 
-expect ToolView.started(MovePath({ from: "a.roc", to: "b.roc" })) == "${View.accent("› moving")} a.roc → b.roc"
+expect ToolView.started(MovePath({ from: "a.roc", to: "b.roc" })) == "${View.accent("▸ moving")} a.roc → b.roc  "
 
-expect ToolView.preview(RunCommand("roc test src/main.roc")) == "${View.accent("› run")}  roc test src/main.roc\n"
+expect ToolView.preview(RunCommand("roc test src/main.roc")) == "${View.accent("▸ run")} roc test src/main.roc\n"
 
-expect ToolView.preview(RunCommand("cd src\nls")) == "${View.accent("› run")}  cd src\n      ls\n"
+expect ToolView.preview(RunCommand("cd src\nls")) == "${View.accent("▸ run")} cd src\n      ls\n"
 
 # Commands
 
 output = |text| { head: text, tail: "", dropped: 0 }
 
-expect ToolView.progress({ ms: 47200, output: output("a\nCompiling src/main.roc\n\n") }) == "${Ansi.clear_line}${Ansi.dim("running · 47s · Compiling src/main.roc")}"
+expect ToolView.progress({ ms: 47200, output: output("a\nCompiling src/main.roc\n\n") }) == "${Ansi.clear_line}${View.accent("◌ running")}${Ansi.dim(" · 47s · Compiling src/main.roc")}"
 
-expect ToolView.progress({ ms: 3000, output: output("") }) == "${Ansi.clear_line}${Ansi.dim("running · 3s")}"
+expect ToolView.progress({ ms: 3000, output: output("") }) == "${Ansi.clear_line}${View.accent("◌ running")}${Ansi.dim(" · 3s")}"
 
 expect
 	ToolView.ended(Ok({ status: Exited(1), output: output("1\n2\n3\n4\n5\n6\n") }))
-		== Ansi.clear_line.concat(["2", "3", "4", "5", "6", "exit code 1"].map(|l| "${Ansi.dim("  ${l}")}\n") |> Str.join_with(""))
+		== Ansi.clear_line.concat(["2", "3", "4", "5", "6", "exit code 1"].map(|l| "${View.rail}${Ansi.dim(l)}\n") |> Str.join_with(""))
 
 expect ToolView.ended(Ok({ status: Exited(0), output: output("") })) == Ansi.clear_line
 
 # After bytes were cut, the last lines come from the tail.
 expect
 	ToolView.ended(Ok({ status: Exited(0), output: { head: "old\n", tail: "a\nb\n", dropped: 10 } }))
-		== Ansi.clear_line.concat(["a", "b"].map(|l| "${Ansi.dim("  ${l}")}\n") |> Str.join_with(""))
+		== Ansi.clear_line.concat(["a", "b"].map(|l| "${View.rail}${Ansi.dim(l)}\n") |> Str.join_with(""))
+
+# Approval prompts
+
+key_option = |key, label| "${View.accent(Ansi.bold("[${key}]"))} ${Ansi.dim(label)}"
+
+expect
+	ToolView.approve_prompt
+		== "${View.going("allow?")} ${key_option("y", "yes")} ${Ansi.dim("·")} ${key_option("n", "no")} ${Ansi.dim("·")} ${key_option("a", "always (this session)")} "
+
+expect ToolView.why_prompt == "${View.going("why deny?")} ${Ansi.dim("(Enter to skip · sent to the model)")} "

@@ -212,7 +212,7 @@ run_turn! = |child, prompt, timeout_ms, approval| {
 								write_line!(child, approval)
 							}
 							Why => {
-								$transcript = $transcript.concat("why? ".to_utf8())
+								$transcript = $transcript.concat("why deny? ".to_utf8())
 								write_line!(child, "")
 							}
 						}

@@ -11,6 +11,19 @@ View :: [].{
 	accent : Str -> Str
 	accent = Ansi.yellow
 
+	## The dim rail before a line of tool output.
+	rail : Str
+	rail = "${Ansi.dim("│")} "
+
+	## `◌` and a lead in the accent color: a status that is still going on.
+	going : Str -> Str
+	going = |lead| accent("◌ ${lead}")
+
+	## A status line replacing the current line: `◌` and `lead` in the accent
+	## color, then pre-styled `rest`.
+	busy_line : Str, Str -> Str
+	busy_line = |lead, rest| Ansi.clear_line.concat(going(lead)).concat(rest)
+
 	## A message on its own: a blank line before, the end of the line after.
 	## Everything nido prints is spaced this way, the prompt too.
 	block : Str -> Str
@@ -44,22 +57,29 @@ View :: [].{
 					|> Str.join_with("\n")
 			StillDown(seconds) => "${Ansi.clear_line}${waiting_for_server(seconds)}"
 			ServerUp => Ansi.clear_screen
-			Loading(name, seconds) => status_line("loading ${name}… ${seconds.to_str()}s")
+			Loading(name, seconds) =>
+				Ansi.clear_line
+					.concat(going("loading ${name}…"))
+					.concat(Ansi.dim(" ${seconds.to_str()}s"))
 		}
+
+	## The terminal window title, as an OSC sequence: `nido · <model> — <folder>`.
+	window_title : { model : Models.Model, folder : Str } -> Str
+	window_title = |{ model, folder }| Ansi.title("nido · ${model.name} — ${folder}")
 
 	## Name and model (replacing the status line), the folder, then a hint.
 	title : { model : Models.Model, folder : Str } -> Str
 	title = |{ model, folder }|
 		[
-			"${Ansi.clear_line}${heading(model.name)}",
+			"${window_title({ model, folder })}${Ansi.clear_line}${heading(model.name)}",
 			Ansi.dim(folder),
 			"",
 			Ansi.dim("Type a message, or /help for commands."),
 		]
 			|> Str.join_with("\n")
 
-	## Numbered in server order, `•` before the current model. With a current
-	## model, Enter keeps it.
+	## Numbered in server order, `▸` and bold on the current model. With a
+	## current model, Enter keeps it.
 	picker : List(Models.Model), Try(Models.Model, [None]) -> Str
 	picker = |models, current| {
 		name_width = widest(models.map(|m| m.name))
@@ -68,13 +88,19 @@ View :: [].{
 		var $n = 0.U64
 		for m in models {
 			$n = $n + 1
-			marker = if (current.map_ok(|c| c.id) == Ok(m.id)) accent("•") else " "
+			selected = current.map_ok(|c| c.id) == Ok(m.id)
+			marker = if (selected) accent("▸") else " "
+			number = pad_left($n.to_str(), number_width)
+			number_shown = if (selected) Ansi.bold(number) else number
 			name =
 				match status_word(m.status) {
-					Ok(word) => "${pad_right(m.name, name_width)}  ${Ansi.dim(word)}"
-					Err(Unloaded) => m.name
+					Ok(word) => {
+						label = pad_right(m.name, name_width)
+						"${if (selected) Ansi.bold(label) else label}  ${Ansi.dim(word)}"
+					}
+					Err(Unloaded) => if (selected) Ansi.bold(m.name) else m.name
 				}
-			$lines = $lines.append("${marker} ${pad_left($n.to_str(), number_width)}  ${name}")
+			$lines = $lines.append("${marker} ${number_shown}  ${name}")
 		}
 		hint =
 			match current {
@@ -143,7 +169,8 @@ View :: [].{
 		],
 	}
 
-	## A setup question as a numbered list: label, dim note, `•` before the current label.
+	## A setup question as a numbered list: label, dim note, `▸` and bold on the
+	## current label.
 	options : Str, List((Str, Str)), Str -> Str
 	options = |question, items, current| {
 		label_width = widest(items.map(|(label, _)| label))
@@ -151,14 +178,18 @@ View :: [].{
 		var $n = 0.U64
 		for (label, note) in items {
 			$n = $n + 1
-			marker = if (label == current) accent("•") else " "
+			selected = label == current
+			marker = if (selected) accent("▸") else " "
+			number = $n.to_str()
+			number_shown = if (selected) Ansi.bold(number) else number
 			text =
 				if note.is_empty() {
-					label
+					if (selected) Ansi.bold(label) else label
 				} else {
-					"${pad_right(label, label_width)}  ${Ansi.dim(note)}"
+					shown = pad_right(label, label_width)
+					"${if (selected) Ansi.bold(shown) else shown}  ${Ansi.dim(note)}"
 				}
-			$lines = $lines.append("${marker} ${$n.to_str()}  ${text}")
+			$lines = $lines.append("${marker} ${number_shown}  ${text}")
 		}
 		Str.join_with($lines, "\n")
 	}
@@ -307,9 +338,10 @@ waiting_in_setup = |seconds| waiting(seconds, "Ctrl+C to change the URL")
 waiting_for_server : U64 -> Str
 waiting_for_server = |seconds| waiting(seconds, "Ctrl+C to quit")
 
-## `waiting for the server… 12s (Ctrl+C to quit)`.
+## `◌ waiting for the server… 12s (Ctrl+C to quit)`.
 waiting : U64, Str -> Str
-waiting = |seconds, keys| Ansi.dim("waiting for the server… ${seconds.to_str()}s (${keys})")
+waiting = |seconds, keys|
+	"${View.going("waiting for the server…")}${Ansi.dim(" ${seconds.to_str()}s (${keys})")}"
 
 ## Unloaded models get no word.
 status_word : Models.Status -> Try(Str, [Unloaded])
@@ -347,6 +379,12 @@ at_line = |line| "nido.conf, line ${line.to_str()}"
 
 model = |name, state| { id: "id-${name}", name, status: state, context_size: Err(Unknown) }
 
+# Shared
+
+expect View.rail == "${Ansi.dim("│")} "
+
+expect View.busy_line("thinking…", "") == "${Ansi.clear_line}${View.accent("◌ thinking…")}"
+
 # Start-up
 
 expect View.connecting("http://127.0.0.1:9931/v1") == "${Ansi.bold("nido")}${dot}${Ansi.dim("connecting to 127.0.0.1:9931…")}"
@@ -357,15 +395,17 @@ expect host("127.0.0.1:9931/v1") == "127.0.0.1:9931"
 
 expect
 	View.wait_event(ServerDown("http://x/v1"))
-		== "${View.nido}\nNo llama.cpp server at http://x/v1\n${Ansi.dim("Start llama-server, or change url in nido.conf.")}\n${Ansi.dim("waiting for the server… 0s (Ctrl+C to quit)")}"
+		== "${View.nido}\nNo llama.cpp server at http://x/v1\n${Ansi.dim("Start llama-server, or change url in nido.conf.")}\n${View.going("waiting for the server…")}${Ansi.dim(" 0s (Ctrl+C to quit)")}"
 
-expect View.wait_event(StillDown(14)) == "${Ansi.clear_line}${Ansi.dim("waiting for the server… 14s (Ctrl+C to quit)")}"
+expect View.wait_event(StillDown(14)) == "${Ansi.clear_line}${View.going("waiting for the server…")}${Ansi.dim(" 14s (Ctrl+C to quit)")}"
 
-expect View.wait_event(Loading("q", 12)) == "${Ansi.clear_line}${Ansi.dim("loading q… 12s")}"
+expect View.wait_event(Loading("q", 12)) == "${Ansi.clear_line}${View.going("loading q…")}${Ansi.dim(" 12s")}"
+
+expect View.window_title({ model: model("B", Loaded), folder: "C:\\x" }) == Ansi.title("nido · B — C:\\x")
 
 expect
 	View.title({ model: model("B", Loaded), folder: "C:\\x" })
-		== "${Ansi.clear_line}${Ansi.bold("nido")}${dot}B\n${Ansi.dim("C:\\x")}\n\n${Ansi.dim("Type a message, or /help for commands.")}"
+		== "${Ansi.title("nido · B — C:\\x")}${Ansi.clear_line}${Ansi.bold("nido")}${dot}B\n${Ansi.dim("C:\\x")}\n\n${Ansi.dim("Type a message, or /help for commands.")}"
 
 # Picker
 
@@ -375,7 +415,7 @@ expect
 			[
 				"",
 				"  1  lfm       ${Ansi.dim("loaded")}",
-				"${View.accent("•")} 2  qwen3-8b  ${Ansi.dim("loaded")}",
+				"${View.accent("▸")} ${Ansi.bold("2")}  ${Ansi.bold("qwen3-8b")}  ${Ansi.dim("loaded")}",
 				"  3  mini",
 				Ansi.dim("Pick a model by number, or press Enter to keep qwen3-8b."),
 			],
@@ -386,9 +426,9 @@ expect View.picker([model("a", Loading)], Err(None)) == "\n  1  a  ${Ansi.dim("l
 
 # Setup
 
-expect View.options("thinking", [("full", "streamed"), ("collapsed", "one line")], "collapsed") == "\nthinking\n  1  full       ${Ansi.dim("streamed")}\n${View.accent("•")} 2  collapsed  ${Ansi.dim("one line")}"
+expect View.options("thinking", [("full", "streamed"), ("collapsed", "one line")], "collapsed") == "\nthinking\n  1  full       ${Ansi.dim("streamed")}\n${View.accent("▸")} ${Ansi.bold("2")}  ${Ansi.bold("collapsed")}  ${Ansi.dim("one line")}"
 
-expect View.options("statistics", [("yes", ""), ("no", "")], "yes") == "\nstatistics\n${View.accent("•")} 1  yes\n  2  no"
+expect View.options("statistics", [("yes", ""), ("no", "")], "yes") == "\nstatistics\n${View.accent("▸")} ${Ansi.bold("1")}  ${Ansi.bold("yes")}\n  2  no"
 
 expect View.connected("http://h/v1", 1) == "${Ansi.clear_line}${Ansi.dim("Connected to http://h/v1 · 1 model.")}"
 

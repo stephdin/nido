@@ -80,12 +80,13 @@ Repl :: [].{
 				Quit => break
 				Help => Stdout.write!(View.block(View.help))?
 				Model => {
-					$active = switch!($active, save)?
+					$active = switch!($active, save, folder)?
 				}
 				Setup => {
 					changed = Setup.change!($active, save, $display)
 					$active = changed.active
 					$display = changed.display
+					Stdout.write!(View.window_title({ model: $active.model, folder }))?
 				}
 				New => {
 					$conversation = Session.new_conversation!($active, $conversation.permissions)
@@ -133,7 +134,7 @@ ask! = |active, display, conversation, prompt| {
 }
 
 ## `/model`: pick, load, switch. Returns what to use from now on.
-switch! = |active, save| {
+switch! = |active, save, folder| {
 	model =
 		match Picker.pick!(active.ports, Ok(active.model)) {
 			Ok(m) => m
@@ -160,6 +161,7 @@ switch! = |active, save| {
 	match Server.select!(active.ports, model, Start.on_wait!) {
 		Ok(new) => {
 			(save.model!)(new.model.id) ?? {}
+			Stdout.write!(View.window_title({ model: new.model, folder }))?
 			Stdout.line!(View.switched(new.model.name))?
 			Ok(new)
 		}
