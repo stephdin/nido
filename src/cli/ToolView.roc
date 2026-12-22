@@ -113,7 +113,8 @@ doing : Tools.Action -> Str
 doing = |action| {
 	detail =
 		match action {
-			ReadFile(path) | ListDir(path) | RunCommand(path) => path
+			ReadFile(read) => read.path
+			ListDir(path) | RunCommand(path) => path
 			WriteFile(w) => w.path
 			EditFile(e) => e.path
 		}
@@ -198,7 +199,9 @@ min = |a, b| if (a < b) a else b
 
 # Calls run without asking: the note follows on the same line; commands end it at once.
 
-expect ToolView.started(ReadFile("src/main.roc")) == "${View.accent("› reading")} src/main.roc"
+read = |path| ReadFile({ path, start_line: 1, end_line: Err(Unset) })
+
+expect ToolView.started(read("src/main.roc")) == "${View.accent("› reading")} src/main.roc"
 
 expect ToolView.started(ListDir(".")) == "${View.accent("› listing")} ."
 

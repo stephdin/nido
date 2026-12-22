@@ -30,7 +30,7 @@ Tools :: [].{
 
 	## A checked tool call, ready to run.
 	Action : [
-		ReadFile(Str),
+		ReadFile(ReadFile.Read),
 		ListDir(Str),
 		WriteFile(WriteFile.Write),
 		EditFile(EditFile.Edit),
@@ -79,7 +79,7 @@ Tools :: [].{
 	prepare! : Files, Chat.ToolCall => Try(Action, Str)
 	prepare! = |files, call|
 		match call.name {
-			"read_file" => ReadFile.parse(call.arguments).map_ok(|path| ReadFile(path))
+			"read_file" => ReadFile.parse(call.arguments).map_ok(|read| ReadFile(read))
 			"list_dir" => ListDir.parse(call.arguments).map_ok(|path| ListDir(path))
 			"write_file" => {
 				args = WriteFile.parse(call.arguments)?
@@ -101,9 +101,9 @@ Tools :: [].{
 	perform! : Files, Shell, Action, (CommandEvent => {}) => Try(Done, [Stopped(Str)])
 	perform! = |files, shell, action, on_command!|
 		match action {
-			ReadFile(path) => {
-				outcome = (files.read_file!)(path)
-				Ok({ result: ReadFile.result(path, outcome), note: ReadFile.note(outcome) })
+			ReadFile(read) => {
+				outcome = (files.read_file!)(read.path)
+				Ok({ result: ReadFile.result(read, outcome), note: ReadFile.note(read, outcome) })
 			}
 			ListDir(path) => {
 				outcome = (files.list_dir!)(path)

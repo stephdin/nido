@@ -1,122 +1,246 @@
-# Plan: write_file, edit_file, run_command and approval
+# Plan: tool improvements
 
-The tools that change things, and how you approve them. Steps 1 to 4 are done. Left: the later ideas below (read before edit, output limit, finer rules for `run_command`). The flow is the uncertain part, so build it first with one tool and try it for real.
+The first tool plan is done: `write_file`, `edit_file`, `run_command` and approval
+work. This plan improves the existing five tools (`read_file`, `list_dir`,
+`write_file`, `edit_file`, `run_command`) and adds the few more a coding agent
+needs (`grep`, `find_path`, `delete_path`, `move_path`).
 
-## One tool call
+The shapes follow the agent tools running in Zed (the ones this session uses),
+simplified where nido's pure Roc core, approval flow or small local models make
+it better. Read `docs/architecture.md` and `docs/behavior.md` before changing what
+the model or user sees; each step updates their strings.
 
-1. **The model asks for a tool call.** If its tool is set to `allow`, it just runs (the default for `read_file` and `list_dir`). If it is set to `deny`, it never gets here (see Settings).
-2. **While the call streams in,** the status line shows the tool and the size of its arguments so far: `writing a tool call · write_file · 3.2 kB`. A long `write_file` would otherwise look like a hang behind `thinking…`.
-3. **nido checks the call before asking.** It parses the arguments, checks the path and reads the file. A call that can't work (bad JSON, path not allowed, `old_text` not found) goes back to the model as an error, without a question. You only see calls that would work.
-4. **nido shows what would happen** (instead of the usual `› reading …` line):
-   ```
-   › write src/hello.roc  (new file, 12 lines)
-       1  app [main!] { pf: platform "…" }
-       2
-       3  main! = |_| Stdout.line!("hi")
-       …
-   › edit src/cli/View.roc
-     - prompt = "${accent("›")} "
-     + prompt = "${accent(">")} "
-   › run  roc test src/main.roc
-   ```
-5. **One short question:**
-   ```
-   allow?  y yes · n no · a always (this session)
-   ```
-   Anything else, an empty line included, asks again, so a stray Enter never approves.
-6. **A denial gets a reason.** After `n`, nido asks `why? (Enter to skip)` and sends the reason to the model, e.g. "The user denied this: use the tests folder instead." A denial then steers instead of ending in a dead end. Without a reason the result is "The user denied this. Don't try it again; ask the user what to do instead." (a bare "The user denied this." made a 1.7B model retry as if the tool had failed).
-7. **Ctrl+C at the question** stops the call and ends the turn as `Interrupted`, like Ctrl+C during an answer (dim `Interrupted.`).
+## Principles
 
-## Several calls in one reply
+- **Keep the house shape.** One module per tool in `agent/tools/` (`tool`,
+  `parse`, `result`, `note`), `Tools.Action`, `prepare!`/`perform!`, permissions,
+  preview/approval, path checks. `Tools.all` and `/tools` pick up new tools; a
+  denied tool stays out of the definitions.
+- **A tool, one job.** Small flat schemas with optional fields; read-only tools
+  default to `allow`, changing tools to `ask`. Prefer a new tool to a
+  multi-purpose flag.
+- **Every result is bounded.** A read, listing, search or command result has a
+  hard cap and says exactly what was cut and how to get the rest. No tool may
+  grow with file or command size.
+- **Tolerant parsing.** Clamp bad ranges and accept numbers as strings where a
+  small model may quote them; never fail a call over a recoverable off-by-one.
+- **Exact text for edits.** `read_file` stays unnumbered text (unlike Zed's
+  `cat -n` line numbering): `edit_file` asks for `old_text` copied from it, and
+  small models copy line numbers into `old_text`. Line numbers appear in search
+  results, previews and notes instead.
+- **Paths stay inside the project.** New tools use `Tool.check_path` /
+  `Tool.check_writable`; `.git/` and `nido.conf` stay protected for changes;
+  never allow deleting or moving the project root.
+- **Small is fine.** Skip `diagnostics`, `fetch`, web search, skills and
+  subagents; skip `create_directory` (`write_file` creates folders), `copy_path`
+  and renaming `list_dir`/`run_command` for now. Open items are below.
 
-Each call that needs asking gets its own preview and question, in order. Every call gets a tool result in the history, run or not (the chat template expects one per call id).
+## Existing tools
 
-- **After `n`,** the remaining calls are skipped: "Not run: the user denied an earlier call." They usually depend on the denied one, and the reason changes the model's plan anyway. Each shows as a dim `› skipped edit b.roc` line.
-- **After Ctrl+C,** the current call gets "The user stopped this.", the remaining ones "Not run", and the turn ends.
+### `read_file`
 
-## Decisions
+- Arguments become `{ path, start_line?, end_line? }`, 1-based and inclusive,
+  like Zed's tool. Both bounds accept a JSON number or numeric string.
+- Defaults and clamping: `start_line` defaults to 1 and is clamped to `>= 1` (a
+  `0` becomes 1); `end_line` defaults to the end of the file and is clamped to
+  `>= start_line` and to the last line, so `end < start` still returns one line.
+  `start_line` past EOF returns a sentence: `File X has N lines. start_line M is
+past the end.`
+- One call returns at most `max_lines` (300) lines, `max_line_chars` (2000)
+  characters per line, and `max_chars` (~32,000) characters in total, whichever
+  comes first, stopping at a line boundary. Longer files are read in pages with
+  `start_line`; no symbol outline in v1 (Roc has no parser here; ranges and
+  search cover it).
+- Page cut: the result ends with a bracketed note:
 
-- **"Always" lasts for this session,** for that tool, and isn't saved. `/new` resets it; `/model` and `/setup` keep it. Saved rules come from the settings (below), so nothing sticks by accident. Finer rules for `run_command` ("always `roc test`") can come later.
-- **Line input first.** `y`, `n` or `a` plus Enter work with `Stdin.line!` today. Single keys with raw mode (`Tty.enable_raw_mode!`, roc-ansi's `parse_raw_stdin`) can come later without changing the flow; Enter as "yes" could be reconsidered then.
-- **Previews:**
-  - `write_file`: the first ~10 lines, plus "(new file)" or "(replaces 40 lines)".
-  - `edit_file`: the old and new text as `-` / `+` lines.
-  - `run_command`: the command and the folder it runs in.
-- **Cut-off arguments.** If the model hits its output limit inside a tool call, the JSON is incomplete. The result says: "The arguments were cut off. Write large files in smaller parts."
-- **Where change tools may write:** inside the project (`PathArg.check`), but never into `.git/` or `nido.conf` ("Path not allowed: nido.conf is nido's own configuration."). Otherwise the model could change its own `url` or `approval.*` rules. Reading them stays allowed. Missing folders are created (`Path.create_all!`).
-- **Line endings.** `edit_file` matches with `\r\n` read as `\n`, then writes the file back in its own style; the new text gets the file's line endings too. `write_file` keeps an existing file's style; new files get `\n`. Models rarely send `\r`, so exact bytes would fail on every multi-line edit of a CRLF file. Whitespace stays exact: a loose match could hit the wrong spot.
-- **Later idea:** refuse to overwrite or edit a file the model hasn't read in this conversation (as Claude Code does). Not needed while every change is previewed; worth it once `allow` exists (step 4 of Order).
+  ```
+  [Lines 301–600 of 1240. Read more with start_line: 601.]
+  ```
 
-## Settings (part of /setup)
+  Raw content stays exact above the note. A requested range larger than the page
+  is clamped the same way. A last page shows no note.
 
-Every tool has one of three settings, including the read-only ones:
+- Long lines: a line over `max_line_chars` is cut at that many Unicode
+  characters and ends with `... (line truncated to 2000 chars)`, like Zed. The
+  description tells the model the marker is not file text, and to use
+  `run_command` or `grep` (once it exists) for the full line. Count characters,
+  not bytes.
+- Line endings stay the file's: CRLF counts as one line break and is returned as
+  it is, so copying `old_text` still works. A final newline doesn't add a line.
+- Note for the user: `12 lines`, or `lines 301–600 of 1240` when paged (`note`
+  stays the few-words status after `› reading`).
+- The port stays `read_file! : Str => ...` returning the whole file; slicing and
+  counting are pure in `ReadFile` and tested with `expect`s.
 
-- `allow`: runs without asking.
-- `ask`: the flow above.
-- `deny`: never runs. Leave the tool out of the tool definitions sent to the model, so a small model doesn't try it at all. If it calls the tool anyway, the result is "This tool is turned off."
+### `list_dir`
 
-Defaults: `allow` for `read_file` and `list_dir`, `ask` for `write_file`, `edit_file` and `run_command`. Stored in `nido.conf`:
+- Sort entries before printing: folders first, then files, each alphabetically
+  (case-insensitive), so repeated calls and tests are stable.
+- Add optional `offset` (0-based, default 0) to page listings of more than
+  `max_entries` (200): `[Showing entries 1–200 of 850. Use offset: 200.]`.
+  Out-of-range offsets get a sentence with the total. Empty, not-a-directory and
+  not-found results stay as they are.
+- Same tool name and config key (`tools.list_dir`).
+
+### `write_file`
+
+- No schema change. It already creates folders, protects `.git/` and
+  `nido.conf`, keeps line endings and previews the first 10 lines.
+
+### `edit_file`
+
+- No schema change in this plan: exact `old_text`/`new_text`, `replace_all`, CRLF
+  matching, the one-match rule and the line-numbered preview. One edit per call
+  stays easier for small models than Zed's edit lists; add multiple edits only
+  if real use asks for it.
+
+### `run_command`
+
+- Bound memory in `adapters/Shell.roc`: keep a head (`head_bytes`, ~64 KiB) and a
+  tail (`tail_bytes`, ~256 KiB) and count what is dropped between them, instead
+  of `$bytes.concat` on every piece forever. Progress and the final result carry
+  only that window; this also stops the per-second `Str.from_utf8_lossy` of an
+  ever-growing buffer.
+- `Tools.Shell.run!` / `RunCommand.Outcome` carry the kept head, kept tail and
+  dropped byte count; `RunCommand` stays pure and renders `[… N bytes cut …]`
+  before its existing line cut (first 20, last 80 lines for the model). The user
+  still sees the last 5 lines and the exit code.
+- Keep shell detection, empty stdin, one tick per second, Ctrl+C killing the
+  process tree, and the 10-minute safety timeout. The timeout stays a constant
+  for now (a setting and per-command rules are later, below).
+
+## New tools
+
+### `grep` (read-only, default `allow`)
+
+- Arguments: `{ pattern, path?, include?, offset? }`.
+  - `pattern`: literal text to find, case-sensitive. No regex in v1 (Roc has no
+    regex builtin; an `rg`-backed fast path can come later without changing the
+    schema).
+  - `path`: folder or file to search, inside the project; default `.`.
+  - `include`: optional glob over project paths, like `*.roc` or
+    `src/**/*.roc`.
+  - `offset`: 0-based match to start at, default 0.
+- Search every UTF-8 text file under `path`, skipping `.git/`, unreadable/binary
+  files and symlinks that resolve outside the project. Match line by line; one
+  result per matching line: `path:line: text` with 1-based line numbers, like
+  the roadmap asked. Long matching lines are cut like `read_file`.
+- Return at most 50 matches per call. If there are more: `[Showing matches 1–50
+of 312. Use offset: 50.]`; a narrower `path`/`include` gets the rest. No
+  context lines or syntax-aware ancestors in v1.
+- Pure matching in `Grep`; it gets a list of file paths from `Tools.Files` (new
+  recursive `walk!` port) and reads them through `read_file!`. Tests build small
+  fake trees of paths and contents, with no filesystem.
+
+### `find_path` (read-only, default `allow`)
+
+- Arguments: `{ pattern, offset? }`. `pattern` is a glob over project paths
+  relative to the root, matching what Zed's `find_path` takes: `**/*.roc`,
+  `src/**/*.roc`, `*`, `?`. Returns file paths only (use `list_dir` for
+  folders), sorted alphabetically.
+- At most 50 paths per call, with `offset` and the same more-note as `grep`.
+- Reuses the `walk!` port and a small pure `Glob` module shared with `grep`;
+  glob edge cases (`**` matches zero or more folders, `*` does not cross `/`,
+  `?` is one character) have `expect`s.
+
+### `delete_path` (default `ask`)
+
+- Arguments: `{ path }`. Deletes a file, or a folder and everything under it.
+  `prepare!` checks the path (not the project root, not `.git/`/`nido.conf`),
+  confirms it exists and counts what is there; the preview shows:
+
+  ```
+  › delete src/old.roc  (40 lines)
+  › delete src/old/  (12 files, 3 folders)
+  ```
+
+  The normal approval question follows; the model result says what was deleted
+  (`Deleted src/old.roc.` or counts).
+
+- Files port gains `delete!`; the adapter refuses anything resolving outside the
+  project.
+
+### `move_path` (default `ask`)
+
+- Arguments: `{ from, to }`. Moves or renames a file or folder; both paths checked
+  writable, `from` must exist, `to` must not exist (no silent overwrite), the
+  project root is refused, a folder can't move inside itself, and missing
+  destination folders are created. Preview: `› move src/a.roc → src/b.roc`.
+  Result: `Moved src/a.roc to src/b.roc.`.
+- Files port gains `move!` (the adapter checks both sides inside the project).
+
+## Safety later
+
+- **Read before change** (old open item; do after the tools above).
+  `Conversation` remembers paths read with `read_file`, threaded like `allowed`
+  through `Agent.Turn`/`Session`. `edit_file` and `write_file` replacing an
+  existing file require the path to have been read in this conversation; new
+  files don't. A range read counts. Missing: `Read X before changing it.` `/new`
+  clears the list; `/tools` keeps it. Delete and move already default to `ask`
+  and show previews.
+- **Output and settings follow-ups:** optional `head_lines`/`tail_lines` on
+  `run_command` (Zed's terminal tool has them), a timeout setting, and finer
+  rules like "always allow `roc test`". Not in v1.
+
+## Settings
+
+`/tools` iterates `Tools.all`, so new tools appear automatically. Add defaults and
+template keys in `config/default.conf`:
 
 ```
-approval.read_file = allow
-approval.list_dir = allow
-approval.write_file = ask
-approval.edit_file = ask
-approval.run_command = ask
+tools.grep = allow
+tools.find_path = allow
+tools.delete_path = ask
+tools.move_path = ask
 ```
 
-`/setup` (`cli/Setup.roc`) asks for these, as numbered lists like the other settings. Until then everything uses the defaults.
-
-Open (decide when step 4 comes; trying steps 1–3 may change the answers):
-
-- **How `/setup` asks for five tools.** Five more lists on every `/setup` gets tedious. Maybe one approval screen listing the tools with their setting, where you pick one to change.
-- **`deny` and the system prompt.** A turned-off tool must also vanish from the prompt (e.g. no "Commands run in bash" without `run_command`), or a small model tries it anyway.
-- **`allow` for `run_command`:** offered, for whoever wants to run unasked; the default stays `ask`. Say plainly what it means (in `/setup`, e.g. "any command runs without asking"): a shell can change any file (`echo x > nido.conf`, `sed -i`, a script), so the path rules of the file tools are guardrails against accidents, not security; the approval question is the only boundary. A real fix would be an OS sandbox (a custom platform, see the decisions in docs/architecture.md). Finer rules ("always `roc test`") may come later.
-- **A `timeout` setting** for `run_command` (see The tools).
+Existing `nido.conf` files keep working (missing keys get each tool's default);
+tests in `Config` cover the new words. Read-only search tools default `allow`
+like `read_file`/`list_dir`; change tools default `ask`. A `deny` tool stays out
+of the definitions as today.
 
 ## Architecture
 
-- **Two steps per change tool,** in `Tools`:
-  ```
-  prepare! : Files, ToolCall => [Invalid(Str), Ready(Action)]   # parse, check the path, read the file
-  perform! : Files, Action => Str                               # write, then the result text
-  ```
-  `Action` is plain data, e.g. `Write({ path, content, existing : [New, Replaces(U64)] })`. `Invalid` becomes the tool result at once. Read-only tools keep `Tools.run!`. The file may change between the two steps; ignored in a single-user CLI.
-- **New port `approve!`** in `Session.Ports`:
-  ```
-  approve! : Action => [Allow, AllowAlways, Deny(Str), Stop]
-  ```
-  The CLI prints `View.preview(action)`, reads `y` / `n` / `a`, asks `why?` after `n` (`""` if skipped) and maps Ctrl+C to `Stop`. It decides nothing; `Agent` builds the result text for the model.
-- **The decision is pure.** `Agent` decides whether a call needs asking (`needs_asking(tool, allowed)`, later with the tool's setting), then calls `approve!` before `perform!`.
-- **"Always" is threaded through.** `allowed` is a list of tool names. `Session.ask!` takes it and returns it updated; `Repl` keeps it in a `var` next to `$messages`. (Closures can't keep state in Roc.)
-- **Previews and the streaming status line are View/ChatView text,** pure and tested. The status line reads `Reply.tool_calls` from the `Streamed` event; no new event needed.
-- **Denied and skipped calls still get a tool result** (the voice in docs/architecture.md: never empty).
-- **Each tool is its own module** in `agent/tools/` (`definition`, `parse`, `result`), as docs/architecture.md describes.
-- **`Tools.definitions`** takes the settings, so it can leave denied tools out.
-- **Protected paths** (`.git/`, `nido.conf`) are a short list in `PathArg`, checked only by the change tools.
-
-## The tools
-
-- **`write_file`** `{ path, content }`: creates or replaces a file. Same path rules as today (`PathArg`), plus the protected paths. Creates missing folders. Port: `Path.write_utf8!`.
-- **`edit_file`** `{ path, old_text, new_text, replace_all? }`: replaces text that must occur exactly once, or every occurrence with `replace_all: true` (default `false`; `Str.replace_each`). Without the flag, a rename would need one edit per place, each with unique surrounding lines, or a `write_file` whose preview hides the change. Errors for the model, all before asking:
-  - not found: "old_text was not found. Copy it exactly from read_file, including indentation."
-  - found several times: "old_text was found 5 times. Add surrounding lines to pick one, or set replace_all to replace all 5."
-  - empty `old_text`: "old_text is empty. Use write_file to create a file."
-  - `old_text` == `new_text`: "old_text and new_text are the same; nothing to change."
-
-  The preview starts with the line of the first match, clickable in VS Code: `› edit src/cli/View.roc:58`; with `replace_all` also the count: `(5 places)`.
-- **`run_command`** `{ command }`: started with `Cmd` `spawn!`, stdout and stderr in one pipe (`MergeWithStdout`, keeps the order). A failing command is useful output, not an error.
-  - **Live progress:** `child.read!(Duration.seconds(1))` returns output or a timeout, so there is a tick every second (like the loop in `Session.select!`). The status line shows the elapsed time and the latest output line: `running · 47s · Compiling src/main.roc…`. You judge whether it's stuck.
-  - **Stopping:** Ctrl+C is the real stop; nido kills the child itself (a spawned child isn't killed automatically). A safety timeout of 10 minutes, for when nobody watches (once `allow` exists): "Stopped after 10 minutes. Don't start servers or watchers; run commands that finish." The model can't set it; maybe a `nido.conf` setting with step 4. Try it and adapt.
-  - **Input:** stdin is `Null`, so a command waiting for input (an editor, a y/n question) fails at once instead of hanging.
-  - **Result for the model:** the exit code first ("Exit code 1."), then the output. Long output keeps the first ~20 and last ~80 lines with `[… 412 lines cut …]` between: for commands the end matters most (summary, last error).
-  - **What you see after it ends:** the last ~5 lines dimmed, plus the exit code if it isn't 0.
-  - **Shell:** `Cmd` runs programs without a shell, so nido wraps the command: `bash -c` if bash is on PATH (Git Bash on Windows, `sh -c` elsewhere), else `cmd /c` on Windows. Models write bash best; `cmd` lacks `ls`, `grep`, `cat`. Detected once at start-up in an adapter (e.g. `bash --version`), passed in through the port; not a setting.
-  - **The model knows the shell:** one line in the system prompt, e.g. "Commands run in bash on Windows." (an early piece of roadmap item 4).
+- New tool modules in `src/agent/tools/`: `Grep.roc`, `FindPath.roc`,
+  `DeletePath.roc`, `MovePath.roc`, each exporting `tool`/`parse`/`result`/`note`
+  (change tools also `prepare`/state and `ToolView.preview`), with pure tests.
+  `Glob.roc` holds the shared glob matcher.
+- `Tools.Action` gains `Grep`, `FindPath`, `DeletePath`, `MovePath` cases, each
+  handled in `Tools.prepare!`, `perform!` and `spec`; `Tools.summary` handles
+  `from`/`to`; `ToolView.doing`/`preview`/`started`/`finished` get their lines.
+- `Tools.Files` grows `walk!`, `delete!` and `move!`; `adapters/Files.roc`
+  implements them with `Path` and the existing `inside!` checks.
+- `Tools.Shell` returns bounded head/tail plus dropped bytes;
+  `adapters/Shell.roc` implements the bounded buffer; `RunCommand.Outcome` and
+  `ToolView.ended` follow.
+- `ReadFile` and `ListDir` stay pure over the current port/text;
+  `Tool.check_writable` gains a project-root refusal used by the file tools.
+- Each step updates `docs/behavior.md` string by string,
+  `config/default.conf`/`Config` tests, and `Tools`/module `expect`s. `task fmt`,
+  `task check` and `task test` must pass.
 
 ## Order
 
-1. ~~`write_file` with `y` / `n` only, every call asked, no settings. Includes check-before-ask, the preview and the streaming status line. Try the flow.~~ Done. Tried with a 1.7B model: after "The user denied this." it retried and looked around, as if the tool had failed.
-2. ~~`a` (always this session), the denial reason and skipping the rest after a denial.~~ Done. The 1.7B model got the reason but ignored it.
-3. ~~`edit_file` and `run_command`, reusing the flow.~~ Done. Differences from the plan: on Windows only Git for Windows' bash at its install paths is used, not `bash` on PATH (which may be WSL's); the preview of a command doesn't show the folder (always the project). Not yet handled: output is kept in memory without a limit (a command printing endlessly runs until Ctrl+C or the timeout).
-4. ~~Saved `allow` / `ask` / `deny` per tool with `/setup`.~~ Done, as its own command `/tools` (first `/permissions`; `/tools` is shorter and can later also turn tools on or configure them), each tool in turn; keys `tools.<tool>`, and `statistics` / `thinking` became `display.statistics` / `display.thinking`. Changes apply from the next message and keep the conversation (the system prompt and tool list are rebuilt; the server reads the conversation again once). The timeout stays in the code.
+1. `read_file`: ranges, clamping, pagination, long-line cap, continuation notes,
+   tests and behavior docs.
+2. `list_dir` sorting + `offset`; `run_command` bounded output buffer (adapter +
+   `RunCommand` + `ToolView`). Both close existing unbounded results.
+3. Search: `Tools.Files.walk!`, `Glob`, `find_path`, `grep`, default permissions,
+   behavior/config docs.
+4. `delete_path`, `move_path`: Files port, previews, approval, behavior/config
+   docs.
+5. Read-before-change guard in `Session`/`Agent`.
+
+## Open / later
+
+- `copy_path` (text copies are `write_file`; binary/folder copies only if needed)
+  and `create_directory` (`write_file` already creates parents).
+- Symbol outline for large files (needs language parsing; ranges and search
+  first).
+- Regex search or `rg` when installed, `grep` context lines; tuning `read_file`
+  limits after trying with a 1.7B model.
+- `run_command` timeout setting, per-command approval rules, optional
+  `head_lines`/`tail_lines`.
+- `edit_file` multiple edits per call if real use shows one is too slow.
+- `diagnostics` (needs a language server; `run_command` runs the compiler),
+  images, web tools, skills and subagents are not part of this plan.

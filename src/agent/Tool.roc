@@ -29,6 +29,10 @@ Tool :: [].{
 	boolean : Str -> { type : Str, description : Str }
 	boolean = |description| { type: "boolean", description }
 
+	## A whole-number parameter.
+	integer : Str -> { type : Str, description : Str }
+	integer = |description| { type: "integer", description }
+
 	## The path parameter of the file tools.
 	file_path : { type : Str, description : Str }
 	file_path = string("File path relative to the project root.")
@@ -110,6 +114,8 @@ expect Tool.path_in("{\"file\":\"a.roc\"}") == Ok("")
 expect Tool.path_in("not json").is_err()
 
 expect Tool.check_path(" src\\cli\\View.roc ") == Ok("src/cli/View.roc")
+
+expect Tool.integer("How many.") == { type: "integer", description: "How many." }
 
 expect Tool.shorten("abcdef", 3) == "abc…"
 
