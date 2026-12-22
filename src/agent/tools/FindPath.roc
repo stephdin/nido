@@ -1,5 +1,5 @@
+import ../Glob
 import ../Tool
-import ./Glob
 
 ## The `find_path` tool: its entry in `Tools.all`, the argument check and the
 ## matching file paths for the model.

@@ -1,5 +1,5 @@
+import ../Glob
 import ../Tool
-import ./Glob
 import ./ReadFile
 
 ## The `grep` tool: its entry in `Tools.all`, the argument check, the path
