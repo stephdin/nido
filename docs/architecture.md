@@ -110,7 +110,7 @@ One word per idea, in code, comments and docs.
 
 | Word | Means | Lives in |
 |---|---|---|
-| `Conversation` | the history, "always" tools, start time, permissions | `Session` |
+| `Conversation` | the history, "always" tools, read paths, start time, permissions | `Session` |
 | `Turn` | one prompt through to its final answer | `Agent` |
 | `Step` | one model call inside a turn; never "round" | `Agent` |
 | `Call` | one tool call the model asked for | `llm/Chat` |

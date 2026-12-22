@@ -57,8 +57,13 @@ Tools :: [].{
 	## What the user answers to an action that needs approval. `Stop`: Ctrl+C.
 	Approval : [Allow, AllowAlways, Deny(Str), Stop]
 
-	## A performed action: the result for the model and the note for the user.
-	Done : { result : Str, note : Str }
+	## A performed action: the result for the model, the note for the user, and
+	## the path if it was a successful `read_file`.
+	Done : {
+		result : Str,
+		note : Str,
+		read : Try(Str, [NotRead]),
+	}
 
 	## Every tool, in the order nido shows them.
 	all : List(Tool.Spec)
@@ -102,21 +107,30 @@ Tools :: [].{
 	}
 
 	## Check a call before it runs (or is shown for approval); a write or edit
-	## reads the file first. `Err` holds the message for the model.
-	prepare! : Files, Chat.ToolCall => Try(Action, Str)
-	prepare! = |files, call|
+	## reads the file first, and changing an existing file needs a read path.
+	## `Err` holds the message for the model.
+	prepare! : Files, Chat.ToolCall, List(Str) => Try(Action, Str)
+	prepare! = |files, call, read|
 		match call.name {
-			"read_file" => ReadFile.parse(call.arguments).map_ok(|read| ReadFile(read))
+			"read_file" => ReadFile.parse(call.arguments).map_ok(|parsed| ReadFile(parsed))
 			"list_dir" => ListDir.parse(call.arguments).map_ok(|listing| ListDir(listing))
 			"grep" => Grep.parse(call.arguments).map_ok(|query| Grep(query))
 			"find_path" => FindPath.parse(call.arguments).map_ok(|query| FindPath(query))
 			"write_file" => {
 				args = WriteFile.parse(call.arguments)?
-				WriteFile.prepare(args, (files.read_file!)(args.path)).map_ok(|w| WriteFile(w))
+				outcome = (files.read_file!)(args.path)
+				prepared = WriteFile.prepare(args, outcome)?
+				match prepared.existing {
+					New => Ok(WriteFile(prepared))
+					Replaces(_) =>
+						read_before_change(read, args.path).map_ok(|_| WriteFile(prepared))
+				}
 			}
 			"edit_file" => {
 				args = EditFile.parse(call.arguments)?
-				EditFile.prepare(args, (files.read_file!)(args.path)).map_ok(|e| EditFile(e))
+				outcome = (files.read_file!)(args.path)
+				edit = EditFile.prepare(args, outcome)?
+				read_before_change(read, args.path).map_ok(|_| EditFile(edit))
 			}
 			"delete_path" => {
 				checked = DeletePath.parse(call.arguments)?
@@ -159,11 +173,24 @@ Tools :: [].{
 		match action {
 			ReadFile(read) => {
 				outcome = (files.read_file!)(read.path)
-				Ok({ result: ReadFile.result(read, outcome), note: ReadFile.note(read, outcome) })
+				read_path =
+					match outcome {
+						Ok(_) => Ok(read.path)
+						Err(_) => Err(NotRead)
+					}
+				Ok({
+					result: ReadFile.result(read, outcome),
+					note: ReadFile.note(read, outcome),
+					read: read_path,
+				})
 			}
 			ListDir(listing) => {
 				outcome = (files.list_dir!)(listing.path)
-				Ok({ result: ListDir.result(listing, outcome), note: ListDir.note(outcome) })
+				Ok({
+					result: ListDir.result(listing, outcome),
+					note: ListDir.note(outcome),
+					read: Err(NotRead),
+				})
 			}
 			Grep(query) => {
 				outcome =
@@ -178,31 +205,47 @@ Tools :: [].{
 							Ok($state)
 						}
 					}
-				Ok({ result: Grep.result(query, outcome), note: Grep.note(query, outcome) })
+				Ok({
+					result: Grep.result(query, outcome),
+					note: Grep.note(query, outcome),
+					read: Err(NotRead),
+				})
 			}
 			FindPath(query) => {
 				outcome = (files.walk!)(".")
-				Ok({ result: FindPath.result(query, outcome), note: FindPath.note(query, outcome) })
+				Ok({
+					result: FindPath.result(query, outcome),
+					note: FindPath.note(query, outcome),
+					read: Err(NotRead),
+				})
 			}
 			WriteFile(w) => {
 				outcome = (files.write_file!)(w.path, WriteFile.text(w))
-				Ok({ result: WriteFile.result(w, outcome), note: WriteFile.note(w, outcome) })
+				Ok({
+					result: WriteFile.result(w, outcome),
+					note: WriteFile.note(w, outcome),
+					read: Err(NotRead),
+				})
 			}
 			EditFile(e) => {
 				outcome = (files.write_file!)(e.path, e.text)
-				Ok({ result: EditFile.result(e, outcome), note: EditFile.note(e, outcome) })
+				Ok({
+					result: EditFile.result(e, outcome),
+					note: EditFile.note(e, outcome),
+					read: Err(NotRead),
+				})
 			}
 			DeletePath(deletion) => {
 				outcome = (files.delete!)(deletion.path)
 				result = DeletePath.result(deletion, outcome)
 				note = DeletePath.note(deletion, outcome)
-				Ok({ result, note })
+				Ok({ result, note, read: Err(NotRead) })
 			}
 			MovePath(move) => {
 				outcome = (files.move!)(move.from, move.to)
 				result = MovePath.result(move, outcome)
 				note = MovePath.note(move, outcome)
-				Ok({ result, note })
+				Ok({ result, note, read: Err(NotRead) })
 			}
 			RunCommand(command) => {
 				on_progress! = |progress| on_command!(Progress(progress))
@@ -211,7 +254,7 @@ Tools :: [].{
 				result = RunCommand.result(outcome)
 				match outcome {
 					Err(Stopped(_)) => Err(Stopped(result))
-					_ => Ok({ result, note: "" })
+					_ => Ok({ result, note: "", read: Err(NotRead) })
 				}
 			}
 		}
@@ -268,6 +311,27 @@ Tools :: [].{
 	}
 }
 
+## The path with `/`, no empty or `.` segments, for comparing read paths.
+path_key : Str -> Str
+path_key = |path| {
+	segments =
+		Str.split_on(Str.replace_each(path, "\\", "/"), "/")
+			.keep_if(|segment| segment != "" and segment != ".")
+	Str.join_with(segments, "/")
+}
+
+## Refuse a change to a file the model hasn't read in this conversation.
+read_before_change : List(Str), Str -> Try({}, Str)
+read_before_change = |read, path| {
+	key = path_key(path)
+	seen = !read.keep_if(|seen_path| path_key(seen_path) == key).is_empty()
+	if seen {
+		Ok({})
+	} else {
+		Err("Read ${path} before changing it.")
+	}
+}
+
 ## Raw arguments can hold a whole file.
 shortened : Str -> Str
 shortened = |text| {
@@ -285,6 +349,16 @@ shortened = |text| {
 # Tests
 
 call = |name, arguments| { id: "c1", name, arguments }
+
+expect path_key("./src/a.roc") == "src/a.roc"
+
+expect path_key("src\\a.roc") == "src/a.roc"
+
+expect read_before_change(["src/a.roc"], "src/a.roc") == Ok({})
+
+expect read_before_change([], "src/a.roc") == Err("Read src/a.roc before changing it.")
+
+expect read_before_change(["src/a.roc"], "./src/a.roc") == Ok({})
 
 # Every tool set to `permission`.
 all_set = |permission| Tools.all.map(|tool| { tool: tool.name, permission })

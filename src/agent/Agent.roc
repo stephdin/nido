@@ -16,7 +16,7 @@ Agent :: [].{
 	## `on_tool!` reports what happened to each call.
 	Ports : {
 		complete! : List(Chat.Message), Str => Try(Llm.Completed, Llm.StreamErr),
-		prepare! : Chat.ToolCall => Try(Tools.Action, Str),
+		prepare! : Chat.ToolCall, List(Str) => Try(Tools.Action, Str),
 		approve! : Tools.Action => Tools.Approval,
 		perform! : Tools.Action => Try(Tools.Done, [Stopped(Str)]),
 		on_tool! : ToolEvent => {},
@@ -31,12 +31,13 @@ Agent :: [].{
 		Skipped(Chat.ToolCall),
 	]
 
-	## A turn so far: the history, the timings of each step, and the tools the
-	## user said "always" to.
+	## A turn so far: the history, the timings of each step, the tools the
+	## user said "always" to, and the paths read so far.
 	Turn : {
 		history : List(Chat.Message),
 		timings : List(Try(Chat.Timings, [NoTimings])),
 		allowed : List(Str),
+		read : List(Str),
 	}
 
 	## `GaveUp`: past the step limit. `Interrupted`: Ctrl+C, also at an approval question.
@@ -65,9 +66,9 @@ Agent :: [].{
 					return Ok({ turn: $turn, ending: Answered })
 				}
 				RunTools(calls) => {
-					ran = run_tools!(ports, permissions, $turn.allowed, calls)
+					ran = run_tools!(ports, permissions, $turn.allowed, $turn.read, calls)
 					$turn = added($turn, ran.messages)
-					$turn = { ..$turn, allowed: ran.allowed }
+					$turn = { ..$turn, allowed: ran.allowed, read: ran.read }
 					if ran.stopped {
 						return Ok({ turn: $turn, ending: Interrupted })
 					}
@@ -89,30 +90,33 @@ added : Turn, List(Chat.Message) -> Turn
 added = |turn, messages| { ..turn, history: turn.history.concat(messages) }
 
 ## The calls of one step, handled in order: what they add to the history, the
-## tools allowed from now on, and whether Ctrl+C ended the turn.
+## tools allowed from now on, the paths read, and whether Ctrl+C ended the turn.
 Ran : {
 	messages : List(Chat.Message),
 	allowed : List(Str),
+	read : List(Str),
 	stopped : Bool,
 }
 
-run_tools! : Ports, Tools.Permissions, List(Str), Calls => Ran
-run_tools! = |ports, permissions, allowed, calls| {
+run_tools! : Ports, Tools.Permissions, List(Str), List(Str), Calls => Ran
+run_tools! = |ports, permissions, allowed, read, calls| {
 	# After a denial or Ctrl+C, the remaining calls are not run.
 	var $messages = []
 	var $allowed = allowed
+	var $read = read
 	var $state = Running
 	for call in calls {
 		handled =
 			match $state {
-				Running => handle!(ports, permissions, $allowed, call)
+				Running => handle!(ports, permissions, $allowed, $read, call)
 				AfterDenial => {
 					(ports.on_tool!)(Skipped(call))
-					{ content: not_run_denied, next: Denied }
+					{ content: not_run_denied, next: Denied, read: Err(NotRead) }
 				}
-				AfterStop => { content: not_run_stopped, next: Stopped }
+				AfterStop => { content: not_run_stopped, next: Stopped, read: Err(NotRead) }
 			}
 		$messages = $messages.append(Tool({ call_id: call.id, content: handled.content }))
+		$read = remember($read, handled.read)
 		match handled.next {
 			Continue => {}
 			AllowAlways(tool) => {
@@ -126,34 +130,52 @@ run_tools! = |ports, permissions, allowed, calls| {
 			}
 		}
 	}
-	{ messages: $messages, allowed: $allowed, stopped: $state == AfterStop }
+	{ messages: $messages, allowed: $allowed, read: $read, stopped: $state == AfterStop }
 }
 
-## One call handled: the result for the model, and what follows for the calls after it.
-Handled : { content : Str, next : Next }
+## Add a successful read path to the remembered paths.
+remember : List(Str), Try(Str, [NotRead]) -> List(Str)
+remember = |read, path|
+	match path {
+		Ok(seen) =>
+			if read.contains(seen) {
+				read
+			} else {
+				read.append(seen)
+			}
+		Err(NotRead) => read
+	}
+
+## One call handled: the result for the model, what follows for the calls after
+## it, and the path read if the call successfully read a file.
+Handled : {
+	content : Str,
+	next : Next,
+	read : Try(Str, [NotRead]),
+}
 
 ## `AllowAlways`: the user allowed that tool for the session.
 Next : [Continue, AllowAlways(Str), Denied, Stopped]
 
 ## One tool call: check it, ask the user if it changes something, run it.
-handle! : Ports, Tools.Permissions, List(Str), Chat.ToolCall => Handled
-handle! = |ports, permissions, allowed, call| {
+handle! : Ports, Tools.Permissions, List(Str), List(Str), Chat.ToolCall => Handled
+handle! = |ports, permissions, allowed, read, call| {
 	permission = Tools.permission(permissions, call.name)
 	if permission == Deny {
 		(ports.on_tool!)(Refused(call, turned_off))
-		return { content: turned_off, next: Continue }
+		return { content: turned_off, next: Continue, read: Err(NotRead) }
 	}
-	match (ports.prepare!)(call) {
+	match (ports.prepare!)(call, read) {
 		Err(message) => {
 			(ports.on_tool!)(Refused(call, message))
-			{ content: message, next: Continue }
+			{ content: message, next: Continue, read: Err(NotRead) }
 		}
 		Ok(action) if needs_asking(permission, allowed, Tools.name(action)) =>
 			match (ports.approve!)(action) {
 				Allow => perform!(ports, action, Continue)
 				AllowAlways => perform!(ports, action, AllowAlways(Tools.name(action)))
-				Deny(reason) => { content: denied(reason), next: Denied }
-				Stop => { content: stopped, next: Stopped }
+				Deny(reason) => { content: denied(reason), next: Denied, read: Err(NotRead) }
+				Stop => { content: stopped, next: Stopped, read: Err(NotRead) }
 			}
 		Ok(action) => {
 			(ports.on_tool!)(Started(action))
@@ -166,11 +188,11 @@ handle! = |ports, permissions, allowed, call| {
 perform! : Ports, Tools.Action, Next => Handled
 perform! = |ports, action, next|
 	match (ports.perform!)(action) {
-		Ok({ result, note }) => {
+		Ok({ result, note, read }) => {
 			(ports.on_tool!)(Finished(action, note))
-			{ content: result, next }
+			{ content: result, next, read }
 		}
-		Err(Stopped(result)) => { content: result, next: Stopped }
+		Err(Stopped(result)) => { content: result, next: Stopped, read: Err(NotRead) }
 	}
 
 ## The result of a call to a denied tool, which isn't offered anyway.
@@ -267,4 +289,10 @@ expect interrupted({ content: "Hel", reasoning: "Hm", tool_calls: [] }) == Assis
 # Before any answer text, maybe inside a tool call.
 expect interrupted(reply_with([{ id: "c1", name: "read_file", arguments: "{\"pa" }])) == Assistant({ content: "[Interrupted by the user]", tool_calls: [] })
 
-expect added({ history: [User("hi")], timings: [], allowed: [] }, [Assistant({ content: "hello", tool_calls: [] })]).history == [User("hi"), Assistant({ content: "hello", tool_calls: [] })]
+expect added({ history: [User("hi")], timings: [], allowed: [], read: [] }, [Assistant({ content: "hello", tool_calls: [] })]).history == [User("hi"), Assistant({ content: "hello", tool_calls: [] })]
+
+expect remember([], Ok("a.roc")) == ["a.roc"]
+
+expect remember(["a.roc"], Ok("a.roc")) == ["a.roc"]
+
+expect remember(["a.roc"], Err(NotRead)) == ["a.roc"]

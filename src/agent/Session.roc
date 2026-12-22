@@ -36,10 +36,11 @@ Session :: [].{
 	Active : { ports : Ports, model : Models.Model }
 
 	## The messages (the system prompt first), the tools the user said "always"
-	## to, the start time (for the system prompt) and the permissions.
+	## to, the paths read, the start time (for the system prompt) and the permissions.
 	Conversation : {
 		messages : List(Chat.Message),
 		allowed : List(Str),
+		read : List(Str),
 		started : Str,
 		permissions : Permissions,
 	}
@@ -80,13 +81,14 @@ Session :: [].{
 		{
 			messages: [system_prompt(active, started, permissions)],
 			allowed: [],
+			read: [],
 			started,
 			permissions,
 		}
 	}
 
 	## The conversation with other permissions, from the next request on: a new
-	## system prompt, and "always" forgotten so they apply as set.
+	## system prompt, and "always" forgotten so they apply as set. Read paths stay.
 	with_permissions : Active, Conversation, Permissions -> Conversation
 	with_permissions = |active, conversation, permissions| {
 		prompt = system_prompt(active, conversation.started, permissions)
@@ -102,9 +104,15 @@ Session :: [].{
 			history: conversation.messages.append(User(prompt)),
 			timings: [],
 			allowed: conversation.allowed,
+			read: conversation.read,
 		}
 		done = Agent.run!(agent_ports(active, on_event!), turn, conversation.permissions)?
-		next = { ..conversation, messages: done.turn.history, allowed: done.turn.allowed }
+		next = {
+			..conversation,
+			messages: done.turn.history,
+			allowed: done.turn.allowed,
+			read: done.turn.read,
+		}
 		ms = (active.ports.clock.ms!)() - started
 		Ok({ conversation: next, ending: done.ending, usage: usage(done.turn.timings, ms) })
 	}
@@ -132,7 +140,7 @@ agent_ports = |active, on_event!| {
 	}
 	{
 		complete!,
-		prepare!: |call| Tools.prepare!(active.ports.files, call),
+		prepare!: |call, read| Tools.prepare!(active.ports.files, call, read),
 		approve!: active.ports.approve!,
 		perform!: |action| {
 			on_command! = |event| on_event!(Command(event))
