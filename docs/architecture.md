@@ -59,6 +59,8 @@ src/
       FindPath.roc      plus Query
       WriteFile.roc     plus Write and prepare (the file as read, its line endings)
       EditFile.roc      plus Edit and prepare (the edit applied to the file as read)
+      DeletePath.roc    plus Checked, Deletion and prepare
+      MovePath.roc      plus Checked, Presence and prepare
       RunCommand.roc    plus Output, Outcome and timeout_ms
   config/               nido.conf as text
     KeyValue.roc        the line format: parse, get, set
@@ -78,7 +80,7 @@ src/
     Ansi.roc            escape codes
   adapters/             effects only
     HttpTransport.roc   client: a Transport.Client for a URL
-    Files.roc           port: Tools.Files, with recursive walk!
+    Files.roc           port: Tools.Files, with walk!, delete! and move!
     Shell.roc           detect!: Tools.Shell; bounded head and tail output
     Clock.roc           port: Session.Clock
     ConfigFile.roc      load! and save: Config.Save

@@ -5,7 +5,7 @@ import ../agent/Tools
 ## `Tools.Files`: file access relative to the working directory.
 Files :: [].{
 	port : Tools.Files
-	port = { read_file!, list_dir!, write_file!, walk! }
+	port = { read_file!, list_dir!, write_file!, walk!, delete!, move! }
 }
 
 ## Basic-cli's UTF-8 paths split at `/`; the model may write `\` on Windows.
@@ -247,6 +247,78 @@ list_dir! = |path| {
 			Ok($entries)
 		}
 		Err(PathErr(err, _)) => Err(Other(err.to_str()))
+	}
+}
+
+## Delete a file, symlink, or folder and everything under it.
+delete! : Str => Try({}, [NotFound, Other(Str)])
+delete! = |path| {
+	if relative_of(path).is_empty() {
+		return Err(Other("Path not allowed: the project root"))
+	}
+	file = path_of(path)
+	match inside!(file) {
+		Ok({}) => {}
+		Err(Other(message)) => return Err(Other(message))
+	}
+	match Path.type!(file) {
+		Err(PathErr(err, _)) => Err(if (err == NotFound) NotFound else Other(err.to_str()))
+		Ok(IsDir) =>
+			match Path.delete_all!(file) {
+				Ok({}) => Ok({})
+				Err(PathErr(err, _)) => Err(if (err == NotFound) NotFound else Other(err.to_str()))
+			}
+		Ok(_) =>
+			match Path.delete!(file) {
+				Ok({}) => Ok({})
+				Err(PathErr(err, _)) => Err(if (err == NotFound) NotFound else Other(err.to_str()))
+			}
+	}
+}
+
+## Move or rename a file or folder, creating missing destination folders.
+move! : Str, Str => Try({}, [NotFound, Exists, Other(Str)])
+move! = |from, to| {
+	if relative_of(from).is_empty() or relative_of(to).is_empty() {
+		return Err(Other("Path not allowed: the project root"))
+	}
+	source = path_of(from)
+	target = path_of(to)
+	match inside!(source) {
+		Ok({}) => {}
+		Err(Other(message)) => return Err(Other(message))
+	}
+	match inside!(target) {
+		Ok({}) => {}
+		Err(Other(message)) => return Err(Other(message))
+	}
+	match Path.exists!(source) {
+		Ok(True) => {}
+		Ok(False) => return Err(NotFound)
+		Err(PathErr(err, _)) => return Err(Other(err.to_str()))
+	}
+	match Path.exists!(target) {
+		Ok(True) => return Err(Exists)
+		Ok(False) => {}
+		Err(PathErr(err, _)) => return Err(Other(err.to_str()))
+	}
+	match Path.parent(target) {
+		Ok(dir) if !Path.display(dir).is_empty() => {
+			match Path.create_all!(dir) {
+				Ok({}) => {}
+				Err(PathErr(err, _)) => return Err(Other(err.to_str()))
+			}
+		}
+		_ => {}
+	}
+	match Path.rename!(source, target) {
+		Ok({}) => Ok({})
+		Err(PathErr(err, _)) =>
+			if err == NotFound {
+				Err(NotFound)
+			} else {
+				Err(Other(err.to_str()))
+			}
 	}
 }
 

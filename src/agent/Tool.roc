@@ -141,6 +141,14 @@ Tool :: [].{
 		Ok(args.pattern)
 	}
 
+	## The from/to paths in a move call's arguments.
+	move_in : Str -> Try({ from : Str, to : Str }, [InvalidJson(Str)])
+	move_in = |arguments| {
+		args : MoveArgs
+		args = Json.parse(arguments)?
+		Ok({ from: args.from, to: args.to })
+	}
+
 	## Only paths inside the project: no absolute paths, drive letters, `~` or `..`.
 	## Paths come back with `/`; `Err` holds the message for the model.
 	check_path : Str -> Try(Str, Str)
@@ -172,6 +180,9 @@ Tool :: [].{
 			Str.split_on(checked, "/")
 				.keep_if(|s| s != "" and s != ".")
 				.map(|s| s.with_ascii_lowercased())
+		if segments.is_empty() {
+			return Err("Path not allowed: ${checked}. Use a path inside the project.")
+		}
 		if segments.first() == Ok(".git") {
 			return Err("Path not allowed: ${checked}. Files inside .git are off-limits.")
 		}
@@ -197,6 +208,12 @@ PatternArgs := { pattern : Str ?? "" }.{
 	parser_for : _
 }
 
+## The `{"from": ..., "to": ...}` arguments of `move_path`; missing ones decode as "".
+MoveArgs := { from : Str ?? "", to : Str ?? "" }.{
+	is_eq : _
+	parser_for : _
+}
+
 # Tests
 
 expect Tool.path_in("{\"path\":\"src\"}") == Ok("src")
@@ -206,6 +223,10 @@ expect Tool.path_in("{\"file\":\"a.roc\"}") == Ok("")
 expect Tool.path_in("not json").is_err()
 
 expect Tool.pattern_in("{\"pattern\":\"foo\"}") == Ok("foo")
+
+expect Tool.move_in("{\"from\":\"a\",\"to\":\"b\"}") == Ok({ from: "a", to: "b" })
+
+expect Tool.move_in("not json").is_err()
 
 expect Tool.compare("a", "b") == Before
 
@@ -250,6 +271,12 @@ expect Tool.check_path("C:/Windows/win.ini").is_err()
 expect Tool.check_path("") == Err("The path is empty. Give a file path like src/main.roc.")
 
 expect Tool.check_writable("src/a.roc") == Ok("src/a.roc")
+
+expect Tool.check_writable(".").is_err()
+
+expect Tool.check_writable("./").is_err()
+
+expect Tool.check_writable("./.").is_err()
 
 expect Tool.check_writable("../a.roc").is_err()
 

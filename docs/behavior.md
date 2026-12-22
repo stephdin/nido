@@ -16,7 +16,7 @@ A numbered list at a `model › ` prompt: server order, dim `loaded`, `•` befo
 
 ## A turn
 
-The `› ` loop runs the agent loop for each line: streamed, full history, at most `Agent.max_steps` (8) steps. The system prompt (`Prompt.system`) has the UTC time the conversation started and the shell (`Commands run in bash on Windows.`). The tools are `read_file`, `list_dir`, `grep`, `find_path`, `write_file`, `edit_file` and `run_command`.
+The `› ` loop runs the agent loop for each line: streamed, full history, at most `Agent.max_steps` (8) steps. The system prompt (`Prompt.system`) has the UTC time the conversation started and the shell (`Commands run in bash on Windows.`). The tools are `read_file`, `list_dir`, `grep`, `find_path`, `write_file`, `edit_file`, `delete_path`, `move_path` and `run_command`.
 
 ## Reading files
 
@@ -39,6 +39,12 @@ Until text shows, a dim status line says what the server does: `waiting…`, `re
 ## Approval
 
 A `write_file` or `edit_file` call is checked first: the path rules (which also block `.git/` and `nido.conf`, and refuse paths that resolve outside the project), then the file is read; for an edit, `old_text` must occur once, or any number of times with `replace_all`, matched with `\r\n` read as `\n`. One that can't work goes back to the model and shows as `› write <path>` / `› edit <path>` with the message dimmed. Otherwise nido shows a preview (`› write <path>  (new file, 12 lines)` or `(3 lines, replaces 40)`, then the first 10 lines numbered; `› edit <path>:<line>`, `(5 places)` with `replace_all`, then the old lines red with `-` and the new ones green with `+`) and asks `allow? y yes · n no · a always (this session)`; anything else asks again. `a` allows that tool until `/new`. After `n`, `why? (Enter to skip)`: the result is "The user denied this: <reason>", or without one "The user denied this. Don't try it again; ask the user what to do instead."; the reply's remaining calls are skipped (dim `› skipped write <path>`, "Not run: the user denied an earlier call."). Ctrl+C or Ctrl+D at either question stops the turn. An approved call gets its note on its own line (`created · 2 lines`, `edited · 5 places`). Writes create missing folders; writes and edits keep a file's line endings.
+
+## Deleting and moving
+
+`delete_path` checks the path (inside the project, not the project root, `.git/` or `nido.conf`), confirms it exists and counts what is there before asking. Its preview is `› delete src/old.roc  (40 lines)` for a file (`1 line` for one) or `› delete src/old/  (12 files, 3 folders)` for a folder's direct entries (`1 file`, `1 folder` singular), followed by the normal `allow?` question. It deletes a file or a folder and everything under it; the model gets `Deleted src/old.roc.` or `Deleted src/old/ (12 files, 3 folders).` and the user's note is `deleted` (`could not delete: <message>` on failure). A missing target says `Path not found: <path>.` and a failed check says `Could not delete <path>: <message>.`
+
+`move_path` checks both paths the same way, requires `from` to exist and `to` not to exist, refuses moving a path inside itself and creates missing destination folders. Its preview is `› move src/a.roc → src/b.roc`, followed by the normal question. The model gets `Moved src/a.roc to src/b.roc.` and the user's note is `moved`. Missing `from` says `Path not found: <from>.`; an existing destination says `Path already exists: <to>. Choose a new path.`; a self-move says `Cannot move <from> inside itself.`; other failures say `Could not move <from> to <to>: <message>.`
 
 ## Commands
 
@@ -63,4 +69,4 @@ Unknown ones print a note instead of going to the model.
 
 `nido.conf` is gitignored, written by the setup on first start and changed by `/setup`: blank lines, `#` comments, `key = value` (values raw, trimmed). Strict: bad lines, unknown or repeated keys are errors with the line number. Nested settings use dotted keys.
 
-Keys: `url = http://.../v1`, `model = <id>` (the preferred model; nido rewrites only that line with `KeyValue.set`, and only when it changes), `display.statistics = yes|no`, `display.thinking = full|collapsed` and `tools.<tool> = allow|ask|deny` for `read_file`, `list_dir`, `grep`, `find_path` (default `allow`), `write_file`, `edit_file`, `run_command` (default `ask`). A missing key gets its default (except `url`), an empty `url` is an error (`EmptyValue`), and a word not allowed is an error (`BadValue`). nido never unloads models; the router evicts when full.
+Keys: `url = http://.../v1`, `model = <id>` (the preferred model; nido rewrites only that line with `KeyValue.set`, and only when it changes), `display.statistics = yes|no`, `display.thinking = full|collapsed` and `tools.<tool> = allow|ask|deny` for `read_file`, `list_dir`, `grep`, `find_path` (default `allow`), `write_file`, `edit_file`, `delete_path`, `move_path`, `run_command` (default `ask`). A missing key gets its default (except `url`), an empty `url` is an error (`EmptyValue`), and a word not allowed is an error (`BadValue`). nido never unloads models; the router evicts when full.

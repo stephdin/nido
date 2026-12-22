@@ -1,8 +1,10 @@
 import ./Tool
+import ./tools/DeletePath
 import ./tools/EditFile
 import ./tools/FindPath
 import ./tools/Grep
 import ./tools/ListDir
+import ./tools/MovePath
 import ./tools/ReadFile
 import ./tools/RunCommand
 import ./tools/WriteFile
@@ -22,6 +24,8 @@ Tools :: [].{
 		list_dir! : Str => ListDir.Outcome,
 		write_file! : Str, Str => WriteFile.Outcome,
 		walk! : Str => Walk,
+		delete! : Str => DeletePath.Outcome,
+		move! : Str, Str => MovePath.Outcome,
 	}
 
 	## Progress while a command runs: the time and the bounded output so far.
@@ -45,6 +49,8 @@ Tools :: [].{
 		FindPath(FindPath.Query),
 		WriteFile(WriteFile.Write),
 		EditFile(EditFile.Edit),
+		DeletePath(DeletePath.Deletion),
+		MovePath(MovePath.Checked),
 		RunCommand(Str),
 	]
 
@@ -63,6 +69,8 @@ Tools :: [].{
 		FindPath.tool,
 		WriteFile.tool,
 		EditFile.tool,
+		DeletePath.tool,
+		MovePath.tool,
 		RunCommand.tool,
 	]
 
@@ -109,6 +117,33 @@ Tools :: [].{
 			"edit_file" => {
 				args = EditFile.parse(call.arguments)?
 				EditFile.prepare(args, (files.read_file!)(args.path)).map_ok(|e| EditFile(e))
+			}
+			"delete_path" => {
+				checked = DeletePath.parse(call.arguments)?
+				target =
+					match (files.list_dir!)(checked.path) {
+						Ok(entries) =>
+							DeletePath.folder_target(
+								entries.keep_if(|e| !e.is_dir).len(),
+								entries.keep_if(|e| e.is_dir).len(),
+							)
+						Err(NotADirectory) =>
+							match (files.read_file!)(checked.path) {
+								Ok(text) => DeletePath.file_target(text)
+								Err(NotFound) => DeletePath.missing_target
+								Err(IsADirectory) => DeletePath.missing_target
+								Err(Other(_)) => DeletePath.file_target("")
+							}
+						Err(NotFound) => DeletePath.missing_target
+						Err(Other(message)) => DeletePath.unreadable_target(message)
+					}
+				DeletePath.prepare(checked, target).map_ok(|deletion| DeletePath(deletion))
+			}
+			"move_path" => {
+				checked = MovePath.parse(call.arguments)?
+				from_status = MovePath.presence((files.walk!)(checked.from))
+				to_status = MovePath.presence((files.walk!)(checked.to))
+				MovePath.prepare(checked, from_status, to_status).map_ok(|move| MovePath(move))
 			}
 			"run_command" => RunCommand.parse(call.arguments).map_ok(|command| RunCommand(command))
 			unknown => {
@@ -157,6 +192,18 @@ Tools :: [].{
 				outcome = (files.write_file!)(e.path, e.text)
 				Ok({ result: EditFile.result(e, outcome), note: EditFile.note(e, outcome) })
 			}
+			DeletePath(deletion) => {
+				outcome = (files.delete!)(deletion.path)
+				result = DeletePath.result(deletion, outcome)
+				note = DeletePath.note(deletion, outcome)
+				Ok({ result, note })
+			}
+			MovePath(move) => {
+				outcome = (files.move!)(move.from, move.to)
+				result = MovePath.result(move, outcome)
+				note = MovePath.note(move, outcome)
+				Ok({ result, note })
+			}
 			RunCommand(command) => {
 				on_progress! = |progress| on_command!(Progress(progress))
 				outcome = (shell.run!)(command, RunCommand.timeout_ms, on_progress!)
@@ -179,6 +226,8 @@ Tools :: [].{
 			FindPath(_) => FindPath.tool
 			WriteFile(_) => WriteFile.tool
 			EditFile(_) => EditFile.tool
+			DeletePath(_) => DeletePath.tool
+			MovePath(_) => MovePath.tool
 			RunCommand(_) => RunCommand.tool
 		}
 
@@ -195,6 +244,12 @@ Tools :: [].{
 				"grep" | "find_path" =>
 					match Tool.pattern_in(call.arguments) {
 						Ok(pattern) if !pattern.trim().is_empty() => pattern
+						_ => shortened(call.arguments)
+					}
+				"move_path" =>
+					match Tool.move_in(call.arguments) {
+						Ok(paths) if !paths.from.trim().is_empty() or !paths.to.trim().is_empty() =>
+							"${paths.from} → ${paths.to}"
 						_ => shortened(call.arguments)
 					}
 				"list_dir" =>
@@ -255,6 +310,10 @@ expect Tools.permission([], "grep") == Allow
 
 expect Tools.permission([], "find_path") == Allow
 
+expect Tools.permission([], "delete_path") == Ask
+
+expect Tools.permission([], "move_path") == Ask
+
 expect Tools.permission(all_allowed, "search") == Ask
 
 expect Tools.find("list_dir").map_ok(|tool| tool.verb) == Ok("list")
@@ -278,6 +337,10 @@ expect Tools.summary(call("list_dir", "{\"path\":\"src\"}")) == { tool: "list_di
 expect Tools.summary(call("grep", "{\"pattern\":\"foo\",\"path\":\"src\"}")) == { tool: "grep", detail: "foo" }
 
 expect Tools.summary(call("find_path", "{\"pattern\":\"**/*.roc\"}")) == { tool: "find_path", detail: "**/*.roc" }
+
+expect Tools.summary(call("delete_path", "{\"path\":\"src/old\"}")) == { tool: "delete_path", detail: "src/old" }
+
+expect Tools.summary(call("move_path", "{\"from\":\"src/a.roc\",\"to\":\"src/b.roc\"}")) == { tool: "move_path", detail: "src/a.roc → src/b.roc" }
 
 # Cut-off arguments of a write: the first line, at most 60 bytes.
 expect Tools.summary(call("write_file", "{\"content\":\"a\nb")) == { tool: "write_file", detail: "{\"content\":\"a…" }

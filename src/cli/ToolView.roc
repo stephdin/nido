@@ -88,6 +88,16 @@ ToolView :: [].{
 				added = marked(e.new_text, "+", Ansi.green)
 				Str.join_with([header].concat(removed).concat(added), "\n").concat("\n")
 			}
+			DeletePath(deletion) => {
+				detail = delete_size(deletion)
+				shown = delete_shown(deletion)
+				header = "${View.accent("› delete")} ${shown}  ${Ansi.dim("(${detail})")}"
+				header.concat("\n")
+			}
+			MovePath(move) => {
+				header = "${View.accent("› move")} ${move.from} → ${move.to}"
+				header.concat("\n")
+			}
 			RunCommand(command) => {
 				lines = Str.split_on(Str.replace_each(command, "\r\n", "\n"), "\n")
 				first = lines.first() ?? ""
@@ -108,6 +118,25 @@ ToolView :: [].{
 	why_prompt = "${View.accent("why?")} ${Ansi.dim("(Enter to skip)")} "
 }
 
+## The path shown for a deletion: folders get a trailing `/`.
+delete_shown = |deletion|
+	match deletion.kind {
+		File({ lines: _ }) => deletion.path
+		Folder({ files: _, folders: _ }) =>
+			if (deletion.path.ends_with("/")) deletion.path else "${deletion.path}/"
+	}
+
+file_word = |n| if (n == 1) "1 file" else "${n.to_str()} files"
+
+folder_word = |n| if (n == 1) "1 folder" else "${n.to_str()} folders"
+
+## `40 lines` or `12 files, 3 folders` for a deletion preview.
+delete_size = |deletion|
+	match deletion.kind {
+		File({ lines: n }) => Tool.lines(n)
+		Folder({ files, folders }) => "${file_word(files)}, ${folder_word(folders)}"
+	}
+
 ## `› reading src/main.roc`, the verb in the accent color.
 doing : Tools.Action -> Str
 doing = |action| {
@@ -120,6 +149,8 @@ doing = |action| {
 			RunCommand(path) => path
 			WriteFile(w) => w.path
 			EditFile(e) => e.path
+			DeletePath(deletion) => delete_shown(deletion)
+			MovePath(move) => "${move.from} → ${move.to}"
 		}
 	tool_line(Tools.spec(action).doing, detail)
 }
@@ -280,6 +311,25 @@ expect
 expect
 	ToolView.preview(EditFile({ path: "a.roc", old_text: "foo", new_text: "", line: 3, count: 5, text: "" }))
 		== "${View.accent("› edit")} a.roc:3  ${Ansi.dim("(5 places)")}\n  ${Ansi.red("- foo")}\n"
+
+gone_file = |path, lines| DeletePath({
+	path,
+	kind: File({
+		lines,
+	}),
+})
+
+gone_folder = |path, files, folders| DeletePath({ path, kind: Folder({ files, folders }) })
+
+expect ToolView.preview(gone_file("src/old.roc", 40)) == "${View.accent("› delete")} src/old.roc  ${Ansi.dim("(40 lines)")}\n"
+
+expect ToolView.preview(gone_folder("src/old", 12, 3)) == "${View.accent("› delete")} src/old/  ${Ansi.dim("(12 files, 3 folders)")}\n"
+
+expect ToolView.preview(MovePath({ from: "src/a.roc", to: "src/b.roc" })) == "${View.accent("› move")} src/a.roc → src/b.roc\n"
+
+expect ToolView.started(gone_file("a.roc", 40)) == "${View.accent("› deleting")} a.roc"
+
+expect ToolView.started(MovePath({ from: "a.roc", to: "b.roc" })) == "${View.accent("› moving")} a.roc → b.roc"
 
 expect ToolView.preview(RunCommand("roc test src/main.roc")) == "${View.accent("› run")}  roc test src/main.roc\n"
 
