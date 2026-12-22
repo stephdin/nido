@@ -2,6 +2,7 @@ import ./Ansi
 import ../agent/Prompt
 import ../agent/Server
 import ../agent/Tool
+import ../agent/Transcript
 import ../llm/Chat
 import ../llm/Models
 
@@ -152,6 +153,70 @@ View :: [].{
 			}
 		Str.join_with($lines.append(Ansi.dim(hint)), "\n")
 	}
+
+	## The saved sessions, newest first; the current one is marked and bold.
+	## Empty returns one dim sentence without a heading.
+	sessions : List(Transcript.Summary), Try(U64, [Unsaved]), U64 -> Str
+	sessions = |summaries, current, now_ms| {
+		if summaries.is_empty() {
+			return Ansi.dim("No saved sessions yet.")
+		}
+		id_width = widest(summaries.map(|summary| summary.id.to_str()))
+		var $lines = ["sessions"]
+		for summary in summaries {
+			selected =
+				match current {
+					Ok(id) => id == summary.id
+					Err(Unsaved) => False
+				}
+			marker = if (selected) accent("▸") else " "
+			id_text = pad_left(summary.id.to_str(), id_width)
+			id_shown = if (selected) Ansi.bold(id_text) else id_text
+			title_shown = if (selected) Ansi.bold(summary.title) else summary.title
+			detail = Str.join_with(
+				[
+					messages_word(summary.messages),
+					Transcript.relative(summary.updated_ms, now_ms),
+					summary.model,
+				],
+				" · ",
+			)
+			shown = "${marker} ${id_shown}  ${title_shown}"
+			dim = Ansi.dim("· ${detail}")
+			$lines = $lines.append("${shown} ${dim}")
+		}
+		Str.join_with($lines, "\n")
+	}
+
+	## The prompt for `/resume`'s picker.
+	sessions_prompt : Str
+	sessions_prompt = "${Ansi.dim("sessions")} ${accent("›")} "
+
+	sessions_hint : Str
+	sessions_hint = Ansi.dim("Pick a session by id, or press Enter to keep the current session.")
+
+	## The block after a session loads.
+	resumed : U64, Str, U64 -> Str
+	resumed = |id, name, messages|
+		"Resumed #${id.to_str()} · ${name} · ${messages_word(messages)}."
+
+	## Enter, Ctrl+C or Ctrl+D at the sessions picker.
+	session_unchanged : Str
+	session_unchanged = Ansi.dim("Session unchanged.")
+
+	## `/resume <id>` when that session is not saved.
+	session_missing : U64 -> Str
+	session_missing = |id| Ansi.dim("No saved session #${id.to_str()}.")
+
+	## Start-up warning when `sessions.db` cannot be used.
+	sessions_off : Str -> Str
+	sessions_off = |reason| Ansi.dim("Sessions are off: ${reason}")
+
+	sessions_save_failed : Str -> Str
+	sessions_save_failed = |reason| Ansi.dim("Sessions could not be saved: ${reason}")
+
+	sessions_read_failed : Str -> Str
+	sessions_read_failed = |reason| Ansi.dim("Sessions could not be read: ${reason}")
 
 	## The heading of `/setup` and the setup on first start.
 	setup_title : Str
@@ -312,13 +377,14 @@ View :: [].{
 		row = |name, text| "  ${accent(pad_right(name, 10))}${Ansi.dim(text)}"
 		[
 			row("/new", "start a new conversation"),
-			row("/model", "pick another model"),
+			row("/model", "pick a model"),
 			row("/setup", "change the settings"),
 			row("/tools", "choose what the model may do"),
 			row("/context", "show what the model is given"),
-			row("/help", "show this"),
+			row("/resume", "resume a saved session (or /resume <id>)"),
+			row("/help", "list commands and keys"),
 			row("/exit", "quit"),
-			row("Ctrl+C", "stop an answer, or quit at the prompt"),
+			row("Ctrl+C/D", "stop an answer, or quit at the prompt"),
 		]
 			|> Str.join_with("\n")
 	}
@@ -425,6 +491,10 @@ cut_warning = |total, shown| {
 	got = "the model got the first ${shown.to_str()}."
 	"AGENTS.md is ${total.to_str()} characters; ${got} Shorten it to send the rest."
 }
+
+## `1 message`, `14 messages`.
+messages_word : U64 -> Str
+messages_word = |n| if (n == 1) "1 message" else "${n.to_str()} messages"
 
 ## `1 system · 4 user · 5 assistant · 2 tool`, zeros included.
 role_counts : List(Chat.Message) -> Str
@@ -544,6 +614,46 @@ expect
 
 expect View.picker([model("a", Loading)], Err(None)) == "\n  1  a  ${Ansi.dim("loading")}\n${Ansi.dim("Pick a model by number.")}"
 
+# Sessions
+
+summary = |id, title, messages, updated_ms, model_name| {
+	id,
+	title,
+	messages,
+	updated_ms,
+	model: model_name,
+}
+
+expect View.sessions([], Err(Unsaved), 0) == Ansi.dim("No saved sessions yet.")
+
+expect
+	View.sessions(
+		[
+			summary(12, "Fix the parser bug", 14, 0, "lfm3-1.7b"),
+			summary(9, "Other", 1, 0, "m"),
+		],
+		Ok(12),
+		120000,
+	)
+		== Str.join_with(
+			[
+				"sessions",
+				"${View.accent("▸")} ${Ansi.bold("12")}  ${Ansi.bold("Fix the parser bug")} ${Ansi.dim("· 14 messages · 2m ago · lfm3-1.7b")}",
+				"   9  Other ${Ansi.dim("· 1 message · 2m ago · m")}",
+			],
+			"\n",
+		)
+
+expect View.resumed(12, "Fix the parser bug", 14) == "Resumed #12 · Fix the parser bug · 14 messages."
+
+expect View.resumed(9, "Other", 1) == "Resumed #9 · Other · 1 message."
+
+expect View.sessions_hint == Ansi.dim("Pick a session by id, or press Enter to keep the current session.")
+
+expect View.session_missing(12) == Ansi.dim("No saved session #12.")
+
+expect View.sessions_off("locked") == Ansi.dim("Sessions are off: locked")
+
 # Setup
 
 expect View.options("thinking", [("full", "streamed"), ("collapsed", "one line")], "collapsed") == "\nthinking\n  1  full       ${Ansi.dim("streamed")}\n${View.accent("▸")} ${Ansi.bold("2")}  ${Ansi.bold("collapsed")}  ${Ansi.dim("one line")}"
@@ -557,6 +667,14 @@ expect View.connected("http://h/v1", 1) == "${Ansi.clear_line}${Ansi.dim("Connec
 expect View.help.contains("${View.accent("/new      ")}${Ansi.dim("start a new conversation")}")
 
 expect View.help.contains("${View.accent("/context  ")}${Ansi.dim("show what the model is given")}")
+
+expect View.help.contains("${View.accent("/model    ")}${Ansi.dim("pick a model")}")
+
+expect View.help.contains("${View.accent("/resume   ")}${Ansi.dim("resume a saved session (or /resume <id>)")}")
+
+expect View.help.contains("${View.accent("/help     ")}${Ansi.dim("list commands and keys")}")
+
+expect View.help.contains("${View.accent("Ctrl+C/D  ")}${Ansi.dim("stop an answer, or quit at the prompt")}")
 
 expect View.block("Saved.") == "\nSaved.\n"
 

@@ -41,12 +41,13 @@ src/
   llm/                  a tiny AI-SDK-like library
     Transport.roc       the port: Request, Response, Streamed, Client
     Sse.roc             streamed bytes into `data:` events
-    Chat.roc            the chat request, decoding events, joining deltas into a Reply
+    Chat.roc            the chat request, decoding events, joining deltas, stored messages
     Models.roc          /models and /models/load: requests and parsing
     Llm.roc             the API: stream!, list_models!, load_model! and their errors
   agent/                what makes nido an agent: the loop and its tools
     Agent.roc           the tool loop: Ports, Turn, Ending, run!
     Session.roc         the API for user interfaces: Ports, Conversation, ask!, AskEvent
+    Transcript.roc      the saved shape of a conversation: Store, rows, title, relative time
     Server.roc          connect!, select! (load and wait), WaitEvent
     Prompt.roc          the system prompt from system.md, with context and AGENTS.md
     Tools.roc           all tools, Permissions, Action, Approval, the Files and Shell ports
@@ -71,6 +72,7 @@ src/
     Start.roc           start-up: connect, preferred model or picker, load
     Setup.roc           /setup (and the first start) and /tools
     Picker.roc          the model picker
+    Resume.roc          the `/resume` picker
     Approve.roc         Session.Ports.approve!: the preview and `allow?`
     Read.roc            one line after a prompt; a Ctrl+C is acknowledged here
     Input.roc           what the user typed: server_url, choice, answer, command
@@ -85,6 +87,7 @@ src/
     Clock.roc           port: Session.Clock
     Project.roc         port: Session.Project, the project folder and OS
     ConfigFile.roc      load! and save: Config.Save
+    TranscriptStore.roc port: Transcript.Store, with basic-cli's Sqlite and sessions.db
 lint/                   the house rules a machine can check: `task lint`
   main.roc              read every .roc file, print the problems
   Lint.roc              the checks, pure
@@ -94,11 +97,11 @@ lint/                   the house rules a machine can check: `task lint`
 
 - A **port** is a record of effects, declared by the inner module that owns
   them: `Transport.Client`, `Tools.Files`, `Tools.Shell`, `Session.Clock`,
-  `Session.Project` (values read once), `Config.Save`. Ports stay tiny; the
-  logic around them is pure and tested.
+  `Session.Project` (values read once), `Config.Save`, `Transcript.Store`.
+  Ports stay tiny; the logic around them is pure and tested.
 - Its **adapter** lives in `adapters/` and exports it finished (`Files.port`),
   so `main.roc` only plugs them in. The app's ports are `Session.Ports`, one
-  field each; `Config.Save` is passed beside it.
+  field each; `Config.Save` and `Transcript.Store` are passed beside it.
 - `cli/` talks to the core only through `Session` and `Server` (plus `llm/`
   and `agent/` types for display) and decides nothing: progress comes as
   `Session.AskEvent` and `Server.WaitEvent`.
@@ -112,6 +115,7 @@ One word per idea, in code, comments and docs.
 | Word              | Means                                                                          | Lives in                                   |
 | ----------------- | ------------------------------------------------------------------------------ | ------------------------------------------ |
 | `Conversation`    | the history, "always" tools, read paths, start time, permissions, instructions | `Session`                                  |
+| `Transcript`      | the saved form of a conversation: messages, metadata, title, summary           | `Transcript`                               |
 | `Turn`            | one prompt through to its final answer                                         | `Agent`                                    |
 | `Step`            | one model call inside a turn; never "round"                                    | `Agent`                                    |
 | `Call`            | one tool call the model asked for                                              | `llm/Chat`                                 |
@@ -180,7 +184,7 @@ of a picker or setup list is `▸` and bold.
 
 Each word is a layer:
 
-- `Interrupted`: a blocking call was cut (`Transport`, `Clock`, `Read.line!`).
+- `Interrupted`: a blocking call was cut (`Transport`, `Clock`, `Read.line!`, `Sqlite`).
 - `Agent.Ending.Interrupted`: the turn ended with what it had.
 - `Stop` / `Stopped`: one tool call was cut (`Approve`, `Tools.perform!`).
 - `Cancelled`: a dialog was left as it was.
@@ -251,5 +255,7 @@ junctions that resolve outside it. Tools that change files also use
   `status`, `stream_options.include_usage`, both reasoning field names, an
   optional API key), with llama.cpp's extras (loading, progress, timings,
   context size) as an optional engine layer.
+- **Sessions in SQLite.** Each conversation is saved to `sessions.db` in the
+  project root through `Transcript.Store`; SQLite stays in the adapter.
 - **Not planned:** MCP, subagents, skills. Each is a project of its own; the
   core agent comes first.

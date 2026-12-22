@@ -12,6 +12,7 @@ import ./adapters/Files
 import ./adapters/HttpTransport
 import ./adapters/Project
 import ./adapters/Shell
+import ./adapters/TranscriptStore
 import ./cli/Ansi
 import ./cli/Approve
 import ./cli/Repl
@@ -48,5 +49,6 @@ main! = |_args| {
 		permissions: config.permissions,
 		fresh: loaded.fresh,
 	}
-	Repl.run!(ports, save, options)
+	opened = TranscriptStore.open!()
+	Repl.run!(ports, save, opened.store, opened.problem, options)
 }

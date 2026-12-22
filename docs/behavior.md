@@ -4,7 +4,7 @@ What nido does, string by string. Read before changing user-facing behavior.
 
 ## Start-up
 
-nido reads `nido.conf`. The screen shows `nido · connecting to <host>…` (dim) until `/models` answers. If no server answers, it says so and waits (`◌ waiting for the server… 14s`, a check after each 1 s pause; Ctrl+C quits), then clears the screen. It uses the preferred model (`model` in `nido.conf`) if the server lists it: right away if loaded, else after loading it or waiting for it (`◌ loading <name>… 12s`, a check every second). Without one, or if it's gone, the picker asks. Then it shows `nido · <model>`, the folder (dim) and a hint to `/help`. The terminal window is titled `nido · <model> — <folder>`.
+nido reads `nido.conf`. The screen shows `nido · connecting to <host>…` (dim) until `/models` answers. If no server answers, it says so and waits (`◌ waiting for the server… 14s`, a check after each 1 s pause; Ctrl+C quits), then clears the screen. It uses the preferred model (`model` in `nido.conf`) if the server lists it: right away if loaded, else after loading it or waiting for it (`◌ loading <name>… 12s`, a check every second). Without one, or if it's gone, the picker asks. Then it shows `nido · <model>`, the folder (dim) and a hint to `/help`. The terminal window is titled `nido · <model> — <folder>`. If `sessions.db` cannot be used, a dim block `Sessions are off: <reason>` follows the title (after any `AGENTS.md` warning).
 
 ## Setup
 
@@ -17,6 +17,16 @@ A numbered list at a `model › ` prompt: server order, dim `loaded`, `▸` befo
 ## A turn
 
 The `› ` loop runs the agent loop for each line: streamed, full history, at most `Agent.max_steps` (128) steps. The system prompt (`Prompt.system`) has the rules from `system.md`, the OS (`The operating system is Windows.`), the shell (`Commands run in bash on Windows.`), the project folder (`The project folder is <folder>.`), the UTC time the conversation started (`The conversation started at 2026-12-15T09:30:00Z (UTC).`) and the project instructions when present (see Project instructions); without `run_command` the shell line is left out. The tools are `read_file`, `list_dir`, `grep`, `find_path`, `write_file`, `edit_file`, `delete_path`, `move_path` and `run_command`.
+
+## Sessions
+
+Each conversation is saved to `sessions.db` (SQLite) in the project root. A row is created lazily with the first user message; `/new` and just opening nido write nothing until a message. The conversation is saved after every turn (including interrupted turns) and after `/tools` when the session is already saved. A failed request changes nothing and writes nothing. The title is the first line of the first user message, trimmed and shortened around 60 bytes with `…`, or `New session` when there is no user text. The stored state is the messages, `allowed`, `read`, `started`, `permissions`, fitted `instructions`, model and folder.
+
+`/resume` prints the last 10 sessions, newest first, under a `sessions` heading: `▸ 12  Fix the parser bug · 14 messages · 2m ago · lfm3-1.7b`. The current session has `▸`, its id and title bold, and the rest is dim; other rows start with spaces. Times are `just now`, `<n>m ago`, `<n>h ago` or `<n>d ago`; counts are `1 message` or `<n> messages`. With none, it prints dim `No saved sessions yet.` and changes nothing. Otherwise it adds a dim hint `Pick a session by id, or press Enter to keep the current session.` and a `sessions › ` prompt. A listed id resumes that session; anything else prints dim `Type one of the numbers above.` Enter, Ctrl+C or Ctrl+D leave the session as it was with dim `Session unchanged.` (Ctrl+C and Ctrl+D on a new line). `/resume <id>` loads that session directly; a missing one prints dim `No saved session #<id>.` and a failed read prints dim `Sessions could not be read: <reason>`.
+
+Resuming clears the screen, shows the title, then `Resumed #12 · <title> · <n> messages.` It restores the messages, read paths, `allowed` tools, start time, instructions and permissions. Current `nido.conf` permissions win: if the stored permissions differ, `Session.with_permissions` rebuilds the system prompt and clears `allowed`; if they match, the conversation stays as saved. The stored system prompt and start time are kept (so `/new` is still how a changed `AGENTS.md` is picked up), and the current active model is used; the stored model id is only shown in the list.
+
+Save failures never break a turn: a dim block `Sessions could not be saved: <reason>` is printed once per run and the chat continues. A Ctrl+C during a database call is acknowledged there; the save is reported as `interrupted` and the conversation in memory is kept. `sessions.db` and its `-wal`/`-shm` files are gitignored and protected from tool writes like `nido.conf`.
 
 ## Project instructions
 
@@ -62,8 +72,7 @@ During an answer it stops the answer (dim `Interrupted.`); the history keeps the
 
 Unknown ones print a note instead of going to the model.
 
-- `/help` lists commands and keys.
-- `/new` resets the history to the system prompt (reading `AGENTS.md` again), forgets "always" and the read paths, clears the screen and shows the title again, resetting the terminal window title too.
+- `/new` resets the history to the system prompt (reading `AGENTS.md` again), forgets "always" and the read paths, starts a new unsaved session, clears the screen and shows the title again, resetting the terminal window title too.
 - `/model` shows the picker; Enter, Ctrl+C or Ctrl+D keep the current model (dim `Model unchanged.`). The conversation is kept; Ctrl+C while loading stops waiting and keeps the old model.
 - `/setup` asks the setup's questions with the current values and applies them at once; a new URL keeps the current model if that server lists it, else the picker shows, and the terminal window title follows the active model. Ctrl+C cancels without saving.
 - `/tools` asks for each tool in turn at a `tools › ` prompt (`allow`, `ask` or `deny`; Enter keeps, Ctrl+C cancels), saves to `nido.conf` and applies from the next message, keeping the conversation: `Session.with_permissions` rebuilds the system prompt with the original start time and instructions, forgets "always" and keeps the read paths. A denied tool is left out of the tool list (for `run_command`, the shell line leaves the prompt too); a call to it anyway gets "This tool is turned off."
@@ -82,6 +91,8 @@ Unknown ones print a note instead of going to the model.
   1 system · 4 user · 5 assistant · 2 tool
   ```
 
+- `/resume` opens the sessions picker; `/resume <id>` loads that session directly (see Sessions).
+- `/help` lists commands and keys.
 - `/exit` quits.
 
 ## Configuration

@@ -144,6 +144,46 @@ Chat :: [].{
 		Ok({ delta, progress, timings })
 	}
 
+	## The OpenAI JSON shape of a message, as sent and stored.
+	message_json : Message -> Str
+	message_json = |message|
+		match message {
+			System(content) => Json.to_str({ role: "system", content })
+			User(content) => Json.to_str({ role: "user", content })
+			Assistant({ content, tool_calls: [] }) => Json.to_str({ role: "assistant", content })
+			Assistant({ content, tool_calls }) =>
+				Json.to_str({
+					role: "assistant",
+					content,
+					tool_calls: tool_calls.map(call_json),
+				})
+			Tool({ call_id, content }) =>
+				Json.to_str({ role: "tool", tool_call_id: call_id, content })
+		}
+
+	## Decode a stored message: the inverse of `message_json`. A missing content
+	## is empty; an unknown role or wrong shape is `BadMessage`.
+	parse_message : Str -> Try(Message, [InvalidJson(Str), BadMessage(Str)])
+	parse_message = |text| {
+		parsed : StoredMessage
+		parsed = Json.parse(text)?
+		content = value_or(parsed.content, "")
+		match parsed.role {
+			"system" => Ok(System(content))
+			"user" => Ok(User(content))
+			"assistant" => {
+				calls = value_or(parsed.tool_calls, [])
+				Ok(Assistant({ content, tool_calls: calls.map(stored_call) }))
+			}
+			"tool" =>
+				match parsed.tool_call_id {
+					Ok(Ok(id)) => Ok(Tool({ call_id: id, content }))
+					_ => Err(BadMessage("A tool message needs a tool_call_id."))
+				}
+			other => Err(BadMessage("Unknown message role: ${other}."))
+		}
+	}
+
 	## Tool call fragments with the same `index` join into one call.
 	apply : Reply, Delta -> Reply
 	apply = |reply, delta| {
@@ -212,21 +252,31 @@ CallJson : {
 	function : { name : Str, arguments : Str },
 }
 
-## The fields differ per role, so each message is encoded on its own.
-message_json : Message -> Str
-message_json = |message|
-	match message {
-		System(content) => Json.to_str({ role: "system", content })
-		User(content) => Json.to_str({ role: "user", content })
-		Assistant({ content, tool_calls: [] }) => Json.to_str({ role: "assistant", content })
-		Assistant({ content, tool_calls }) =>
-			Json.to_str({
-				role: "assistant",
-				content,
-				tool_calls: tool_calls.map(call_json),
-			})
-		Tool({ call_id, content }) => Json.to_str({ role: "tool", tool_call_id: call_id, content })
+## A stored message, with every field that a role may leave out optional.
+StoredMessage : {
+	role : Str,
+	content : Field(Str),
+	tool_calls : Field(List(StoredCall)),
+	tool_call_id : Field(Str),
+}
+
+StoredCall : {
+	id : Field(Str),
+	function : Field(StoredFunction),
+}
+
+StoredFunction : { name : Field(Str), arguments : Field(Str) }
+
+## A stored tool call as `ToolCall`; missing parts are empty.
+stored_call : StoredCall -> ToolCall
+stored_call = |call| {
+	function = value_or(call.function, { name: Err(Missing), arguments: Err(Missing) })
+	{
+		id: value_or(call.id, ""),
+		name: value_or(function.name, ""),
+		arguments: value_or(function.arguments, ""),
 	}
+}
 
 ## A tool call as the server expects it back.
 call_json : ToolCall -> CallJson
@@ -281,17 +331,36 @@ expect {
 
 expect Chat.request("u", { model: "m", messages: [], tools: "[{}]" }).body == "{\"messages\":[],\"model\":\"m\",\"stream\":true,\"return_progress\":true,\"tools\":[{}]}"
 
-expect message_json(System("Be brief.")) == "{\"content\":\"Be brief.\",\"role\":\"system\"}"
+expect Chat.message_json(System("Be brief.")) == "{\"content\":\"Be brief.\",\"role\":\"system\"}"
 
-expect message_json(Assistant({ content: "Hi.", tool_calls: [] })) == "{\"content\":\"Hi.\",\"role\":\"assistant\"}"
+expect Chat.message_json(Assistant({ content: "Hi.", tool_calls: [] })) == "{\"content\":\"Hi.\",\"role\":\"assistant\"}"
 
 expect {
 	call = { id: "c1", name: "read_file", arguments: "{\"path\":\"a.roc\"}" }
-	message_json(Assistant({ content: "", tool_calls: [call] }))
+	Chat.message_json(Assistant({ content: "", tool_calls: [call] }))
 		== "{\"content\":\"\",\"role\":\"assistant\",\"tool_calls\":[{\"function\":{\"arguments\":\"{\\\"path\\\":\\\"a.roc\\\"}\",\"name\":\"read_file\"},\"id\":\"c1\",\"type\":\"function\"}]}"
 }
 
-expect message_json(Tool({ call_id: "c1", content: "File not found: a.roc" })) == "{\"content\":\"File not found: a.roc\",\"role\":\"tool\",\"tool_call_id\":\"c1\"}"
+expect Chat.message_json(Tool({ call_id: "c1", content: "File not found: a.roc" })) == "{\"content\":\"File not found: a.roc\",\"role\":\"tool\",\"tool_call_id\":\"c1\"}"
+
+# parse_message is the inverse of message_json.
+round_trip = |message| Chat.parse_message(Chat.message_json(message)) == Ok(message)
+
+expect round_trip(System("Be brief."))
+
+expect round_trip(User("say \"hi\""))
+
+expect round_trip(Assistant({ content: "Hi.", tool_calls: [] }))
+
+expect round_trip(Assistant({ content: "", tool_calls: [{ id: "c1", name: "read_file", arguments: "{\"path\":\"a.roc\"}" }] }))
+
+expect round_trip(Tool({ call_id: "c1", content: "File not found: a.roc" }))
+
+expect Chat.parse_message("not json").is_err()
+
+expect Chat.parse_message("{\"role\":\"nope\",\"content\":\"x\"}") == Err(BadMessage("Unknown message role: nope."))
+
+expect Chat.parse_message("{\"role\":\"tool\",\"content\":\"x\"}") == Err(BadMessage("A tool message needs a tool_call_id."))
 
 # parse_event
 

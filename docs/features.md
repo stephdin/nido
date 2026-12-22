@@ -75,6 +75,26 @@ is in [architecture.md](architecture.md).
   reads `AGENTS.md` again.
 - A turn runs at most 128 steps (`Agent.max_steps`).
 
+### Sessions
+
+- Every conversation is saved to `sessions.db` (SQLite) in the project root,
+  gitignored and write-protected like `nido.conf`. A session row is created
+  with the first user message, then updated after every turn (including
+  interrupted ones) and after `/tools`; failed requests write nothing.
+- A session stores its messages, read paths, "always" tools, start time,
+  permissions, fitted `AGENTS.md`, model and folder. Its title is the first
+  line of the first user message, shortened, or `New session`.
+- `/resume` lists the last 10 sessions, newest first, with the current one
+  marked and bold, message count, relative time and model, then asks for an
+  id; `/resume <id>` loads a session directly.
+  Resuming restores the conversation, read paths and "always" tools, keeps the
+  original system prompt and start time, and uses the current model. Current
+  `nido.conf` permissions win: if they changed, the system prompt is rebuilt
+  and "always" cleared.
+- Save and read failures never break a chat: they print a dim warning, and an
+  unusable `sessions.db` leaves nido running with sessions off. Ctrl+C during a
+  database call is acknowledged and the in-memory conversation is kept.
+
 ### Tools
 
 Every tool result is bounded and says what was cut and how to get the rest.
@@ -171,10 +191,9 @@ These are mentioned in the docs but not implemented yet.
 
 ### Sessions
 
-- Save each conversation to disk as it goes (one JSON line per message), list
-  and resume earlier ones, and search them.
-- Open: whether sessions live in the project (gitignored) or per user, and how
-  a resumed session fits the model's context.
+- Search saved sessions, and delete or rename them.
+- Warn or shorten a resumed session's history when it is near the model's
+  context size.
 
 ### Safety for edits
 

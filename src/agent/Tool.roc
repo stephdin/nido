@@ -222,6 +222,13 @@ Tool :: [].{
 		if segments == ["nido.conf"] {
 			return Err("Path not allowed: nido.conf is nido's own configuration.")
 		}
+		is_sessions =
+			segments == ["sessions.db"]
+				or segments == ["sessions.db-wal"]
+				or segments == ["sessions.db-shm"]
+		if is_sessions {
+			return Err("Path not allowed: ${checked} is nido's session database.")
+		}
 		Ok(checked)
 	}
 }
@@ -327,5 +334,11 @@ expect Tool.check_writable("./Nido.conf").is_err()
 
 # Only the one in the project root is nido's.
 expect Tool.check_writable("docs/nido.conf") == Ok("docs/nido.conf")
+
+expect Tool.check_writable("sessions.db") == Err("Path not allowed: sessions.db is nido's session database.")
+
+expect Tool.check_writable("./Sessions.db-wal").is_err()
+
+expect Tool.check_writable("docs/sessions.db") == Ok("docs/sessions.db")
 
 expect Tool.check_writable(".gitignore") == Ok(".gitignore")

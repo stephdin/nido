@@ -7,6 +7,11 @@ dist/
 # local config (nido creates it on first start)
 nido.conf
 
+# saved sessions (nido creates it as you chat)
+sessions.db
+sessions.db-wal
+sessions.db-shm
+
 # editor and OS files
 .claude/settings.local.json
 .DS_Store

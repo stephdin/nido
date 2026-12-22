@@ -33,6 +33,21 @@ Input :: [].{
 		}
 	}
 
+	## What the user typed at the sessions list: a session id, nothing, or
+	## anything else.
+	session_id : Str -> [Id(U64), Empty, Invalid]
+	session_id = |input| {
+		text = input.trim()
+		if text.is_empty() {
+			Empty
+		} else {
+			match U64.from_str(text) {
+				Ok(n) if n >= 1 => Id(n)
+				_ => Invalid
+			}
+		}
+	}
+
 	## What the user typed at an approval question.
 	answer : Str -> [Yes, No, Always, Invalid]
 	answer = |input|
@@ -44,8 +59,21 @@ Input :: [].{
 		}
 
 	## What the user typed at the chat prompt: a command, or a message for the
-	## model. A line with a space in it is a message, even one starting with `/`.
-	Command : [Empty, Message(Str), Unknown(Str), New, Model, Setup, Tools, Context, Help, Quit]
+	## model. A line with a space in it is a message, even one starting with `/`,
+	## except `/resume <id>`.
+	Command : [
+		Empty,
+		Message(Str),
+		Unknown(Str),
+		New,
+		Model,
+		Setup,
+		Tools,
+		Context,
+		Resume(Try(U64, [Unnumbered])),
+		Help,
+		Quit,
+	]
 	command : Str -> Command
 	command = |line|
 		match line.trim() {
@@ -57,6 +85,12 @@ Input :: [].{
 			"/new" => New
 			"/tools" => Tools
 			"/context" => Context
+			"/resume" => Resume(Err(Unnumbered))
+			other if other.starts_with("/resume ") =>
+				match U64.from_str(other.drop_prefix("/resume ").trim()) {
+					Ok(n) if n >= 1 => Resume(Ok(n))
+					_ => Unknown(other)
+				}
 			other if other.starts_with("/") and !other.contains(" ") => Unknown(other)
 			other => Message(other)
 		}
@@ -84,6 +118,14 @@ expect Input.choice(["a"], "2") == Invalid
 
 expect Input.choice(["a"], "a") == Invalid
 
+expect Input.session_id(" 12 ") == Id(12)
+
+expect Input.session_id("") == Empty
+
+expect Input.session_id("0") == Invalid
+
+expect Input.session_id("x") == Invalid
+
 expect Input.answer(" Y ") == Yes
 
 expect Input.answer("no") == No
@@ -105,6 +147,14 @@ expect Input.command(" /help ") == Help
 expect Input.command("/foo") == Unknown("/foo")
 
 expect Input.command("/context") == Context
+
+expect Input.command("/resume") == Resume(Err(Unnumbered))
+
+expect Input.command("/resume 12") == Resume(Ok(12))
+
+expect Input.command("/resume 0") == Unknown("/resume 0")
+
+expect Input.command("/resume x") == Unknown("/resume x")
 
 # A slash word with a space is a message for the model.
 expect Input.command("/foo bar") == Message("/foo bar")
