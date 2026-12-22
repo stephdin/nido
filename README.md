@@ -54,6 +54,7 @@ Streamed answers and reasoning, file and command tools with approval, per-tool p
 - [how it is built](docs/architecture.md)
 - [the roadmap](docs/roadmap.md)
 - [Roc 0.1.0 notes](docs/roc-0.1.md)
+- [the end-to-end benchmark](bench/README.md)
 
 ## license
 

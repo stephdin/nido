@@ -1,8 +1,9 @@
-version: '3'
+version: "3"
 
 vars:
   APP: src/main.roc
   LINT: lint/main.roc
+  BENCH: bench/main.roc
   BIN: dist/nido{{exeExt}}
 
 tasks:
@@ -18,10 +19,11 @@ tasks:
       - roc {{.APP}} {{.CLI_ARGS}}
 
   check:
-    desc: Type-check the app and the linter, then lint
+    desc: Type-check the app, the linter and the benchmark, then lint
     cmds:
       - roc check {{.APP}}
       - roc check {{.LINT}}
+      - roc check {{.BENCH}}
       - task: lint
 
   lint:
@@ -30,22 +32,29 @@ tasks:
       - roc {{.LINT}}
 
   test:
-    desc: Run all expects in the app, the linter and the modules they import
+    desc: Run all expects in the app, the linter, the benchmark and the modules they import
     cmds:
       - roc test {{.APP}}
       - roc test {{.LINT}}
+      - roc test {{.BENCH}}
+
+  bench:
+    desc: Run the end-to-end benchmark against a real local model
+    deps: [build]
+    cmds:
+      - roc {{.BENCH}} {{.CLI_ARGS}}
 
   fmt:
     desc: Format all Roc files
     cmds:
-      - roc fmt src lint
+      - roc fmt src lint bench
 
   build:
     desc: Build an optimized binary into dist/
     sources:
       - src/**/*
     generates:
-      - '{{.BIN}}'
+      - "{{.BIN}}"
     cmds:
       - mkdir -p dist
       - roc build {{.APP}} --output={{.BIN}}
@@ -54,7 +63,7 @@ tasks:
     desc: Build, then run the compiled binary
     deps: [build]
     cmds:
-      - '{{.BIN}} {{.CLI_ARGS}}'
+      - "{{.BIN}} {{.CLI_ARGS}}"
 
   clean:
     desc: Remove build output
