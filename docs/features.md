@@ -1,0 +1,231 @@
+# Features
+
+What nido can do today, and what the docs mention as still missing or planned.
+Exact user-facing strings are in [behavior.md](behavior.md); the module layout
+is in [architecture.md](architecture.md).
+
+## Available
+
+### Models and server
+
+- Talks to a local `llama.cpp` server through its OpenAI-compatible API:
+  `/v1/models`, `/models/load`, streaming chat completions, tool calls,
+  reasoning, prompt progress and timings.
+- Shows live model state during start-up and `/model`: connecting, waiting for
+  the server, loading with an elapsed counter, and reading the prompt with a
+  progress bar (`return_progress`).
+- Remembers the preferred model in `nido.conf`; if it is missing or none is
+  configured, a picker lists the server's models in server order, marks the
+  loaded one, shows the first alias or id, follows the current model and loads
+  the chosen one.
+- Streams reasoning and the answer. Status lines show waiting, reading the
+  prompt, thinking, or streaming a tool call.
+- Reasoning can be full or collapsed (`display.thinking = full|collapsed`); a
+  collapsed step becomes one line with its time and token count.
+- After an answer, the footer shows prompt tokens, generated tokens, generation
+  speed, turn time and context in use against the model's context size:
+  `└─ 1.7k in · 262 out · 14.7 tok/s · 58s · ctx █░░░░░░░░░ 2% of 32.8k`
+  (`display.statistics = yes|no`).
+- The terminal window title follows the model and folder:
+  `nido · <model> — <folder>`.
+- nido never unloads models; the router evicts when full.
+
+### Start-up, setup and commands
+
+- Reads `nido.conf` at start. Without it, setup asks for the server URL
+  (normalizing `host:port` to a URL, dropping a trailing slash and checking
+  the server) and then statistics and thinking, writes `nido.conf` from the
+  template with the answers and default permissions, and leaves it untouched
+  on Ctrl+C or Ctrl+D.
+- `/help` lists commands and keys.
+- `/new` resets the history to the system prompt (reading `AGENTS.md` again),
+  forgets "always" allowances and read paths, clears the screen and keeps the
+  window title in sync.
+- `/model` shows the picker; Enter, Ctrl+C or Ctrl+D keep the current model.
+  The conversation is kept; Ctrl+C while loading keeps the old model, and a
+  failed load prints the error and shows the picker again.
+- `/setup` asks the setup questions with the current values and applies them
+  at once. A new URL keeps the current model if that server lists it, else the
+  picker shows. Ctrl+C cancels without saving.
+- `/tools` asks for each tool in turn (`allow`, `ask` or `deny`), saves the
+  answers to `nido.conf` and applies them from the next message, keeping the
+  conversation, start time and instructions while forgetting "always" and
+  keeping read paths.
+- `/context` prints one block showing the exact system prompt, the tools
+  offered to the model in `Tools.all` order, and the message counts by role.
+  It sends no request and changes nothing.
+- `/exit` quits; Ctrl+C and Ctrl+D at the prompt quit too.
+- Unknown slash commands print a note instead of going to the model.
+
+### Prompt and project context
+
+- The system prompt contains the rules, operating system, shell, project
+  folder, UTC start time and the project's `AGENTS.md` instructions; without
+  `run_command` the shell line is left out.
+- `AGENTS.md` is read from the project root with the file path rules and
+  symlink checks. A missing, empty, unreadable or non-UTF-8 file is skipped.
+  The trimmed text is sent whole up to 32,000 Unicode characters (the same cap
+  as one `read_file` page); over it, the text is cut at a line boundary with
+  `[AGENTS.md is longer; the rest is cut.]` and the user gets a dim warning
+  with the total and shown character counts.
+- Reading `AGENTS.md` for the prompt is not a tool call and shows no
+  `▸ reading` line. Placeholders in the template are filled before the
+  instructions are appended, so text inside `AGENTS.md` is never interpolated.
+- `/tools`, `/model` and `/setup` keep a conversation's instructions; `/new`
+  reads `AGENTS.md` again.
+- A turn runs at most 128 steps (`Agent.max_steps`).
+
+### Tools
+
+Every tool result is bounded and says what was cut and how to get the rest.
+
+| Tool          | Default | What it does                                                                                                                                                                                                                                                                                                 |
+| ------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `read_file`   | `allow` | Reads exact unnumbered text with optional 1-based `start_line`/`end_line`; pages of up to 300 lines, 2,000 characters per line and 32,000 characters total, stopping at a line boundary. Long lines get a truncation marker; cut pages say how to continue with `start_line`.                                |
+| `list_dir`    | `allow` | Lists a folder sorted folders first, then files, alphabetically; 200 entries per page with `offset` paging.                                                                                                                                                                                                  |
+| `grep`        | `allow` | Finds a literal case-sensitive `pattern` in UTF-8 text files, with optional `path`, `include` glob and `offset`; one `path:line: text` result per matching line, up to 50 per page. Skips `.git/`, binary or unreadable files and symlinks resolving outside the project.                                    |
+| `find_path`   | `allow` | Finds sorted file paths by a project-relative glob (`**`, `*`, `?`), up to 50 per page with `offset`.                                                                                                                                                                                                        |
+| `write_file`  | `ask`   | Creates or overwrites a file, creating missing folders, preserving line endings and previewing the first 10 lines numbered.                                                                                                                                                                                  |
+| `edit_file`   | `ask`   | Replaces exact `old_text` with `new_text` (optional `replace_all`), matching `\r\n` as `\n`; `old_text` must occur once unless `replace_all` is set. Previews old lines in red and new lines in green.                                                                                                       |
+| `delete_path` | `ask`   | Deletes a file, or a folder and everything under it, after checking and counting what is there.                                                                                                                                                                                                              |
+| `move_path`   | `ask`   | Moves or renames a file or folder, creating missing destination folders; refuses to overwrite, move outside the project, or move a folder inside itself.                                                                                                                                                     |
+| `run_command` | `ask`   | Runs a command in the shell detected at start (`Git Bash` or `cmd /c` on Windows, `bash` or `sh` elsewhere), merges stdout and stderr, keeps the first 64 KiB and last 256 KiB while counting dropped bytes, returns the exit code and output, kills the process tree on Ctrl+C, and stops after 10 minutes. |
+
+- Paths stay inside the project and use `/`: no `..`, absolute paths, `~` or
+  drive letters. Symlinks or junctions resolving outside the project are
+  refused. `.git/` and `nido.conf` are protected from changes, and the project
+  root cannot be deleted or moved.
+- `read_file` stays exact unnumbered text so `edit_file` can ask for `old_text`
+  copied from it; line numbers appear in search results, previews and notes.
+- The user sees a status line and short note per call (`12 lines`,
+  `9 entries`, `12 matches`, `3 files`, `deleted`, `moved`, exit code and the
+  last 5 command lines), while the model gets the bounded result.
+- Write and edit calls preview their changes before asking for approval.
+
+### Approval and safety
+
+- `write_file`, `edit_file`, `delete_path`, `move_path` and `run_command` ask
+  `◌ allow? [y] yes · [n] no · [a] always (this session)` after their preview.
+  `a` allows that tool until `/new`. After `n`, an optional reason line is sent
+  to the model; the remaining calls in that reply are skipped. Ctrl+C or
+  Ctrl+D at either question stops the turn.
+- Each tool has a permission in `nido.conf`: `allow`, `ask` or `deny`.
+  Read-only tools default to `allow`; changing tools and `run_command` default
+  to `ask`.
+- A denied tool is left out of the tool definitions; for `run_command`, the
+  shell line leaves the system prompt too. Calling a denied tool anyway
+  returns `This tool is turned off.`
+- Read before change: an existing file can be changed by `write_file` or
+  `edit_file` only after the model has read it with `read_file` in this
+  conversation (any range counts). New files need no read. An unread change is
+  refused with `Read <path> before changing it.`
+- `/new` clears the read paths and "always" allowances; `/tools` keeps the read
+  paths and rebuilds the prompt with the original start time and instructions.
+- Edits are validated before approval: exact `old_text`, the one-match rule,
+  optional `replace_all`, and CRLF-matched-as-LF handling. One that cannot work
+  goes back to the model instead of asking the user.
+- Delete and move default to `ask` and show previews with file/folder counts.
+
+### Interrupting
+
+- Ctrl+C during an answer stops the stream; the history keeps the partial
+  assistant message with `[Interrupted by the user]`.
+- Ctrl+C while a command runs kills the process tree and ends the turn.
+- Ctrl+C at the prompt exits quietly, like `/exit` and Ctrl+D.
+
+### Configuration
+
+- `nido.conf` is gitignored and uses `key = value` lines, blank lines and `#`
+  comments. Values are raw and trimmed. Parsing is strict: bad lines, unknown
+  or repeated keys are errors with the line number; an empty `url` and
+  disallowed words are errors; missing keys get their defaults except `url`.
+  Nested settings use dotted keys.
+- Keys: `url` (e.g. `http://127.0.0.1:9931/v1`), `model` (preferred model id;
+  nido rewrites only that line, and only when it changes),
+  `display.statistics = yes|no`, `display.thinking = full|collapsed`, and
+  `tools.<tool> = allow|ask|deny` for all nine tools.
+
+### Terminal interface
+
+- An append-only CLI styled with ANSI codes, with no TUI redrawing: status
+  lines replace themselves; the only cursor moves clear a status or prompt.
+- Glyph and color roles: `› ` prompt, `▸` accent tool activity and current
+  picker row, `│` dim output rail, `◌` busy status and questions, `◇` finished
+  thought, `└─` usage footer; previews show removed lines red and added lines
+  green. Reasoning streams dimmed.
+- Blocks follow one spacing rule: each printed block starts with a blank line,
+  and lines that belong together stay together.
+
+## Missing or planned
+
+These are mentioned in the docs but not implemented yet.
+
+### Context management
+
+- Warn near the model's context size, then shorten old tool results in the
+  history, later summarize older turns.
+- Extend `/context` with raw tool definitions, token usage and free context.
+- Account for the system prompt and `AGENTS.md` size in context management and
+  allow tuning the instruction cap to the model's context size.
+- Tune `read_file` limits after trying them with a small model.
+
+### Sessions
+
+- Save each conversation to disk as it goes (one JSON line per message), list
+  and resume earlier ones, and search them.
+- Open: whether sessions live in the project (gitignored) or per user, and how
+  a resumed session fits the model's context.
+
+### Safety for edits
+
+- Warn when the folder is not a git repository.
+- Maybe show `git diff` after a turn that changed files.
+
+### Multiline input (postponed)
+
+`Stdin.line!` sends every line as its own message and Shift+Enter looks like
+Enter. Options, simplest first: a trailing `\` continues the line; a `"""` line
+starts and ends a block; bracketed paste (`ESC[?2004h`, untested on Windows);
+raw mode with a custom line editor (`Tty.enable_raw_mode!` + `Stdin.bytes!`;
+[roc-ansi](https://github.com/lukewilliamboswell/roc-ansi) is written for Roc
+0.1.0).
+
+### Model loading status
+
+Loads nido starts or waits for (start-up, `/model`) check `/models` every
+second and show a live counter. The autoload a chat request triggers is still
+open: nothing arrives before a slot starts, an idle timeout fails before the
+headers, and checking `/models` before every turn was dropped as too noisy.
+
+### Instruction files
+
+- Configurable instruction files or a size limit in `nido.conf`.
+- Parent-folder lookup, nested `AGENTS.md` per folder, and `CLAUDE.md`
+  compatibility.
+- A dim start-up line saying `AGENTS.md` was loaded.
+- Re-read `AGENTS.md` on `/tools` if edits mid-session turn out to matter.
+
+### Tool follow-ups
+
+- `copy_path` and `create_directory` (`write_file` already creates parents).
+- Symbol outline for large files (ranges and search first).
+- Regex search or `rg` when installed, and context lines for `grep`.
+- `run_command`: a timeout setting, per-command approval rules (such as always
+  allowing `roc test`), and optional `head_lines`/`tail_lines`.
+- `edit_file`: more than one edit per call if real use shows it is needed.
+
+### Other engines and platform
+
+- `llama.cpp` only for now. Other OpenAI-compatible engines (vLLM, Ollama, LM
+  Studio, ...) may come later as a plain baseline in `llm/` with optional
+  `status`, `stream_options.include_usage`, both reasoning field names and an
+  optional API key, with llama.cpp extras (loading, progress, timings, context
+  size) as an optional engine layer.
+- A custom platform only if basic-cli lacks something concrete, such as
+  sandboxing.
+
+### Not planned
+
+- MCP, subagents and skills.
+- `diagnostics` (needs a language server; `run_command` runs the compiler),
+  images and web tools are not part of the current tool plan.

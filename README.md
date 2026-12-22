@@ -52,8 +52,8 @@ On first start nido asks for the server URL and writes `nido.conf`. Type `/help`
 Streamed answers and reasoning, file and command tools with approval, per-tool permissions, a model picker, `/setup`.
 
 - [what nido does](docs/behavior.md)
+- [features and what's still planned](docs/features.md)
 - [how it is built](docs/architecture.md)
-- [the roadmap](docs/roadmap.md)
 - [Roc 0.1.0 notes](docs/roc-0.1.md)
 - [the end-to-end benchmark](bench/README.md)
 
