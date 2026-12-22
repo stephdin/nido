@@ -41,11 +41,11 @@ ToolView :: [].{
 	}
 
 	## The status line while a command runs: `running · 47s · Compiling src/main.roc…`.
-	progress : { ms : U64, output : Str } -> Str
+	progress : Tools.CommandProgress -> Str
 	progress = |{ ms, output }| {
 		seconds = "${(ms // 1000).to_str()}s"
 		parts =
-			match last_lines(output, 1) {
+			match last_lines(recent_output(output), 1) {
 				[line] => ["running", seconds, Tool.shorten(line, 60)]
 				_ => ["running", seconds]
 			}
@@ -58,9 +58,9 @@ ToolView :: [].{
 		minutes = (RunCommand.timeout_ms // 60000).to_str()
 		(output, ending) =
 			match outcome {
-				Ok({ status, output: o }) => (o, status_words(status))
-				Err(TimedOut(o)) => (o, ["stopped after ${minutes} minutes"])
-				Err(Stopped(o)) => (o, [])
+				Ok({ status, output: o }) => (recent_output(o), status_words(status))
+				Err(TimedOut(o)) => (recent_output(o), ["stopped after ${minutes} minutes"])
+				Err(Stopped(o)) => (recent_output(o), [])
 				Err(Failed(message)) => ("", ["could not run: ${message}"])
 			}
 		kept = last_lines(output, finished_lines).concat(ending)
@@ -114,7 +114,8 @@ doing = |action| {
 	detail =
 		match action {
 			ReadFile(read) => read.path
-			ListDir(path) | RunCommand(path) => path
+			ListDir(listing) => listing.path
+			RunCommand(path) => path
 			WriteFile(w) => w.path
 			EditFile(e) => e.path
 		}
@@ -139,6 +140,15 @@ tool_line = |word, detail| "${View.accent("› ${word}")} ${detail}"
 
 finished_lines : U64
 finished_lines = 5
+
+## The kept output for last lines: all of it, or the tail when bytes were cut.
+recent_output : RunCommand.Output -> Str
+recent_output = |output|
+	if output.dropped == 0 {
+		output.head.concat(output.tail)
+	} else {
+		output.tail
+	}
 
 ## The last `n` lines with text, trimmed at the end.
 last_lines : Str, U64 -> List(Str)
@@ -203,11 +213,13 @@ read = |path| ReadFile({ path, start_line: 1, end_line: Err(Unset) })
 
 expect ToolView.started(read("src/main.roc")) == "${View.accent("› reading")} src/main.roc"
 
-expect ToolView.started(ListDir(".")) == "${View.accent("› listing")} ."
+listing = |path| ListDir({ path, offset: 0 })
+
+expect ToolView.started(listing(".")) == "${View.accent("› listing")} ."
 
 expect ToolView.started(WriteFile({ path: "a.roc", content: "", lines: 0, existing: New })) == "${View.accent("› writing")} a.roc"
 
-expect ToolView.finished(ListDir("."), "9 entries") == "  ${Ansi.dim("9 entries")}\n"
+expect ToolView.finished(listing("."), "9 entries") == "  ${Ansi.dim("9 entries")}\n"
 
 expect ToolView.started(RunCommand("ls")) == "${View.accent("› running")} ls\n"
 
@@ -261,12 +273,19 @@ expect ToolView.preview(RunCommand("cd src\nls")) == "${View.accent("› run")} 
 
 # Commands
 
-expect ToolView.progress({ ms: 47200, output: "a\nCompiling src/main.roc\n\n" }) == "${Ansi.clear_line}${Ansi.dim("running · 47s · Compiling src/main.roc")}"
+output = |text| { head: text, tail: "", dropped: 0 }
 
-expect ToolView.progress({ ms: 3000, output: "" }) == "${Ansi.clear_line}${Ansi.dim("running · 3s")}"
+expect ToolView.progress({ ms: 47200, output: output("a\nCompiling src/main.roc\n\n") }) == "${Ansi.clear_line}${Ansi.dim("running · 47s · Compiling src/main.roc")}"
+
+expect ToolView.progress({ ms: 3000, output: output("") }) == "${Ansi.clear_line}${Ansi.dim("running · 3s")}"
 
 expect
-	ToolView.ended(Ok({ status: Exited(1), output: "1\n2\n3\n4\n5\n6\n" }))
+	ToolView.ended(Ok({ status: Exited(1), output: output("1\n2\n3\n4\n5\n6\n") }))
 		== Ansi.clear_line.concat(["2", "3", "4", "5", "6", "exit code 1"].map(|l| "${Ansi.dim("  ${l}")}\n") |> Str.join_with(""))
 
-expect ToolView.ended(Ok({ status: Exited(0), output: "" })) == Ansi.clear_line
+expect ToolView.ended(Ok({ status: Exited(0), output: output("") })) == Ansi.clear_line
+
+# After bytes were cut, the last lines come from the tail.
+expect
+	ToolView.ended(Ok({ status: Exited(0), output: { head: "old\n", tail: "a\nb\n", dropped: 10 } }))
+		== Ansi.clear_line.concat(["a", "b"].map(|l| "${Ansi.dim("  ${l}")}\n") |> Str.join_with(""))

@@ -376,9 +376,13 @@ expect size(999) == "999 B"
 expect size(3249) == "3.2 kB"
 
 # Tool calls come from ToolView.
-expect ChatView.event(Full, Started(ListDir("."))) == ToolView.started(ListDir("."))
+listing = ListDir({ path: ".", offset: 0 })
 
-expect ChatView.event(Full, Command(Progress({ ms: 3000, output: "" }))) == ToolView.progress({ ms: 3000, output: "" })
+expect ChatView.event(Full, Started(listing)) == ToolView.started(listing)
+
+no_output = { head: "", tail: "", dropped: 0 }
+
+expect ChatView.event(Full, Command(Progress({ ms: 3000, output: no_output }))) == ToolView.progress({ ms: 3000, output: no_output })
 
 # Usage
 

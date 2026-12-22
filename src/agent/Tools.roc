@@ -18,20 +18,23 @@ Tools :: [].{
 		write_file! : Str, Str => WriteFile.Outcome,
 	}
 
+	## Progress while a command runs: the time and the bounded output so far.
+	CommandProgress : { ms : U64, output : RunCommand.Output }
+
 	## The port for commands. `name` says which shell, for the system prompt; `run!` runs
 	## a line in the project folder, reports each second, stops on timeout or Ctrl+C.
 	Shell : {
 		name : Str,
-		run! : Str, U64, ({ ms : U64, output : Str } => {}) => RunCommand.Outcome,
+		run! : Str, U64, (CommandProgress => {}) => RunCommand.Outcome,
 	}
 
 	## Progress while a command runs, and how it ended.
-	CommandEvent : [Progress({ ms : U64, output : Str }), Ended(RunCommand.Outcome)]
+	CommandEvent : [Progress(CommandProgress), Ended(RunCommand.Outcome)]
 
 	## A checked tool call, ready to run.
 	Action : [
 		ReadFile(ReadFile.Read),
-		ListDir(Str),
+		ListDir(ListDir.Checked),
 		WriteFile(WriteFile.Write),
 		EditFile(EditFile.Edit),
 		RunCommand(Str),
@@ -80,7 +83,7 @@ Tools :: [].{
 	prepare! = |files, call|
 		match call.name {
 			"read_file" => ReadFile.parse(call.arguments).map_ok(|read| ReadFile(read))
-			"list_dir" => ListDir.parse(call.arguments).map_ok(|path| ListDir(path))
+			"list_dir" => ListDir.parse(call.arguments).map_ok(|listing| ListDir(listing))
 			"write_file" => {
 				args = WriteFile.parse(call.arguments)?
 				WriteFile.prepare(args, (files.read_file!)(args.path)).map_ok(|w| WriteFile(w))
@@ -105,9 +108,9 @@ Tools :: [].{
 				outcome = (files.read_file!)(read.path)
 				Ok({ result: ReadFile.result(read, outcome), note: ReadFile.note(read, outcome) })
 			}
-			ListDir(path) => {
-				outcome = (files.list_dir!)(path)
-				Ok({ result: ListDir.result(path, outcome), note: ListDir.note(outcome) })
+			ListDir(listing) => {
+				outcome = (files.list_dir!)(listing.path)
+				Ok({ result: ListDir.result(listing, outcome), note: ListDir.note(outcome) })
 			}
 			WriteFile(w) => {
 				outcome = (files.write_file!)(w.path, WriteFile.text(w))
@@ -202,7 +205,7 @@ expect Tools.find("list_dir").map_ok(|tool| tool.verb) == Ok("list")
 
 expect Tools.find("search").is_err()
 
-expect Tools.name(ListDir(".")) == "list_dir"
+expect Tools.name(ListDir({ path: ".", offset: 0 })) == "list_dir"
 
 expect Tools.summary(call("read_file", "{\"path\":\"src/main.roc\"}")) == { tool: "read_file", detail: "src/main.roc" }
 

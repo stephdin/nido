@@ -56,7 +56,7 @@ src/
       ListDir.roc
       WriteFile.roc     plus Write and prepare (the file as read, its line endings)
       EditFile.roc      plus Edit and prepare (the edit applied to the file as read)
-      RunCommand.roc    plus Outcome and timeout_ms
+      RunCommand.roc    plus Output, Outcome and timeout_ms
   config/               nido.conf as text
     KeyValue.roc        the line format: parse, get, set
     Config.roc          nido.conf as types: Display, Setup, Settings, Save (the port), Error
@@ -76,7 +76,7 @@ src/
   adapters/             effects only
     HttpTransport.roc   client: a Transport.Client for a URL
     Files.roc           port: Tools.Files
-    Shell.roc           detect!: Tools.Shell for the shell found
+    Shell.roc           detect!: Tools.Shell; bounded head and tail output
     Clock.roc           port: Session.Clock
     ConfigFile.roc      load! and save: Config.Save
 lint/                   the house rules a machine can check: `task lint`

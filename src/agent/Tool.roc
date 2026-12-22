@@ -37,6 +37,49 @@ Tool :: [].{
 	file_path : { type : Str, description : Str }
 	file_path = string("File path relative to the project root.")
 
+	## A JSON field that may be missing or `null`.
+	Optional(a) : Try(Try(a, [Null]), [Missing])
+
+	## A JSON number or a numeric string, as small models may quote numbers.
+	IntArg := I64.{
+		is_eq : _
+		parser_for : encoding -> (state -> ArgParsed(IntArg, state))
+			where [
+				encoding.parse_i64 : encoding, state -> ArgParsed(I64, state),
+				encoding.parse_str : encoding, state -> ArgParsed(Str, state),
+			]
+		parser_for = |encoding| {
+			Encoding : encoding
+			|state| {
+				match encoding.parse_i64(state) {
+					Ok(parsed) => Ok({ value: IntArg.(parsed.value), rest: parsed.rest })
+					Err(_) => {
+						parsed =
+							encoding.parse_str(state) ? |InvalidJson(message)| InvalidJson(message)
+						number =
+							match I64.from_str(parsed.value.trim()) {
+								Ok(value) => Ok(value)
+								Err(_) => Err(InvalidJson("Numbers are whole numbers, like 12."))
+							}
+						Ok({ value: IntArg.(number?), rest: parsed.rest })
+					}
+				}
+			}
+		}
+	}
+
+	## The number in an `IntArg`.
+	int_arg : IntArg -> I64
+	int_arg = |IntArg.(n)| n
+
+	## An optional integer argument: missing or `null` is `Err(Unset)`.
+	optional_int : Optional(IntArg) -> Try(I64, [Unset])
+	optional_int = |field|
+		match field {
+			Ok(Ok(arg)) => Ok(int_arg(arg))
+			_ => Err(Unset)
+		}
+
 	## `1 line`, `12 lines`: for notes and results.
 	lines : U64 -> Str
 	lines = |n| if (n == 1) "1 line" else "${n.to_str()} lines"
@@ -99,6 +142,9 @@ Tool :: [].{
 	}
 }
 
+## What a format's parser returns for one value.
+ArgParsed(a, state) : Try({ value : a, rest : state }, [InvalidJson(Str)])
+
 ## The `{"path": ...}` argument of the file tools; a missing path decodes as "".
 PathArgs := { path : Str ?? "" }.{
 	is_eq : _
@@ -116,6 +162,17 @@ expect Tool.path_in("not json").is_err()
 expect Tool.check_path(" src\\cli\\View.roc ") == Ok("src/cli/View.roc")
 
 expect Tool.integer("How many.") == { type: "integer", description: "How many." }
+
+parse_int_args : Str -> Try({ n : Optional(IntArg) }, [InvalidJson(Str)])
+parse_int_args = |json| Json.parse(json)
+
+expect parse_int_args("{\"n\":5}").map_ok(|args| Tool.optional_int(args.n)) == Ok(Ok(5))
+
+expect parse_int_args("{\"n\":\"5\"}").map_ok(|args| Tool.optional_int(args.n)) == Ok(Ok(5))
+
+expect parse_int_args("{\"n\":null}").map_ok(|args| Tool.optional_int(args.n)) == Ok(Err(Unset))
+
+expect parse_int_args("{}").map_ok(|args| Tool.optional_int(args.n)) == Ok(Err(Unset))
 
 expect Tool.shorten("abcdef", 3) == "abc…"
 

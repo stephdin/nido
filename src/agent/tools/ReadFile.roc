@@ -54,8 +54,8 @@ ReadFile :: [].{
 		invalid = "Invalid arguments for read_file. Send {\"path\": \"<file>\"}."
 		args : {
 			path : Try(Str, [Missing]),
-			start_line : Optional(Bound),
-			end_line : Optional(Bound),
+			start_line : Tool.Optional(Tool.IntArg),
+			end_line : Tool.Optional(Tool.IntArg),
 		}
 		args =
 			match Json.parse(arguments) {
@@ -69,12 +69,12 @@ ReadFile :: [].{
 			}
 		path = Tool.check_path(raw_path)?
 		start_line =
-			match line_number(args.start_line) {
+			match Tool.optional_int(args.start_line) {
 				Ok(n) if n > 0 => n.to_u64_try() ?? 1
 				_ => 1
 			}
 		end_line =
-			match line_number(args.end_line) {
+			match Tool.optional_int(args.end_line) {
 				Ok(n) if n > 0 => {
 					last = n.to_u64_try() ?? start_line
 					if last < start_line {
@@ -161,39 +161,6 @@ max_line_chars = 2000
 max_chars : U64
 max_chars = 32000
 
-## A line bound from the arguments: a JSON number or a numeric string.
-Bound := I64.{
-	is_eq : _
-	parser_for : encoding -> (state -> Parsed(Bound, state))
-		where [
-			encoding.parse_i64 : encoding, state -> Parsed(I64, state),
-			encoding.parse_str : encoding, state -> Parsed(Str, state),
-		]
-	parser_for = |encoding| {
-		Encoding : encoding
-		|state| {
-			match encoding.parse_i64(state) {
-				Ok(parsed) => Ok({ value: Bound.(parsed.value), rest: parsed.rest })
-				Err(_) => {
-					parsed = encoding.parse_str(state) ? |InvalidJson(message)| InvalidJson(message)
-					number =
-						match I64.from_str(parsed.value.trim()) {
-							Ok(value) => Ok(value)
-							Err(_) => Err(InvalidJson("Line numbers are whole numbers, like 12."))
-						}
-					Ok({ value: Bound.(number?), rest: parsed.rest })
-				}
-			}
-		}
-	}
-}
-
-## What a format's parser returns for one value.
-Parsed(a, state) : Try({ value : a, rest : state }, [InvalidJson(Str)])
-
-## A JSON field that may be missing or `null`.
-Optional(a) : Try(Try(a, [Null]), [Missing])
-
 ## A line with the ending it had in the file: `\n`, `\r\n` or none at the end.
 Line : {
 	text : Str,
@@ -222,17 +189,6 @@ cut_note = |page, total| {
 	more = "Read more with start_line: ${(page.last + 1).to_str()}."
 	"[Lines ${span}. ${more}]"
 }
-
-## The line bound as a signed number, or `Unset` when missing or null.
-line_number : Optional(Bound) -> Try(I64, [Unset])
-line_number = |field|
-	match field {
-		Ok(Ok(bound)) => Ok(unwrap(bound))
-		_ => Err(Unset)
-	}
-
-unwrap : Bound -> I64
-unwrap = |Bound.(n)| n
 
 ## The last line a read asks for, after clamping to the file.
 end_of : Read, U64 -> U64
