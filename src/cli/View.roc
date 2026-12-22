@@ -264,6 +264,7 @@ View :: [].{
 			BadConfig(DuplicateKey(line, key)) => "${at_line(line)}: ${key} is set twice."
 			BadConfig(MissingKey(key)) => "nido.conf: ${key} is missing."
 			BadConfig(BadValue(line, key, words)) => "${at_line(line)}: ${key} is ${either(words)}."
+			BadConfig(EmptyValue(line, key)) => "${at_line(line)}: ${key} cannot be empty."
 			Unreachable(url) => "No llama.cpp server at ${url}."
 			Interrupted => "Interrupted."
 			NoModels(url) => "The server at ${url} lists no models."
@@ -275,6 +276,7 @@ View :: [].{
 			Broken(_, Failed(msg)) => msg
 			Broken(_, InvalidJson(msg)) => "Could not decode the server's answer: ${msg}"
 			Broken(_, BadUtf8) => "The server's answer is not valid UTF-8."
+			Broken(_, ServerErr(msg)) => "The server reported an error: ${msg}"
 		}
 }
 
@@ -401,5 +403,9 @@ expect View.prompt == "\n${View.accent("›")} "
 expect View.unknown_command("/foo") == Ansi.dim("Unknown command: /foo. Try /help.")
 
 expect View.error(BadConfig(BadValue(3, "statistics", ["yes", "no"]))) == "nido.conf, line 3: statistics is yes or no."
+
+expect View.error(BadConfig(EmptyValue(4, "url"))) == "nido.conf, line 4: url cannot be empty."
+
+expect View.error(Broken({ content: "", reasoning: "", tool_calls: [] }, ServerErr("boom"))) == "The server reported an error: boom"
 
 expect View.error(BadStatus(404.U16, "gone")) == "The server answered 404: gone"

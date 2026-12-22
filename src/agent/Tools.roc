@@ -162,8 +162,14 @@ Tools :: [].{
 shortened : Str -> Str
 shortened = |text| {
 	line = Str.split_on(text, "\n").first() ?? ""
-	short = Str.from_utf8(line.to_utf8().take_first(60)) ?? ""
-	if (short == text) text else "${short}…"
+	short = Tool.shorten(line, 60)
+	if line == text {
+		short
+	} else if short == line {
+		"${short}…"
+	} else {
+		short
+	}
 }
 
 # Tests
@@ -210,3 +216,9 @@ expect Tools.summary(call("list_dir", "{\"path\":\"src\"}")) == { tool: "list_di
 
 # Cut-off arguments of a write: the first line, at most 60 bytes.
 expect Tools.summary(call("write_file", "{\"content\":\"a\nb")) == { tool: "write_file", detail: "{\"content\":\"a…" }
+
+# A cut inside a multi-byte character keeps the text before it.
+expect {
+	text = "a${Str.repeat("é", 40)}"
+	Tools.summary(call("write_file", text)) == { tool: "write_file", detail: "a${Str.repeat("é", 29)}…" }
+}

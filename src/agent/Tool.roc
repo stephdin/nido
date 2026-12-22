@@ -37,6 +37,15 @@ Tool :: [].{
 	lines : U64 -> Str
 	lines = |n| if (n == 1) "1 line" else "${n.to_str()} lines"
 
+	## At most `max` bytes, cut at a character; `…` means it was cut.
+	shorten : Str, U64 -> Str
+	shorten = |text, max|
+		if text.count_utf8_bytes() <= max {
+			text
+		} else {
+			"${Str.from_utf8_lossy(text.to_utf8().take_first(max)).drop_suffix("\u(fffd)")}…"
+		}
+
 	## The path in a tool call's arguments.
 	path_in : Str -> Try(Str, [InvalidJson(Str)])
 	path_in = |arguments| {
@@ -46,7 +55,7 @@ Tool :: [].{
 	}
 
 	## Only paths inside the project: no absolute paths, drive letters, `~` or `..`.
-	## `Err` holds the message for the model.
+	## Paths come back with `/`; `Err` holds the message for the model.
 	check_path : Str -> Try(Str, Str)
 	check_path = |path| {
 		trimmed = path.trim()
@@ -54,7 +63,8 @@ Tool :: [].{
 			return Err("The path is empty. Give a file path like src/main.roc.")
 		}
 
-		segments = Str.split_on(Str.replace_each(trimmed, "\\", "/"), "/")
+		normalized = Str.replace_each(trimmed, "\\", "/")
+		segments = Str.split_on(normalized, "/")
 		rooted = trimmed.starts_with("/") or trimmed.starts_with("\\") or trimmed.starts_with("~")
 		absolute = rooted or trimmed.contains(":")
 		if absolute or segments.contains("..") {
@@ -63,7 +73,7 @@ Tool :: [].{
 			)
 		}
 
-		Ok(trimmed)
+		Ok(normalized)
 	}
 
 	## Like `check_path`, for tools that change files: also nothing inside `.git`
@@ -72,7 +82,7 @@ Tool :: [].{
 	check_writable = |path| {
 		checked = check_path(path)?
 		segments =
-			Str.split_on(Str.replace_each(checked, "\\", "/"), "/")
+			Str.split_on(checked, "/")
 				.keep_if(|s| s != "" and s != ".")
 				.map(|s| s.with_ascii_lowercased())
 		if segments.first() == Ok(".git") {
@@ -99,7 +109,14 @@ expect Tool.path_in("{\"file\":\"a.roc\"}") == Ok("")
 
 expect Tool.path_in("not json").is_err()
 
-expect Tool.check_path(" src\\cli\\View.roc ") == Ok("src\\cli\\View.roc")
+expect Tool.check_path(" src\\cli\\View.roc ") == Ok("src/cli/View.roc")
+
+expect Tool.shorten("abcdef", 3) == "abc…"
+
+expect Tool.shorten("abc", 3) == "abc"
+
+# A cut inside a multi-byte character drops the whole character.
+expect Tool.shorten("üü", 3) == "ü…"
 
 expect Tool.check_path("../secret.txt") == Err("Path not allowed: ../secret.txt. Use a path inside the project, like src/main.roc.")
 

@@ -1,4 +1,5 @@
 import pf.Path
+import pf.System
 import ../agent/Tools
 
 ## `Tools.Files`: file access relative to the working directory.
@@ -7,9 +8,78 @@ Files :: [].{
 	port = { read_file!, list_dir!, write_file! }
 }
 
+## Basic-cli's UTF-8 paths split at `/`; the model may write `\` on Windows.
+path_of = |path| Path.utf8(Str.replace_each(path, "\\", "/"))
+
+## Whether `path` is `root` or under it, after normalizing Windows paths.
+within : Str, Str, Bool -> Bool
+within = |root, path, windows| {
+	r = normalized(root, windows)
+	p = normalized(path, windows)
+	prefix = if (r.ends_with("/")) r else "${r}/"
+	p == r or p.starts_with(prefix)
+}
+
+normalized = |text, windows| {
+	slashed = if (windows) Str.replace_each(text, "\\", "/") else text
+	trimmed = if (slashed == "/") slashed else slashed.drop_suffix("/")
+	if (windows) trimmed.with_ascii_lowercased() else trimmed
+}
+
+## Refuse a path whose existing target or ancestor resolves outside the project.
+inside! = |path| {
+	root =
+		match Path.canonicalize!(Path.utf8(".")) {
+			Ok(resolved) => resolved
+			Err(PathErr(err, _)) =>
+				return Err(Other("Could not resolve the project folder: ${err.to_str()}"))
+		}
+	existing = nearest_existing!(path)?
+	resolved =
+		match Path.canonicalize!(existing) {
+			Ok(target) => target
+			Err(PathErr(err, _)) => return Err(Other(err.to_str()))
+		}
+	windows =
+		match System.target!().os() {
+			Windows(_) => True
+			_ => False
+		}
+	if within(Path.display(root), Path.display(resolved), windows) {
+		Ok({})
+	} else {
+		Err(Other("Path not allowed: it points outside the project"))
+	}
+}
+
+## `path` if it exists, else its nearest existing ancestor, or `.`.
+nearest_existing! = |path| {
+	var $current = path
+	while True {
+		match Path.exists!($current) {
+			Ok(True) => return Ok($current)
+			Ok(False) =>
+				match Path.parent($current) {
+					Ok(parent) => {
+						$current = if (Path.display(parent).is_empty()) Path.utf8(".") else parent
+					}
+					Err(NoParent) => {
+						return Err(Other("Path not allowed: it points outside the project"))
+					}
+				}
+			Err(PathErr(err, _)) => return Err(Other(err.to_str()))
+		}
+	}
+}
+
 read_file! : Str => Try(Str, [NotFound, IsADirectory, Other(Str)])
 read_file! = |path| {
-	match Path.read_utf8!(Path.utf8(path)) {
+	file = path_of(path)
+	match inside!(file) {
+		Ok({}) => {}
+		Err(Other(message)) => return Err(Other(message))
+	}
+	match Path.read_utf8!(file) {
 		Ok(text) => Ok(text)
 		Err(PathErr(err, _)) =>
 			if err == NotFound {
@@ -25,8 +95,11 @@ read_file! = |path| {
 ## Creates missing folders first.
 write_file! : Str, Str => Try({}, [Other(Str)])
 write_file! = |path, text| {
-	# `Path.parent` only splits at `/`.
-	file = Path.utf8(Str.replace_each(path, "\\", "/"))
+	file = path_of(path)
+	match inside!(file) {
+		Ok({}) => {}
+		Err(Other(message)) => return Err(Other(message))
+	}
 	match Path.parent(file) {
 		Ok(dir) if !Path.display(dir).is_empty() => {
 			match Path.create_all!(dir) {
@@ -45,7 +118,11 @@ write_file! = |path, text| {
 ## Entry names only, without the folder.
 list_dir! : Str => Try(List({ name : Str, is_dir : Bool }), [NotFound, NotADirectory, Other(Str)])
 list_dir! = |path| {
-	dir = Path.utf8(path)
+	dir = path_of(path)
+	match inside!(dir) {
+		Ok({}) => {}
+		Err(Other(message)) => return Err(Other(message))
+	}
 	match Path.type!(dir) {
 		Ok(IsDir) => {}
 		Ok(_) => return Err(NotADirectory)
@@ -65,3 +142,19 @@ list_dir! = |path| {
 		Err(PathErr(err, _)) => Err(Other(err.to_str()))
 	}
 }
+
+# Tests
+
+expect within("/project", "/project", False)
+
+expect within("/project", "/project/src/main.roc", False)
+
+expect !within("/project", "/project2/main.roc", False)
+
+expect !within("/project", "/secret", False)
+
+expect within("C:\\project", "C:/Project/src", True)
+
+expect within("/", "/etc/passwd", False)
+
+expect !within("/p", "/p\\../secret", False)

@@ -46,7 +46,7 @@ ToolView :: [].{
 		seconds = "${(ms // 1000).to_str()}s"
 		parts =
 			match last_lines(output, 1) {
-				[line] => ["running", seconds, shortened(line, 60)]
+				[line] => ["running", seconds, Tool.shorten(line, 60)]
 				_ => ["running", seconds]
 			}
 		View.status_line(Str.join_with(parts, " · "))
@@ -64,7 +64,7 @@ ToolView :: [].{
 				Err(Failed(message)) => ("", ["could not run: ${message}"])
 			}
 		kept = last_lines(output, finished_lines).concat(ending)
-		lines = kept.map(|line| Ansi.dim("  ${shortened(line, 120)}"))
+		lines = kept.map(|line| Ansi.dim("  ${Tool.shorten(line, 120)}"))
 		Ansi.clear_line.concat(lines.map(|line| "${line}\n") |> Str.join_with(""))
 	}
 
@@ -148,15 +148,6 @@ last_lines = |output, n| {
 			.keep_if(|line| !line.is_empty())
 	if (lines.len() > n) lines.drop_first(lines.len() - n) else lines
 }
-
-## At most `max` bytes, cut at a character, with `…` if cut.
-shortened : Str, U64 -> Str
-shortened = |text, max|
-	if text.count_utf8_bytes() <= max {
-		text
-	} else {
-		"${Str.from_utf8_lossy(text.to_utf8().take_first(max)).drop_suffix("\u(fffd)")}…"
-	}
 
 ## The first `preview_lines` lines, numbered, and how many more there are.
 numbered : Str, U64 -> List(Str)
@@ -276,5 +267,3 @@ expect
 		== Ansi.clear_line.concat(["2", "3", "4", "5", "6", "exit code 1"].map(|l| "${Ansi.dim("  ${l}")}\n") |> Str.join_with(""))
 
 expect ToolView.ended(Ok({ status: Exited(0), output: "" })) == Ansi.clear_line
-
-expect shortened("abcdef", 3) == "abc…"

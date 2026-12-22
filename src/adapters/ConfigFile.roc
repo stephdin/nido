@@ -53,7 +53,12 @@ save_permissions! = |permissions| {
 ## The preferred model. Writes only if the value changed.
 save_model! : Str => Try({}, [SaveFailed(Str)])
 save_model! = |id| {
-	text = read!() ?? ""
+	text =
+		match read!() {
+			Ok(content) => content
+			Err(Missing) => Config.template
+			Err(Unreadable(msg)) => return Err(SaveFailed(msg))
+		}
 	updated = Config.with_model(text, id)
 	if updated == text {
 		return Ok({})

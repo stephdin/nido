@@ -78,10 +78,11 @@ name = "read_file"
 max_lines : U64
 max_lines = 300
 
-## The first `max_lines` lines, and how many were left out.
+## The first `max_lines` lines, and how many were left out. A final newline
+## doesn't start another line.
 cut_off : Str -> Str
 cut_off = |text| {
-	lines = Str.split_on(text, "\n")
+	lines = Str.split_on(text.drop_suffix("\n"), "\n")
 	if lines.len() <= max_lines {
 		return text
 	}
@@ -111,6 +112,11 @@ expect ReadFile.result("a.roc", Err(NotFound)) == "File not found: a.roc."
 expect ReadFile.result("src", Err(IsADirectory)) == "src is a directory, not a file. Use list_dir to see what is in it."
 
 expect ReadFile.result("a.roc", Ok(Str.repeat("x\n", 300).concat("last"))) == "${Str.repeat("x\n", 300)}[Cut off: showing 300 of 301 lines.]"
+
+# A final newline doesn't add a line to the count.
+expect ReadFile.result("a.roc", Ok(Str.repeat("x\n", 300))) == Str.repeat("x\n", 300)
+
+expect ReadFile.result("a.roc", Ok(Str.repeat("x\n", 301))).ends_with("showing 300 of 301 lines.]")
 
 expect ReadFile.result("a.roc", Ok("a\nb")) == "a\nb"
 

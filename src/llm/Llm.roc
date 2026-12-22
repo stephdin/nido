@@ -21,7 +21,7 @@ Llm :: [].{
 	StreamErr : [
 		TransportErr(Str),
 		BadStatus(U16, Str),
-		Broken(Chat.Reply, [Failed(Str), InvalidJson(Str), BadUtf8]),
+		Broken(Chat.Reply, [Failed(Str), InvalidJson(Str), BadUtf8, ServerErr(Str)]),
 	]
 
 	## Why `list_models!` failed. `Unreachable` carries the base URL.
@@ -66,7 +66,7 @@ Llm :: [].{
 				match item {
 					Ok(b) => b
 					Err(Interrupted) => {
-						return Ok({ reply: $reply, timings: Err(NoTimings), interrupted: True })
+						return Ok({ reply: $reply, timings: $timings, interrupted: True })
 					}
 					Err(Failed(msg)) => {
 						return Err(Broken($reply, Failed(msg)))
@@ -94,6 +94,25 @@ Llm :: [].{
 				if parsed.timings.is_ok() {
 					$timings = parsed.timings
 				}
+			}
+		}
+
+		# A stream may end without a final blank line or newline.
+		last =
+			match Sse.finish($rest) {
+				Ok(events) => events
+				Err(err) => return Err(Broken($reply, err))
+			}
+		for event in last {
+			parsed =
+				match Chat.parse_event(event) {
+					Ok(e) => e
+					Err(err) => return Err(Broken($reply, err))
+				}
+			$state = on_event!($state, $reply, parsed)
+			$reply = Chat.apply($reply, parsed.delta)
+			if parsed.timings.is_ok() {
+				$timings = parsed.timings
 			}
 		}
 

@@ -40,6 +40,7 @@ Config :: [].{
 		DuplicateKey(U64, Str),
 		MissingKey(Str),
 		BadValue(U64, Str, List(Str)),
+		EmptyValue(U64, Str),
 	]
 
 	## The settings in the file; a missing key gets its default (except `url`).
@@ -86,7 +87,11 @@ settings = |text| {
 	permission_keys = Tools.all.map(|tool| permission_key(tool.name))
 	keys = ["url", "model", "display.statistics", "display.thinking"].concat(permission_keys)
 	entries = KeyValue.parse(text, keys)?
-	url = KeyValue.get(entries, "url") ? |_| MissingKey("url")
+	url_entry = KeyValue.find(entries, "url") ? |_| MissingKey("url")
+	if url_entry.value.is_empty() {
+		return Err(EmptyValue(url_entry.line, "url"))
+	}
+	url = url_entry.value
 	model =
 		match KeyValue.get(entries, "model") {
 			Ok(id) if !id.is_empty() => Ok(id)
@@ -150,6 +155,8 @@ expect with_url("display.statistics = off") == Err(BadConfig(BadValue(2, "displa
 expect with_url("display.thinking =") == Err(BadConfig(BadValue(2, "display.thinking", ["full", "collapsed"])))
 
 expect Config.parse("# nothing\n") == Err(BadConfig(MissingKey("url")))
+
+expect Config.parse("url =\n") == Err(BadConfig(EmptyValue(1, "url")))
 
 expect Config.parse("model_url = x") == Err(BadConfig(UnknownKey(1, "model_url")))
 

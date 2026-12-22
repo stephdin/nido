@@ -84,9 +84,9 @@ Server :: [].{
 
 		started = (ports.clock.ms!)()
 		var $current = model
-		var $requested = requested
+		var $waiting = requested
 		while True {
-			match load_step($current, $requested) {
+			match load_step($current, $waiting) {
 				Ready => return Ok({ ports, model: $current })
 				Failed => return Err(LoadFailed(model.name))
 				Wait => {
@@ -94,7 +94,7 @@ Server :: [].{
 					(ports.clock.sleep!)(1000)?
 					models = Llm.list_models!(ports.client)?
 					$current = Models.find(models, model.id) ? |_| LoadFailed(model.name)
-					$requested = False
+					$waiting = requested and in_grace((ports.clock.ms!)() - started)
 				}
 			}
 		}
@@ -105,13 +105,19 @@ Server :: [].{
 	models! = |ports| Llm.list_models!(ports.client)
 }
 
-## A load just `requested` may still show `unloaded` before the first check.
+## A requested load may still show `unloaded` while it starts.
+load_grace_ms : U64
+load_grace_ms = 5000
+
+in_grace : U64 -> Bool
+in_grace = |elapsed_ms| elapsed_ms < load_grace_ms
+
 load_step : Models.Model, Bool -> [Ready, Wait, Failed]
-load_step = |model, requested|
+load_step = |model, waiting|
 	match model.status {
 		Loaded => Ready
 		Loading => Wait
-		_ => if (requested) Wait else Failed
+		_ => if (waiting) Wait else Failed
 	}
 
 # Tests
@@ -131,3 +137,9 @@ expect load_step(m("a", Loading), False) == Wait
 expect load_step(m("a", Unloaded), True) == Wait
 
 expect load_step(m("a", Unloaded), False) == Failed
+
+expect in_grace(0)
+
+expect in_grace(load_grace_ms - 1)
+
+expect !in_grace(load_grace_ms)

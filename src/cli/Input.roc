@@ -3,14 +3,16 @@
 Input :: [].{
 
 	## A server URL as typed, with the gaps filled: `127.0.0.1:9931` →
-	## `http://127.0.0.1:9931/v1`. A URL with a path stays as it is.
+	## `http://127.0.0.1:9931/v1`. A URL with a path stays as it is, without
+	## a trailing slash.
 	server_url : Str -> Str
 	server_url = |input| {
 		text = input.trim()
 		url = if (text.contains("://")) text else "http://${text}"
 		host_and_path = (Str.split_on(url, "://").get(1) ?? "").drop_suffix("/")
 		has_path = host_and_path.contains("/")
-		if (has_path) url else "${url.drop_suffix("/")}/v1"
+		cleaned = url.drop_suffix("/")
+		if (has_path) cleaned else "${cleaned}/v1"
 	}
 
 	## What the user typed at a numbered list: a listed number (from 1),
@@ -68,6 +70,8 @@ expect Input.server_url(" http://host:9931/ ") == "http://host:9931/v1"
 expect Input.server_url("https://example.com/api/v1") == "https://example.com/api/v1"
 
 expect Input.server_url("http://192.168.2.153:9931/v1") == "http://192.168.2.153:9931/v1"
+
+expect Input.server_url("http://host:9931/v1/") == "http://host:9931/v1"
 
 expect Input.choice(["a", "b"], " 2 ") == Chosen("b")
 

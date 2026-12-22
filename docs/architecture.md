@@ -213,8 +213,10 @@ in `Tools.Action`, a branch each in `Tools.prepare!`, `Tools.perform!` and
 function in `Tools.Files`. That is six places by design: `Action` is a tag
 union, so every tool is checked wherever actions are handled.
 
-Paths stay inside the project: no `..`, absolute paths, `~` or drive letters
-(`Tool.check_path`). Tools that change files also use `Tool.check_writable`.
+Paths stay inside the project and use `/`: no `..`, absolute paths, `~` or
+drive letters (`Tool.check_path`), and `Tools.Files` refuses symlinks or
+junctions that resolve outside it. Tools that change files also use
+`Tool.check_writable`.
 
 ## Decisions
 

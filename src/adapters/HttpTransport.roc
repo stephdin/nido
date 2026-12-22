@@ -12,8 +12,8 @@ HttpTransport :: [].{
 	client = |base_url| { base_url, send!, stream! }
 }
 
-## basic-cli reports a refused connection as `Other`, so `Other` and
-## `NetworkError` count as unreachable.
+## basic-cli reports a refused connection as `Other`; only that counts as
+## unreachable, so other transport errors are shown as failures.
 send! : Transport.Request => Try(Transport.Response, [Unreachable, Failed(Str), Interrupted])
 send! = |req| {
 	response =
@@ -23,7 +23,10 @@ send! = |req| {
 				acknowledge!()
 				return Err(Interrupted)
 			}
-			Err(HttpErr(NetworkError)) | Err(HttpErr(Other(_))) => return Err(Unreachable)
+			Err(HttpErr(NetworkError)) => return Err(Unreachable)
+			Err(HttpErr(Other(message))) if refused(Str.from_utf8(message) ?? "") => {
+				return Err(Unreachable)
+			}
 			Err(err) => return Err(Failed(failure(req, err)))
 		}
 	body = Str.from_utf8(Response.body(response)) ? |_| Failed(bad_utf8(req))
@@ -89,6 +92,16 @@ broke_off = |req, err| "The answer from ${req.url} broke off: ${describe(err)}"
 
 bad_utf8 = |req| "The answer from ${req.url} is not valid UTF-8."
 
+## Basic-cli reports a refused connection in `Other`, with the OS message.
+refused : Str -> Bool
+refused = |message| {
+	lower = message.with_ascii_lowercased()
+	lower.contains("connection refused")
+		or lower.contains("actively refused")
+		or lower.contains("no connection could be made")
+		or lower.contains("os error 10061")
+}
+
 ## `Other` carries a UTF-8 message.
 describe = |err|
 	match err {
@@ -97,3 +110,13 @@ describe = |err|
 		Interrupted => "interrupted"
 		_ => Str.inspect(err)
 	}
+
+# Tests
+
+expect refused("Connection refused (os error 111)")
+
+expect refused("No connection could be made because the target machine actively refused it. (os error 10061)")
+
+expect refused("something (os error 10061)")
+
+expect !refused("the host limited a chunk read")

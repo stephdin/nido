@@ -93,18 +93,29 @@ Chat :: [].{
 		}
 	}
 
-	## Decode the data of one streamed event. No choices means an empty delta.
-	parse_event : Str -> Try(Event, [InvalidJson(Str)])
+	## Decode the data of one streamed event. No choices means an empty delta;
+	## a server error event gives its message.
+	parse_event : Str -> Try(Event, [InvalidJson(Str), ServerErr(Str)])
 	parse_event = |event| {
 		parsed : {
-			choices : List({ delta : DeltaJson }),
+			choices : Field(List({ delta : DeltaJson })),
+			error : Field(ErrorJson),
 			prompt_progress : Field(Progress),
 			timings : Field(TimingsJson),
 		}
 		parsed = Json.parse(event)?
 
+		match parsed.error {
+			Ok(Ok(e)) => {
+				message = value_or(e.message, "")
+				return Err(ServerErr(if (message.is_empty()) "unknown error" else message))
+			}
+			_ => {}
+		}
+
+		choices = value_or(parsed.choices, [])
 		delta =
-			match parsed.choices.first() {
+			match choices.first() {
 				Ok({ delta: d }) => {
 					content: value_or(d.content, ""),
 					reasoning: value_or(d.reasoning_content, ""),
@@ -169,6 +180,9 @@ Chat :: [].{
 ## A JSON field that may be missing or `null`; `value_or` picks a default.
 # TODO: flatten once roc#13616 lands (a `??` default fails on `null`).
 Field(a) : Try(Try(a, [Null]), [Missing])
+
+## A server error event: `{"error": {"message": "..."}}`.
+ErrorJson : { message : Field(Str) }
 
 ## The JSON shapes of llama.cpp's stream, decoded into `Delta` and `Timings`.
 DeltaJson : {
@@ -294,7 +308,9 @@ expect delta_of("{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":n
 
 expect delta_of("{\"choices\":[],\"usage\":{\"total_tokens\":3}}") == Ok({ content: "", reasoning: "", tool_calls: [] })
 
-expect Chat.parse_event("{\"error\":{\"message\":\"boom\"}}").is_err()
+expect Chat.parse_event("{\"error\":{\"message\":\"boom\"}}") == Err(ServerErr("boom"))
+
+expect Chat.parse_event("{\"error\":{}}") == Err(ServerErr("unknown error"))
 
 # Progress arrives with an empty delta while the prompt is read.
 expect Chat.parse_event("{\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content\":null}}],\"prompt_progress\":{\"total\":1335,\"cache\":0,\"processed\":819,\"time_ms\":14742}}").map_ok(|e| e.progress) == Ok(Ok({ total: 1335, cache: 0, processed: 819 }))
