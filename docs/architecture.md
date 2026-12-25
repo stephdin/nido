@@ -49,7 +49,7 @@ src/
     Session.roc         the API for user interfaces: Ports, Conversation, ask!, AskEvent
     Transcript.roc      the saved shape of a conversation: Store, rows, title, relative time
     Server.roc          connect!, select! (load and wait), WaitEvent
-    Prompt.roc          the system prompt from system.md, with context and AGENTS.md
+    Prompt.roc          the system prompt: its rules, context and AGENTS.md
     Tools.roc           all tools, Permissions, Action, Approval, the Files and Shell ports
     Tool.roc            what every tool is and shares: Spec, Permission, parameters, path rules
     Glob.roc            glob matching shared by Grep and FindPath

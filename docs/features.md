@@ -69,7 +69,7 @@ is in [architecture.md](architecture.md).
   `[AGENTS.md is longer; the rest is cut.]` and the user gets a dim warning
   with the total and shown character counts.
 - Reading `AGENTS.md` for the prompt is not a tool call and shows no
-  `▸ reading` line. Placeholders in the template are filled before the
+  `▸ reading` line. Placeholders in the prompt are filled before the
   instructions are appended, so text inside `AGENTS.md` is never interpolated.
 - `/tools`, `/model` and `/setup` keep a conversation's instructions; `/new`
   reads `AGENTS.md` again.

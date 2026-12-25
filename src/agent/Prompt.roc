@@ -1,9 +1,8 @@
 import ./Tool
 import ../llm/Chat
-import "system.md" as template : Str
 
-## The system prompt from `system.md`: one short rule per line, for small models,
-## with the project instructions when `AGENTS.md` has them.
+## The system prompt: one short rule per line, for small models, with the
+## project instructions when `AGENTS.md` has them.
 Prompt :: [].{
 
 	## Project instructions from `AGENTS.md`, fitted to the prompt. `shown_chars`
@@ -69,6 +68,19 @@ Prompt :: [].{
 		}
 	}
 }
+
+## The system prompt's fixed rules, one per line; the placeholders are filled in.
+template : Str
+template =
+	\\You are nido, a coding assistant in a terminal.
+	\\Answer briefly and directly.
+	\\Use plain text. Use Markdown only for code blocks.
+	\\Say so when you don't know something.
+	\\Reply in the language the user writes in.
+	\\The operating system is {os}.
+	\\Commands run in {shell}.
+	\\The project folder is {folder}.
+	\\The conversation started at {now} (UTC).
 
 ## Like one `read_file` page: the most of `AGENTS.md` that goes into the prompt.
 max_instructions_chars : U64

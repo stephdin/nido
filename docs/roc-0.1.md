@@ -26,7 +26,7 @@ For single keys or a line editor, [roc-ansi](https://github.com/lukewilliamboswe
 Most material online uses older syntax. Avoid `when ... is`, `List Str`, `f arg` and `\x ->`. Docs: https://www.roc-lang.org/tutorial/
 
 - **Modules:** every file `Foo.roc` defines a nominal type `Foo`; only items in its `.{ }` block are exported. Plain functions: `Foo :: [].{ f = ... }`. Type aliases can live in the block too.
-- **Imports:** relative to the file (`import ./Foo`, `import ../llm/Chat`), `import pf.Stdout`, `import http.Request`, `import "system.md" as text : Str` (embedded at compile time). Top level only, no cycles.
+- **Imports:** relative to the file (`import ./Foo`, `import ../llm/Chat`), `import pf.Stdout`, `import http.Request`, `import "default.conf" as template_text : Str` (embedded at compile time). Top level only, no cycles.
 - **Nominal types** need `is_eq : _` in their block to use `==`.
 - **Control flow:**
   - A `match` branch that assigns a `var` or uses `return` must be wrapped in `{ }`.
@@ -45,7 +45,15 @@ Most material online uses older syntax. Avoid `when ... is`, `List Str`, `f arg`
 - **Tags are not functions:** write `map_ok(|x| ReadFile(x))`, not `map_ok(ReadFile)`.
 - **Closures** can't reassign a `var` of the enclosing function. To keep state across callbacks, pass it in and return it (as `Llm.stream!` does).
 - **Ports:** pass functions in a record and call them as `(ports.send!)(req)`; the parentheses are required.
-- **Strings:** no `"""` strings; use `Str.join_with(list, "\n")` (not `list.join_with`). `"\u(1b)"` escapes work. Interpolated values must already be `Str`.
+- **Strings:** no `"""` strings; a multiline string is written one line per line, each starting with `\\`, indented under the definition:
+
+  ```roc
+  s =
+  	\\Line 1
+  	\\Line ${x.to_str()}
+  ```
+
+  `Str.join_with(list, "\n")` also works (not `list.join_with`). `"\u(1b)"` escapes work. Interpolated values must already be `Str`.
 - **Records:** a one-field shorthand record needs a trailing comma: `{ path, }`. An annotated record parameter is closed: passing a record with more fields is a type error, so build one with just the fields.
 - **Reserved words:** `var`, `module` and `imports` can't be names (e.g. a loop variable).
 - **Characters:** `'{'`, `'\t'` are number literals, so `byte == '{'` works on a `U8` from `.to_utf8()`.
