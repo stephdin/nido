@@ -23,7 +23,7 @@ TranscriptStore :: [].{
 }
 
 schema_version : I64
-schema_version = 1
+schema_version = 2
 
 schema : Str
 schema =
@@ -36,6 +36,8 @@ schema =
 		"\tstarted TEXT NOT NULL,",
 		"\tmodel TEXT NOT NULL,",
 		"\tfolder TEXT NOT NULL,",
+		"\tsession_id TEXT NOT NULL,",
+		"\tprovider TEXT NOT NULL,",
 		"\tpermissions TEXT NOT NULL,",
 		"\tallowed TEXT NOT NULL,",
 		"\tread TEXT NOT NULL,",
@@ -48,7 +50,7 @@ schema =
 		"\tPRIMARY KEY (session_id, seq)",
 		");",
 		"CREATE INDEX IF NOT EXISTS messages_session ON messages (session_id, seq);",
-		"PRAGMA user_version = 1;",
+		"PRAGMA user_version = 2;",
 	]
 		|> Str.join_with("\n")
 
@@ -95,6 +97,9 @@ open_db! = || {
 	}
 	if version < 0 {
 		return Err(StoreErr("sessions.db has an invalid schema version."))
+	}
+	if version != 0 and version < schema_version {
+		return Err(StoreErr("sessions.db has an older schema; delete it and restart."))
 	}
 	if version == 0 {
 		script!(db, schema)?
@@ -183,6 +188,8 @@ SessionRow : {
 	started : Str,
 	model : Str,
 	folder : Str,
+	session_id : Str,
+	provider : Str,
 	permissions : Str,
 	allowed : Str,
 	read : Str,
@@ -199,6 +206,8 @@ session_decoder =
 		started: Sqlite.Decoder.str("started"),
 		model: Sqlite.Decoder.str("model"),
 		folder: Sqlite.Decoder.str("folder"),
+		session_id: Sqlite.Decoder.str("session_id"),
+		provider: Sqlite.Decoder.str("provider"),
 		permissions: Sqlite.Decoder.str("permissions"),
 		allowed: Sqlite.Decoder.str("allowed"),
 		read: Sqlite.Decoder.str("read"),
@@ -239,8 +248,8 @@ save! = |db, saved| {
 							Str.join_with(
 								[
 									"UPDATE sessions SET title = ?, updated_ms = ?, model = ?,",
-									"folder = ?, permissions = ?, allowed = ?, read = ?,",
-									"instructions = ? WHERE id = ?",
+									"folder = ?, session_id = ?, provider = ?, permissions = ?,",
+									"allowed = ?, read = ?, instructions = ? WHERE id = ?",
 								],
 								" ",
 							)
@@ -253,6 +262,8 @@ save! = |db, saved| {
 									Integer(now),
 									String(saved.model),
 									String(saved.folder),
+									String(encoded.session_id),
+									String(saved.provider),
 									String(encoded.permissions),
 									String(encoded.allowed),
 									String(encoded.read),
@@ -268,8 +279,9 @@ save! = |db, saved| {
 							Str.join_with(
 								[
 									"INSERT INTO sessions (title, created_ms, updated_ms, started,",
-									"model, folder, permissions, allowed, read, instructions)",
-									"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+									"model, folder, session_id, provider, permissions, allowed,",
+									"read, instructions) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,",
+									"?, ?) RETURNING id",
 								],
 								" ",
 							)
@@ -284,6 +296,8 @@ save! = |db, saved| {
 									String(saved.conversation.started),
 									String(saved.model),
 									String(saved.folder),
+									String(encoded.session_id),
+									String(saved.provider),
 									String(encoded.permissions),
 									String(encoded.allowed),
 									String(encoded.read),
@@ -332,7 +346,8 @@ load! = |db, id| {
 		Str.join_with(
 			[
 				"SELECT id, title, created_ms, updated_ms, started, model, folder,",
-				"permissions, allowed, read, instructions FROM sessions WHERE id = ?",
+				"session_id, provider, permissions, allowed, read, instructions",
+				"FROM sessions WHERE id = ?",
 			],
 			" ",
 		)
@@ -363,6 +378,7 @@ load! = |db, id| {
 	}
 	conversation =
 		match Transcript.decode({
+			session_id: row.session_id,
 			started: row.started,
 			permissions: row.permissions,
 			allowed: row.allowed,
@@ -377,6 +393,7 @@ load! = |db, id| {
 	Ok({
 		id,
 		conversation,
+		provider: row.provider,
 		model: row.model,
 		folder: row.folder,
 		created_ms: row.created_ms.to_u64_try() ?? 0,

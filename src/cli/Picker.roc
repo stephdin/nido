@@ -16,9 +16,9 @@ Picker :: [].{
 	pick! = |ports, current| {
 		models =
 			match Server.models!(ports) {
-				Ok([]) => return failed!(NoModels(ports.endpoint.url))
+				Ok([]) => return failed!(ports.endpoint.provider, NoModels(ports.endpoint.url))
 				Ok(list) => list
-				Err(err) => return failed!(err)
+				Err(err) => return failed!(ports.endpoint.provider, err)
 			}
 
 		Stdout.line!(View.picker(models, current)) ?? {}
@@ -39,7 +39,7 @@ Picker :: [].{
 	}
 }
 
-failed! = |err| {
-	Stderr.write!(View.block(View.error(err))) ?? {}
+failed! = |provider, err| {
+	Stderr.write!(View.block(View.error_for(provider, err))) ?? {}
 	Err(Failed)
 }

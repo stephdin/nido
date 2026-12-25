@@ -42,13 +42,13 @@ src/
     Transport.roc       the port: Request (with headers), Response, Streamed, Client
     Sse.roc             streamed bytes into `data:` events
     Provider.roc        the server profiles: presets, URLs, auth headers, destination
-    Chat.roc            the chat request, decoding events, joining deltas, stored messages
-    Models.roc          /models and /models/load: requests and parsing
+    Chat.roc            the capability-gated chat request, tolerant event decoding, stored messages
+    Models.roc          /models and /models/load: provider URLs, tolerant parsing, chat filter
     Llm.roc             the API: Endpoint, stream!, list_models!, load_model! and their errors
   agent/                what makes nido an agent: the loop and its tools
     Agent.roc           the tool loop: Ports, Turn, Ending, run!
-    Session.roc         the API for user interfaces: Ports, Conversation, ask!, AskEvent
-    Transcript.roc      the saved shape of a conversation: Store, rows, title, relative time
+    Session.roc         the API for user interfaces: Ports, Conversation, session_id, ask!, AskEvent
+    Transcript.roc      the saved shape of a conversation: Store, rows, title, relative time, session id
     Server.roc          connect!, select! (load and wait), WaitEvent
     Prompt.roc          the system prompt: its rules, context and AGENTS.md
     Tools.roc           all tools, Permissions, Action, Approval, the Files and Shell ports
@@ -87,6 +87,7 @@ src/
     Files.roc           port: Tools.Files, with walk!, delete! and move!
     Shell.roc           detect!: Tools.Shell; bounded head and tail output
     Clock.roc           port: Session.Clock
+    Random.roc          port: Session.Random, with basic-cli's OS entropy
     Project.roc         port: Session.Project, the project folder and OS
     ConfigFile.roc      load! and save: Config.Save
     TranscriptStore.roc port: Transcript.Store, with basic-cli's Sqlite and sessions.db
@@ -99,8 +100,9 @@ lint/                   the house rules a machine can check: `task lint`
 
 - A **port** is a record of effects, declared by the inner module that owns
   them: `Transport.Client`, `Tools.Files`, `Tools.Shell`, `Session.Clock`,
-  `Session.Project` (values read once), `Config.Save`, `Env.Save`,
-  `Transcript.Store`. Ports stay tiny; the logic around them is pure and tested.
+  `Session.Random`, `Session.Project` (values read once), `Config.Save`,
+  `Env.Save`, `Transcript.Store`. Ports stay tiny; the logic around them is
+  pure and tested.
 - Its **adapter** lives in `adapters/` and exports it finished (`Files.port`),
   so `main.roc` only plugs them in. The app's ports are `Session.Ports`, one
   field each (`endpoint` bundles the URL, provider profile and client);
@@ -130,6 +132,7 @@ One word per idea, in code, comments and docs.
 | `Provider`        | a named server profile: URLs, auth, capabilities, session field                | `llm/Provider`                             |
 | `Endpoint`        | where requests go: URL, provider, client                                        | `Llm`                                      |
 | `Env`             | the name/value map loaded from the process and `.env`                          | `config/Env`                               |
+| `session id`      | nido's stable `ses_` id for one conversation, sent as the provider's session field | `Session`                               |
 | `Port`            | a record of effects declared inside                                            | owning module                              |
 | Adapter           | the implementation of a port                                                   | `adapters/`                                |
 | `View`            | text for the human                                                             | `cli/View`, `cli/ChatView`, `cli/ToolView` |
@@ -238,7 +241,8 @@ union, so every tool is checked wherever actions are handled.
 Paths stay inside the project and use `/`: no `..`, absolute paths, `~` or
 drive letters (`Tool.check_path`), and `Tools.Files` refuses symlinks or
 junctions that resolve outside it. Tools that change files also use
-`Tool.check_writable`.
+`Tool.check_writable`; the root `.env` is as off-limits as `nido.conf`, and
+walks skip any `.env`.
 
 ## Decisions
 
@@ -256,11 +260,12 @@ junctions that resolve outside it. Tools that change files also use
   imperative lines, one rule each, so small models cope. The real target is
   bigger models on a separate machine over the network, so a feature isn't
   ruled out only because tiny models can't handle it.
-- **llama.cpp only, for now.** Other engines (vLLM, Ollama, LM Studio, ...)
-  may come later: a plain OpenAI-compatible baseline in `llm/` (optional
-  `status`, `stream_options.include_usage`, both reasoning field names, an
-  optional API key), with llama.cpp's extras (loading, progress, timings,
-  context size) as an optional engine layer.
+- **llama.cpp and OpenCode, for now.** `llm/` is a plain OpenAI-compatible
+  baseline (optional `status`, `stream_options.include_usage`, both reasoning
+  field names, an optional API key); `Provider` presets add URLs, auth,
+  session fields and capabilities, and llama.cpp's extras (loading, progress,
+  timings, context size) stay gated by its profile. Other engines (vLLM,
+  Ollama, LM Studio, ...) may come later as presets.
 - **Sessions in SQLite.** Each conversation is saved to `sessions.db` in the
   project root through `Transcript.Store`; SQLite stays in the adapter.
 - **Not planned:** MCP, subagents, skills. Each is a project of its own; the

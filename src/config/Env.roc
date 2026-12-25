@@ -10,7 +10,7 @@ Env :: [].{
 
 	## Writes one variable to `.env` and returns the map with it set.
 	Save : {
-		set! : Str, Str => Try(Map, [SaveFailed(Str)]),
+		set! : Str, Str => Try(Map, [EnvSaveFailed(Str)]),
 	}
 
 	## `.env` as a map; blank lines and `#` comments are skipped, duplicates

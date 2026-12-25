@@ -5,6 +5,7 @@ import ../agent/Tool
 import ../agent/Transcript
 import ../llm/Chat
 import ../llm/Models
+import ../llm/Provider
 
 ## What nido prints around the chat: start-up, the model picker, commands and
 ## errors. Pure; the chat itself is in `ChatView`.
@@ -50,11 +51,11 @@ View :: [].{
 	wait_event : Server.WaitEvent -> Str
 	wait_event = |e|
 		match e {
-			ServerDown(url) =>
+			ServerDown(url, provider) =>
 				[
 					nido,
-					"No llama.cpp server at ${url}",
-					Ansi.dim("Start llama-server, or change url in nido.conf."),
+					no_server_event(provider, url),
+					Ansi.dim(Provider.unreachable_hint(provider)),
 					waiting_for_server(0),
 				]
 					|> Str.join_with("\n")
@@ -66,20 +67,32 @@ View :: [].{
 					.concat(Ansi.dim(" ${seconds.to_str()}s"))
 		}
 
-	## The terminal window title, as an OSC sequence: `nido · <model> — <folder>`.
-	window_title : { model : Models.Model, folder : Str } -> Str
-	window_title = |{ model, folder }| Ansi.title("nido · ${model.name} — ${folder}")
+	## The terminal window title, as an OSC sequence: `nido · <provider> · <model> — <folder>`.
+	window_title : {
+		provider : Str,
+		model : Models.Model,
+		folder : Str,
+	} -> Str
+	window_title = |{ provider, model, folder }|
+		Ansi.title("nido · ${provider} · ${model.name} — ${folder}")
 
-	## Name and model (replacing the status line), the folder, then a hint.
-	title : { model : Models.Model, folder : Str } -> Str
-	title = |{ model, folder }|
+	## Provider and model (replacing the status line), the folder, then a hint.
+	title : {
+		provider : Str,
+		model : Models.Model,
+		folder : Str,
+	} -> Str
+	title = |{ provider, model, folder }| {
+		label = "${provider} · ${model.name}"
+		top = "${window_title({ provider, model, folder })}${Ansi.clear_line}${heading(label)}"
 		[
-			"${window_title({ model, folder })}${Ansi.clear_line}${heading(model.name)}",
+			top,
 			Ansi.dim(folder),
 			"",
 			Ansi.dim("Type a message, or /help for commands."),
 		]
 			|> Str.join_with("\n")
+	}
 
 	## The dim warning after the title when `AGENTS.md` was cut; empty when it fits
 	## or is missing.
@@ -227,8 +240,20 @@ View :: [].{
 		]
 			|> Str.join_with("\n")
 
-	url_question : Str -> Str
-	url_question = |current| "\nllama.cpp server URL ${Ansi.dim("(Enter keeps ${current})")}"
+	## The server URL question for llama.cpp; Enter keeps `current`.
+	url_question : Provider.Profile, Str -> Str
+	url_question = |provider, current| {
+		label = "\n${provider.label} server URL"
+		"${label} ${Ansi.dim("(Enter keeps ${current})")}"
+	}
+
+	## The question for an API key that is not in the env yet: it is visible while
+	## typing, its line erased after Enter, and saved in `.env`.
+	key_question : Provider.Profile, Str -> Str
+	key_question = |provider, name| {
+		label = "\n${provider.label} API key"
+		"${label} ${Ansi.dim("(stored in .env as ${name})")}"
+	}
 
 	## The prompt for every setup question.
 	setup_prompt : Str
@@ -248,8 +273,8 @@ View :: [].{
 	setup_wait_event : Server.WaitEvent -> Str
 	setup_wait_event = |e|
 		match e {
-			ServerDown(url) => {
-				down = "No llama.cpp server at ${url}"
+			ServerDown(url, provider) => {
+				down = no_server_event(provider, url)
 				"${Ansi.clear_line}${down}\n${waiting_in_setup(0)}"
 			}
 			StillDown(seconds) => "${Ansi.clear_line}${waiting_in_setup(seconds)}"
@@ -258,6 +283,13 @@ View :: [].{
 
 	## A question with a list to pick from: label, note and value of each option.
 	Question(a) : { question : Str, items : List((Str, Str, a)) }
+
+	## The provider choice of setup and `/provider`, one row per preset.
+	provider_options : Question(Provider.Profile)
+	provider_options = {
+		question: "provider",
+		items: Provider.all.map(|profile| (profile.label, "", profile)),
+	}
 
 	statistics_options : Question(Bool)
 	statistics_options = {
@@ -356,9 +388,16 @@ View :: [].{
 	not_listed : Str
 	not_listed = Ansi.dim("Type one of the numbers above.")
 
-	## Replaces the loading line.
+	## Replaces the loading line after a provider or server change.
 	switched : Str -> Str
 	switched = |name| status_line("Switched to ${name}. The conversation continues.")
+
+	## After `/setup` and `/provider` moved the conversation to another provider.
+	provider_switched : Provider.Destination, Str -> Str
+	provider_switched = |dest, name| {
+		lead = "Switched to ${dest.label} · ${name}."
+		status_line("${lead} The conversation will now be sent to ${dest.host}.")
+	}
 
 	## After `/setup` moved to a new server that has the current model too.
 	moved : Str, Str -> Str
@@ -396,6 +435,13 @@ View :: [].{
 	prompt : Str
 	prompt = "\n${accent("›")} "
 
+	extra_unreachable = |provider, url| {
+		if provider.waits {
+			"No llama.cpp server at ${url}."
+		} else {
+			"No server at ${url}.\n${Provider.unreachable_hint(provider)}"
+		}
+	}
 	error = |err|
 		match err {
 			ConfigUnreadable(msg) => "Could not read nido.conf: ${msg}"
@@ -410,11 +456,12 @@ View :: [].{
 			BadEnv(BadLine(line)) =>
 				"${env_at_line(line)}: write KEY=value, or start a comment with #."
 			MissingKey(name) => "${name} is not set. Add it to .env or the environment."
-			Unreachable(url) => "No llama.cpp server at ${url}."
+			Unreachable(url) => "No server at ${url}."
 			Interrupted => "Interrupted."
 			NoModels(url) => "The server at ${url} lists no models."
 			LoadFailed(name) => "Could not load ${name}. The llama-server log says why."
 			SaveFailed(msg) => "Could not save nido.conf: ${msg}"
+			EnvSaveFailed(msg) => "Could not save .env: ${msg}"
 			TransportErr(msg) => msg
 			BadStatus(code, body) => "The server answered ${status_code(code)}: ${body}"
 			InvalidJson(msg) => "Could not decode the server's answer: ${msg}"
@@ -422,6 +469,13 @@ View :: [].{
 			Broken(_, InvalidJson(msg)) => "Could not decode the server's answer: ${msg}"
 			Broken(_, BadUtf8) => "The server's answer is not valid UTF-8."
 			Broken(_, ServerErr(msg)) => "The server reported an error: ${msg}"
+		}
+
+	## Like `error`, but an unreachable URL names the provider's hint.
+	error_for = |provider, err|
+		match err {
+			Unreachable(url) => extra_unreachable(provider, url)
+			_ => error(err)
 		}
 }
 
@@ -439,6 +493,14 @@ host = |url| {
 	Str.split_on(rest, "/").first() ?? rest
 }
 
+no_server_event : Provider.Profile, Str -> Str
+no_server_event = |provider, url|
+	if provider.waits {
+		"No llama.cpp server at ${url}"
+	} else {
+		"No server at ${url}."
+	}
+
 keys_hint : Str
 keys_hint = "Enter keeps the current value, Ctrl+C cancels."
 
@@ -450,21 +512,21 @@ waiting_in_setup : U64 -> Str
 waiting_in_setup = |seconds| waiting(seconds, "Ctrl+C to change the URL")
 
 waiting_for_server : U64 -> Str
-waiting_for_server = |seconds| waiting(seconds, "Ctrl+C to quit")
+waiting_for_server = |seconds| waiting(seconds, "Ctrl+C to change settings")
 
 ## `◌ waiting for the server… 12s (Ctrl+C to quit)`.
 waiting : U64, Str -> Str
 waiting = |seconds, keys|
 	"${View.going("waiting for the server…")}${Ansi.dim(" ${seconds.to_str()}s (${keys})")}"
 
-## Unloaded models get no word.
+## Unloaded and unsupported models get no word.
 status_word : Models.Status -> Try(Str, [Unloaded])
 status_word = |status|
 	match status {
 		Loaded => Ok("loaded")
 		Loading => Ok("loading")
 		Other(word) => Ok(word)
-		Unloaded => Err(Unloaded)
+		Unloaded | Unsupported => Err(Unloaded)
 	}
 
 widest : List(Str) -> U64
@@ -541,7 +603,7 @@ role_counts = |messages| {
 
 # Tests
 
-model = |name, state| { id: "id-${name}", name, status: state, context_size: Err(Unknown) }
+model = |name, state| { id: "id-${name}", name, status: state, context_size: Err(Unknown), chat: True }
 
 # Shared
 
@@ -558,18 +620,22 @@ expect host("https://example.org") == "example.org"
 expect host("127.0.0.1:9931/v1") == "127.0.0.1:9931"
 
 expect
-	View.wait_event(ServerDown("http://x/v1"))
-		== "${View.nido}\nNo llama.cpp server at http://x/v1\n${Ansi.dim("Start llama-server, or change url in nido.conf.")}\n${View.going("waiting for the server…")}${Ansi.dim(" 0s (Ctrl+C to quit)")}"
+	View.wait_event(ServerDown("http://x/v1", Provider.llama_cpp))
+		== "${View.nido}\nNo llama.cpp server at http://x/v1\n${Ansi.dim("Start llama-server, or change url in nido.conf.")}\n${View.going("waiting for the server…")}${Ansi.dim(" 0s (Ctrl+C to change settings)")}"
 
-expect View.wait_event(StillDown(14)) == "${Ansi.clear_line}${View.going("waiting for the server…")}${Ansi.dim(" 14s (Ctrl+C to quit)")}"
+expect
+	View.wait_event(ServerDown("https://x/v1", Provider.opencode_zen))
+		== "${View.nido}\nNo server at https://x/v1.\n${Ansi.dim("Check url and api_key in nido.conf and .env.")}\n${View.going("waiting for the server…")}${Ansi.dim(" 0s (Ctrl+C to change settings)")}"
+
+expect View.wait_event(StillDown(14)) == "${Ansi.clear_line}${View.going("waiting for the server…")}${Ansi.dim(" 14s (Ctrl+C to change settings)")}"
 
 expect View.wait_event(Loading("q", 12)) == "${Ansi.clear_line}${View.going("loading q…")}${Ansi.dim(" 12s")}"
 
-expect View.window_title({ model: model("B", Loaded), folder: "C:\\x" }) == Ansi.title("nido · B — C:\\x")
+expect View.window_title({ provider: "OpenCode Zen", model: model("B", Loaded), folder: "C:\\x" }) == Ansi.title("nido · OpenCode Zen · B — C:\\x")
 
 expect
-	View.title({ model: model("B", Loaded), folder: "C:\\x" })
-		== "${Ansi.title("nido · B — C:\\x")}${Ansi.clear_line}${Ansi.bold("nido")}${dot}B\n${Ansi.dim("C:\\x")}\n\n${Ansi.dim("Type a message, or /help for commands.")}"
+	View.title({ provider: "llama.cpp", model: model("B", Loaded), folder: "C:\\x" })
+		== "${Ansi.title("nido · llama.cpp · B — C:\\x")}${Ansi.clear_line}${Ansi.bold("nido")}${dot}llama.cpp · B\n${Ansi.dim("C:\\x")}\n\n${Ansi.dim("Type a message, or /help for commands.")}"
 
 # Project instructions
 
@@ -669,6 +735,14 @@ expect View.options("statistics", [("yes", ""), ("no", "")], "yes") == "\nstatis
 
 expect View.connected("http://h/v1", 1) == "${Ansi.clear_line}${Ansi.dim("Connected to http://h/v1 · 1 model.")}"
 
+expect View.provider_switched({ label: "OpenCode Zen", host: "opencode.ai" }, "qwen3") == "${Ansi.clear_line}${Ansi.dim("Switched to OpenCode Zen · qwen3. The conversation will now be sent to opencode.ai.")}"
+
+expect View.url_question(Provider.llama_cpp, "http://127.0.0.1:9931/v1") == "\nllama.cpp server URL ${Ansi.dim("(Enter keeps http://127.0.0.1:9931/v1)")}"
+
+expect View.key_question(Provider.opencode_zen, "OPENCODE_API_KEY") == "\nOpenCode Zen API key ${Ansi.dim("(stored in .env as OPENCODE_API_KEY)")}"
+
+expect View.error(EnvSaveFailed("denied")) == "Could not save .env: denied"
+
 # Commands and errors
 
 expect View.help.contains("${View.accent("/new      ")}${Ansi.dim("start a new conversation")}")
@@ -696,3 +770,11 @@ expect View.error(BadConfig(EmptyValue(4, "url"))) == "nido.conf, line 4: url ca
 expect View.error(Broken({ content: "", reasoning: "", tool_calls: [] }, ServerErr("boom"))) == "The server reported an error: boom"
 
 expect View.error(BadStatus(404.U16, "gone")) == "The server answered 404: gone"
+
+expect View.error_for(Provider.llama_cpp, Unreachable("http://x/v1")) == "No llama.cpp server at http://x/v1."
+
+expect View.error_for(Provider.opencode_zen, Unreachable("https://x/v1")) == "No server at https://x/v1.\nCheck url and api_key in nido.conf and .env."
+
+expect status_word(Unsupported) == Err(Unloaded)
+
+expect status_word(Other("warm")) == Ok("warm")

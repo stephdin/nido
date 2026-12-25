@@ -200,6 +200,13 @@ Tool :: [].{
 				"Path not allowed: ${trimmed}. Use a path inside the project, like src/main.roc.",
 			)
 		}
+		parts =
+			segments
+				.keep_if(|segment| segment != "" and segment != ".")
+				.map(|segment| segment.with_ascii_lowercased())
+		if parts == [".env"] {
+			return Err("Path not allowed: .env is nido's own environment.")
+		}
 
 		Ok(normalized)
 	}
@@ -342,3 +349,12 @@ expect Tool.check_writable("./Sessions.db-wal").is_err()
 expect Tool.check_writable("docs/sessions.db") == Ok("docs/sessions.db")
 
 expect Tool.check_writable(".gitignore") == Ok(".gitignore")
+
+# The root `.env` is off-limits to reads and writes; a nested one is not the root file.
+expect Tool.check_path(".env") == Err("Path not allowed: .env is nido's own environment.")
+
+expect Tool.check_path("./.ENV") == Err("Path not allowed: .env is nido's own environment.")
+
+expect Tool.check_writable(".env") == Err("Path not allowed: .env is nido's own environment.")
+
+expect Tool.check_path("docs/.env") == Ok("docs/.env")

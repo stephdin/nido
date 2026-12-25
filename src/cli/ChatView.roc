@@ -31,18 +31,31 @@ ChatView :: [].{
 			Command(Ended(outcome)) => ToolView.ended(outcome)
 		}
 
-	## The footer after the answer, as a block: tokens read and generated,
-	## the generation speed, the turn's time and the context in use.
-	## `└─ 1.2k in · 122 out · 13.3 tok/s · 12s · ctx █░░░░░░░░░ 2% of 32.8k`.
+	## The footer after the answer, as a block: total input with the cached part,
+	## generated tokens, generation speed when known, turn time, reported cost
+	## and the context in use.
+	## `└─ 1.2k in (200 cached) · 122 out · 13.3 tok/s · 12s · $0.0123 · ctx …`.
 	usage : Try(Session.Usage, [NoTimings]), Try(U64, [Unknown]) -> Str
 	usage = |result, context_size|
 		match result {
 			Err(NoTimings) => ""
 			Ok(u) => {
-				read = if (u.prompt == 0) [] else ["${tokens(u.prompt)} in"]
+				total_in = u.prompt + u.cached
+				read =
+					if total_in == 0 {
+						[]
+					} else {
+						cached = if (u.cached == 0) "" else " (${tokens(u.cached)} cached)"
+						["${tokens(total_in)} in${cached}"]
+					}
 				generated = ["${tokens(u.generated)} out"]
-				rate = speed(u.generated, u.generated_ms).map_ok(|s| [s]) ?? []
-				parts = read.concat(generated).concat(rate).concat([duration(u.ms)])
+				rate =
+					match u.generated_ms {
+						Ok(ms) => speed(u.generated, ms).map_ok(|s| [s]) ?? []
+						Err(Unknown) => []
+					}
+				cost = cost_parts(u)
+				parts = read.concat(generated).concat(rate).concat([duration(u.ms)]).concat(cost)
 				context =
 					match context_size {
 						Ok(size) if size > 0 => {
@@ -215,6 +228,33 @@ added = |old, other, piece, style| {
 	}
 }
 
+## The reported turn cost; a zero charged cost falls back to `list_cost` labelled `list`.
+cost_parts : Session.Usage -> List(Str)
+cost_parts = |u|
+	match u.cost {
+		Ok(charged) if charged != 0.0 => [money(charged)]
+		_ =>
+			match u.list_cost {
+				Ok(list) => ["${money(list)} list"]
+				Err(Unknown) => []
+			}
+	}
+
+## `$0.0123`: four decimal places.
+money : F64 -> Str
+money = |amount| {
+	units = (amount * 10000.0).round_to_u64_try() ?? 0
+	whole = units // 10000
+	fraction = units % 10000
+	"$${whole.to_str()}.${pad4(fraction)}"
+}
+
+pad4 : U64 -> Str
+pad4 = |n| {
+	text = n.to_str()
+	"${Str.repeat("0", 4 - text.count_utf8_bytes())}${text}"
+}
+
 ## `12.5 tok/s`, unless no time passed.
 speed : U64, F64 -> Try(Str, [NoTime])
 speed = |count, ms|
@@ -289,6 +329,31 @@ printed = |pieces| {
 }
 
 no_text = { content: "", reasoning: "", tool_calls: [] }
+
+step_timings = |cached, prompt, generated| {
+	cached,
+	cache_write: Err(Unknown),
+	prompt,
+	prompt_ms: Ok(1.0),
+	generated,
+	generated_ms: Ok(1.0),
+	cache_discount: Err(Unknown),
+	cost: Err(Unknown),
+	list_cost: Err(Unknown),
+}
+
+usage_record = |generated, generated_ms, prompt, cached, context, cost, list_cost, ms| {
+	generated,
+	generated_ms,
+	prompt,
+	cached,
+	prompt_ms: Ok(0.0),
+	context,
+	cost,
+	list_cost,
+	cache_discount: Err(Unknown),
+	ms,
+}
 
 # The status line after an event with nothing shown yet.
 status = |progress| ChatView.event(Full, Streamed(Chat.empty, { delta: no_text, progress, timings: Err(NoTimings) }, none))
@@ -384,7 +449,7 @@ expect folded(said("Hm", "\n"), said("", "Hi"), Err(NoTimings), { tokens: 1200, 
 expect folded(said("Hm", "Hi"), said("", " there"), Err(NoTimings), none) == " there"
 
 # A step that ends in tool calls: the last event has the timings.
-expect folded(said("Hm", ""), no_text, Ok({ cached: 0, prompt: 9, prompt_ms: 1.0, generated: 40, generated_ms: 1.0 }), { tokens: 38, ms: 3100 }) == "${Ansi.clear_line}${View.accent("◇ thought")}${Ansi.dim(" for 3s · 38 tokens")}"
+expect folded(said("Hm", ""), no_text, Ok(step_timings(0, 9, 40)), { tokens: 38, ms: 3100 }) == "${Ansi.clear_line}${View.accent("◇ thought")}${Ansi.dim(" for 3s · 38 tokens")}"
 
 expect ChatView.event(Collapsed, Replied(said("Hm", ""))) == "\n"
 
@@ -408,7 +473,7 @@ expect {
 
 expect {
 	before = { content: "", reasoning: "Hm", tool_calls: [{ id: "c1", name: "write_file", arguments: "{}" }] }
-	folded(before, no_text, Ok({ cached: 0, prompt: 9, prompt_ms: 1.0, generated: 40, generated_ms: 1.0 }), { tokens: 5, ms: 3100 }) == "${Ansi.clear_line}${View.accent("◇ thought")}${Ansi.dim(" for 3s · 5 tokens")}"
+	folded(before, no_text, Ok(step_timings(0, 9, 40)), { tokens: 5, ms: 3100 }) == "${Ansi.clear_line}${View.accent("◇ thought")}${Ansi.dim(" for 3s · 5 tokens")}"
 }
 
 # The size of a streaming tool call.
@@ -440,13 +505,36 @@ expect ChatView.event(Full, Command(Progress({ ms: 3000, output: no_output }))) 
 # Usage
 
 expect
-	ChatView.usage(Ok({ generated: 250, generated_ms: 20000.0, prompt: 1030, prompt_ms: 200.0, context: 1280, ms: 12400 }), Ok(32768))
+	ChatView.usage(Ok(usage_record(250, Ok(20000.0), 1030, 0, 1280, Err(Unknown), Err(Unknown), 12400)), Ok(32768))
 		== "\n${Ansi.dim("└─ 1.0k in · 250 out · 12.5 tok/s · 12s · ctx ")}${bar(1280, 32768, bar_width)}${Ansi.dim(" 3% of 32.8k")}\n"
 
 # A fully cached prompt has no input; the context size may be unknown.
 expect
-	ChatView.usage(Ok({ generated: 20, generated_ms: 1195.387, prompt: 0, prompt_ms: 0.0, context: 842, ms: 125000 }), Err(Unknown))
+	ChatView.usage(Ok(usage_record(20, Ok(1195.387), 0, 0, 842, Err(Unknown), Err(Unknown), 125000)), Err(Unknown))
 		== "\n${Ansi.dim("└─ 20 out · 16.7 tok/s · 2m 05s · ctx ")}${Ansi.dim("842")}\n"
+
+# Total input includes the cached part in parentheses.
+expect
+	ChatView.usage(Ok(usage_record(50, Ok(10000.0), 800, 200, 1050, Err(Unknown), Err(Unknown), 12000)), Err(Unknown))
+		== "\n${Ansi.dim("└─ 1.0k in (200 cached) · 50 out · 5.0 tok/s · 12s · ctx ")}${Ansi.dim(tokens(1050))}\n"
+
+# Unknown generation time omits tok/s.
+expect
+	ChatView.usage(Ok(usage_record(20, Err(Unknown), 100, 0, 120, Err(Unknown), Err(Unknown), 3000)), Err(Unknown))
+		== "\n${Ansi.dim("└─ 100 in · 20 out · 3s · ctx ")}${Ansi.dim("120")}\n"
+
+# Reported charged cost, and Go's list cost when the charge is zero.
+expect
+	ChatView.usage(Ok(usage_record(10, Ok(1000.0), 100, 0, 110, Ok(0.0123), Ok(0.0246), 2000)), Err(Unknown))
+		== "\n${Ansi.dim("└─ 100 in · 10 out · 10.0 tok/s · 2s · $0.0123 · ctx ")}${Ansi.dim("110")}\n"
+
+expect
+	ChatView.usage(Ok(usage_record(10, Ok(1000.0), 100, 0, 110, Ok(0.0), Ok(0.0123), 2000)), Err(Unknown))
+		== "\n${Ansi.dim("└─ 100 in · 10 out · 10.0 tok/s · 2s · $0.0123 list · ctx ")}${Ansi.dim("110")}\n"
+
+expect money(0.0024) == "$0.0024"
+
+expect money(0.5) == "$0.5000"
 
 expect duration(59999) == "59s"
 

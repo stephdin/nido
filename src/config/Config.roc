@@ -9,8 +9,16 @@ Config :: [].{
 	## `Collapsed` shows the reasoning as one line that counts.
 	Display : { statistics : Bool, thinking : [Full, Collapsed] }
 
-	## What `/setup` asks for: the server URL and how answers show.
-	Setup : { url : Str, display : Display }
+	## The env var name for the API key, when overridden; `Unset` uses the
+	## provider's default variable.
+	KeyEnv : Try(Str, [Unset])
+
+	## What `/setup` resolves to: the provider, its URL and how answers show.
+	Setup : {
+		provider : Provider.Profile,
+		url : Str,
+		display : Display,
+	}
 
 	## Shaped like the file: `display` holds the `display.*` keys, `permissions`
 	## the `tools.*` keys. `model` is the preferred model's id; nido writes it
@@ -19,7 +27,7 @@ Config :: [].{
 	Settings : {
 		provider : Provider.Profile,
 		url : Str,
-		api_key_env : Try(Str, [Unset]),
+		api_key_env : KeyEnv,
 		model : Try(Str, [Unset]),
 		display : Display,
 		permissions : Tools.Permissions,
@@ -87,13 +95,28 @@ Config :: [].{
 	with_model : Str, Str -> Str
 	with_model = |text, id| KeyValue.set(text, "model", id)
 
-	## The file with the answers of `/setup` set, the same way.
+	## The file with the answers of `/setup` set, the same way. Changing the
+	## provider clears `api_key_env`, so the target uses its default variable;
+	## saved `.env` keys stay.
 	with_settings : Str, Setup -> Str
 	with_settings = |text, answers| {
+		provider = answers.provider.name
+		old_provider =
+			match settings(text) {
+				Ok(old) => old.provider.name
+				Err(_) => Provider.llama_cpp.name
+			}
 		statistics = word_for(statistics_words, answers.display.statistics)
 		thinking = word_for(thinking_words, answers.display.thinking)
 		url_set = KeyValue.set(text, "url", answers.url)
-		statistics_set = KeyValue.set(url_set, "display.statistics", statistics)
+		provider_set = KeyValue.set(url_set, "provider", provider)
+		cleared =
+			if provider != old_provider {
+				KeyValue.set(provider_set, "api_key_env", "")
+			} else {
+				provider_set
+			}
+		statistics_set = KeyValue.set(cleared, "display.statistics", statistics)
 		KeyValue.set(statistics_set, "display.thinking", thinking)
 	}
 
@@ -232,8 +255,17 @@ expect Config.template.ends_with("tools.run_command = ask\n")
 expect Config.with_model("url = u\n", "q") == "url = u\nmodel = q\n"
 
 expect
-	Config.with_settings("# c\nurl = u\ndisplay.thinking = full\n", { url: "v", display: { statistics: False, thinking: Collapsed } })
-		== "# c\nurl = v\ndisplay.thinking = collapsed\ndisplay.statistics = no\n"
+	Config.with_settings("# c\nurl = u\ndisplay.thinking = full\n", { provider: Provider.llama_cpp, url: "v", display: { statistics: False, thinking: Collapsed } })
+		== "# c\nurl = v\ndisplay.thinking = collapsed\nprovider = llama.cpp\ndisplay.statistics = no\n"
+
+# A provider change clears the key variable override; the same provider keeps it.
+expect
+	Config.with_settings("provider = llama.cpp\nurl = u\napi_key_env = MY_KEY\n", { provider: Provider.opencode_zen, url: "v", display: { statistics: True, thinking: Full } })
+		.contains("api_key_env = \n") and Config.with_settings("provider = llama.cpp\nurl = u\napi_key_env = MY_KEY\n", { provider: Provider.opencode_zen, url: "v", display: { statistics: True, thinking: Full } }).contains("provider = opencode-zen\n")
+
+expect
+	Config.with_settings("provider = llama.cpp\nurl = u\napi_key_env = MY_KEY\n", { provider: Provider.llama_cpp, url: "v", display: { statistics: True, thinking: Full } })
+		.contains("api_key_env = MY_KEY\n")
 
 # Provider and key variable
 

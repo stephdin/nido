@@ -137,9 +137,15 @@ page_note = |first, last, total| {
 
 matching : Str, List(Str) -> List(Str)
 matching = |pattern, paths| {
-	chosen = paths.keep_if(|path| Glob.matches(pattern, path))
+	chosen = paths.keep_if(|path| !hidden(path) and Glob.matches(pattern, path))
 	chosen.sort_with(|a, b| Tool.compare(a, b))
 }
+
+hidden : Str -> Bool
+hidden = |path|
+	Str.split_on(path, "/")
+		.map(|segment| segment.with_ascii_lowercased())
+		.contains(".env")
 
 # Tests
 
@@ -157,6 +163,9 @@ expect FindPath.parse("not json") == Err("Invalid arguments for find_path. Send 
 expect FindPath.result({ pattern: "**/*.roc", offset: 0 }, Ok(["src/b.roc", "a.txt", "a.roc", "src/a.roc"])) == "a.roc\nsrc/a.roc\nsrc/b.roc"
 
 expect FindPath.result({ pattern: "*.roc", offset: 0 }, Ok(["src/b.roc", "a.roc"])) == "a.roc"
+
+# Any `.env` is skipped, even when the glob matches it.
+expect FindPath.result({ pattern: "**/.env", offset: 0 }, Ok([".env", "docs/.env"])) == "No files match **/.env."
 
 expect FindPath.result({ pattern: "**/*.roc", offset: 0 }, Ok(["a.txt"])) == "No files match **/*.roc."
 

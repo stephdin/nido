@@ -18,19 +18,21 @@ Transcript :: [].{
 	}
 
 	## What `save!` writes: an existing session id or a new one, the
-	## conversation, the model and folder in use, and the current time.
+	## conversation, the provider, model and folder in use, and the current time.
 	Saved : {
 		id : Try(U64, [Unsaved]),
 		conversation : Session.Conversation,
+		provider : Str,
 		model : Str,
 		folder : Str,
 		now_ms : U64,
 	}
 
-	## A loaded session: its id and metadata, and the conversation itself.
+	## A loaded session: its id and metadata, the provider and the conversation.
 	Stored : {
 		id : U64,
 		conversation : Session.Conversation,
+		provider : Str,
 		model : Str,
 		folder : Str,
 		created_ms : U64,
@@ -46,6 +48,7 @@ Transcript :: [].{
 
 	## The conversation columns other than `started` and the messages.
 	Encoded : {
+		session_id : Str,
 		permissions : Str,
 		allowed : Str,
 		read : Str,
@@ -54,6 +57,7 @@ Transcript :: [].{
 
 	## The columns a stored conversation is rebuilt from.
 	DecodeInput : {
+		session_id : Str,
 		started : Str,
 		permissions : Str,
 		allowed : Str,
@@ -94,6 +98,7 @@ Transcript :: [].{
 	encode : Session.Conversation -> Encoded
 	encode = |conversation| {
 		{
+			session_id: conversation.session_id,
 			permissions: encode_permissions(conversation.permissions),
 			allowed: Json.to_str(conversation.allowed),
 			read: Json.to_str(conversation.read),
@@ -114,6 +119,7 @@ Transcript :: [].{
 				Ok(decode_instructions(input.instructions)?)
 			}
 		Ok({
+			session_id: input.session_id,
 			messages: input.messages,
 			allowed,
 			read,
@@ -227,6 +233,7 @@ decode_instructions = |text| {
 
 conversation : Session.Conversation
 conversation = {
+	session_id: "ses_000000001234abcd",
 	messages: [System("Be brief."), User("hi")],
 	allowed: ["write_file"],
 	read: ["a.roc"],
@@ -286,19 +293,22 @@ expect decode_instructions("nope").is_err()
 
 expect {
 	encoded = Transcript.encode(conversation)
+	expected = Ok(conversation)
 	Transcript.decode({
+		session_id: encoded.session_id,
 		started: conversation.started,
 		permissions: encoded.permissions,
 		allowed: encoded.allowed,
 		read: encoded.read,
 		instructions: encoded.instructions,
 		messages: conversation.messages,
-	}) == Ok(conversation)
+	}) == expected and encoded.session_id == conversation.session_id
 }
 
 expect {
 	encoded = Transcript.encode({ ..conversation, instructions: Err(Missing) })
 	Transcript.decode({
+		session_id: encoded.session_id,
 		started: conversation.started,
 		permissions: encoded.permissions,
 		allowed: encoded.allowed,

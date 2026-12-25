@@ -10,17 +10,24 @@ import ../config/Config
 ## Start-up: wait for the server, then use the preferred model or let the user pick one.
 Start :: [].{
 
-	## Errors are printed here. `Quit` is Ctrl+C or Ctrl+D.
-	run! : Session.Ports, Config.Save, Try(Str, [Unset]) => Try(Session.Active, [Quit, Failed])
+	## Why start-up stopped. `Settings` is Ctrl+C on the server wait.
+	RunErr : [Quit, Failed, Settings]
+
+	## Errors are printed here. `Quit` is Ctrl+C or Ctrl+D; `Settings` asks
+	## for setup again when Ctrl+C cuts the server wait.
+	run! : Session.Ports, Config.Save, Try(Str, [Unset]) => Try(Session.Active, RunErr)
 	run! = |ports, save, preferred| {
 		Stdout.write!(View.connecting(ports.endpoint.url)) ?? {}
 		models =
 			match Server.connect!(ports, on_wait!) {
 				Ok(list) => list
-				Err(Interrupted) => return Err(Quit)
+				Err(Interrupted) => {
+					Stdout.write!(Ansi.clear_line) ?? {}
+					return Err(Settings)
+				}
 				Err(err) => {
 					Stdout.line!(View.nido) ?? {}
-					return failed!(err)
+					return failed!(ports.endpoint.provider, err)
 				}
 			}
 
@@ -62,7 +69,7 @@ Start :: [].{
 				}
 				Err(err) => {
 					Stdout.write!(Ansi.clear_line) ?? {}
-					return failed!(err)
+					return failed!(ports.endpoint.provider, err)
 				}
 			}
 		}
@@ -73,7 +80,7 @@ Start :: [].{
 	on_wait! = |event| Stdout.write!(View.wait_event(event)) ?? {}
 }
 
-failed! = |err| {
-	Stderr.line!(View.error(err)) ?? {}
+failed! = |provider, err| {
+	Stderr.line!(View.error_for(provider, err)) ?? {}
 	Err(Failed)
 }

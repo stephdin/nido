@@ -85,6 +85,17 @@ relative_of = |path| {
 is_git : Str -> Bool
 is_git = |name| name.with_ascii_lowercased() == ".git"
 
+## Whether an entry is a `.env` file (any case); walks skip it.
+is_env : Str -> Bool
+is_env = |name| name.with_ascii_lowercased() == ".env"
+
+## Whether `path` is the project root's `.env`, which tools may not read or change.
+is_root_env : Str -> Bool
+is_root_env = |path| relative_of(path).with_ascii_lowercased() == ".env"
+
+env_blocked : Str
+env_blocked = "Path not allowed: .env is nido's own environment."
+
 ## Whether a symlink entry resolves to a file inside the project.
 link_file! : Path => Bool
 link_file! = |entry|
@@ -113,7 +124,7 @@ walk_dir! = |dir, rel| {
 	var $files = []
 	for entry in entries {
 		name = Path.display(Path.filename(entry) ?? entry)
-		if !is_git(name) {
+		if !is_git(name) and !is_env(name) {
 			child = if rel.is_empty() {
 				name
 			} else {
@@ -181,6 +192,9 @@ walk! = |path| {
 
 read_file! : Str => Try(Str, [NotFound, IsADirectory, Other(Str)])
 read_file! = |path| {
+	if is_root_env(path) {
+		return Err(Other(env_blocked))
+	}
 	file = path_of(path)
 	match inside!(file) {
 		Ok({}) => {}
@@ -202,6 +216,9 @@ read_file! = |path| {
 ## Creates missing folders first.
 write_file! : Str, Str => Try({}, [Other(Str)])
 write_file! = |path, text| {
+	if is_root_env(path) {
+		return Err(Other(env_blocked))
+	}
 	file = path_of(path)
 	match inside!(file) {
 		Ok({}) => {}
@@ -253,6 +270,9 @@ list_dir! = |path| {
 ## Delete a file, symlink, or folder and everything under it.
 delete! : Str => Try({}, [NotFound, Other(Str)])
 delete! = |path| {
+	if is_root_env(path) {
+		return Err(Other(env_blocked))
+	}
 	if relative_of(path).is_empty() {
 		return Err(Other("Path not allowed: the project root"))
 	}
@@ -279,6 +299,9 @@ delete! = |path| {
 ## Move or rename a file or folder, creating missing destination folders.
 move! : Str, Str => Try({}, [NotFound, Exists, Other(Str)])
 move! = |from, to| {
+	if is_root_env(from) or is_root_env(to) {
+		return Err(Other(env_blocked))
+	}
 	if relative_of(from).is_empty() or relative_of(to).is_empty() {
 		return Err(Other("Path not allowed: the project root"))
 	}
@@ -347,3 +370,11 @@ expect relative_of(".") == ""
 expect is_git(".GIT")
 
 expect !is_git(".gitignore")
+
+expect is_env(".ENV")
+
+expect !is_env(".envrc")
+
+expect is_root_env("./.env")
+
+expect !is_root_env("docs/.env")

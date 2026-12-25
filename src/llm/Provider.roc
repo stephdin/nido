@@ -123,6 +123,21 @@ Provider :: [].{
 			_ => profile.key_env
 		}
 
+	## The env var whose required key is missing from `env`, or `None` when the
+	## provider needs no key or already has one. Optional keys never prompt.
+	missing_key : Profile, Try(Str, [Unset]), List((Str, Str)) -> Try(Str, [None])
+	missing_key = |profile, override, env| {
+		name =
+			match key_env_name(profile, override) {
+				Ok(env_name) => env_name
+				Err(None) => return Err(None)
+			}
+		match profile.auth.mode {
+			Required => if (env_value(env, name).is_empty()) Ok(name) else Err(None)
+			_ => Err(None)
+		}
+	}
+
 	## The auth headers for a provider from an env map. Optional keys missing
 	## send none; required keys missing fail with the variable's name.
 	auth_headers : Profile, Try(Str, [Unset]), List((Str, Str)) -> Try(List((Str, Str)), AuthErr)
@@ -252,6 +267,14 @@ expect Provider.auth_headers(Provider.llama_cpp, Err(Unset), []) == Ok([])
 expect Provider.auth_headers(Provider.llama_cpp, Ok("LLAMA_KEY"), env_has("LLAMA_KEY", "secret")) == Ok([("Authorization", "Bearer secret")])
 
 expect Provider.auth_headers(Provider.llama_cpp, Ok("LLAMA_KEY"), []) == Ok([])
+
+expect Provider.missing_key(Provider.opencode_zen, Err(Unset), []) == Ok("OPENCODE_API_KEY")
+
+expect Provider.missing_key(Provider.opencode_zen, Err(Unset), env_has("OPENCODE_API_KEY", "sk-1")) == Err(None)
+
+expect Provider.missing_key(Provider.opencode_go, Ok("CUSTOM_KEY"), []) == Ok("CUSTOM_KEY")
+
+expect Provider.missing_key(Provider.llama_cpp, Ok("LLAMA_KEY"), []) == Err(None)
 
 expect Provider.auth_headers(Provider.opencode_zen, Err(Unset), []) == Err(MissingKey("OPENCODE_API_KEY"))
 

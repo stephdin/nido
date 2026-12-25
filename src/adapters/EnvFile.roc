@@ -23,13 +23,13 @@ EnvFile :: [].{
 	save : ConfigEnv.Save
 	save = { set!: set! }
 
-	set! : Str, Str => Try(ConfigEnv.Map, [SaveFailed(Str)])
+	set! : Str, Str => Try(ConfigEnv.Map, [EnvSaveFailed(Str)])
 	set! = |name, value| {
 		text =
 			match Path.read_utf8!(Path.utf8(path)) {
 				Ok(content) => content
 				Err(PathErr(err, _)) if err == NotFound => ""
-				Err(PathErr(err, _)) => return Err(SaveFailed(err.to_str()))
+				Err(PathErr(err, _)) => return Err(EnvSaveFailed(err.to_str()))
 			}
 		updated = ConfigEnv.set(text, name, value)
 		match Path.write_utf8!(Path.utf8(path), updated) {
@@ -37,11 +37,11 @@ EnvFile :: [].{
 				parsed =
 					match ConfigEnv.parse(updated) {
 						Ok(map) => map
-						Err(_) => return Err(SaveFailed("The saved .env could not be read."))
+						Err(_) => return Err(EnvSaveFailed("The saved .env could not be read."))
 					}
 				Ok(ConfigEnv.with_process(parsed, process_pairs!()))
 			}
-			Err(PathErr(err, _)) => Err(SaveFailed(err.to_str()))
+			Err(PathErr(err, _)) => Err(EnvSaveFailed(err.to_str()))
 		}
 	}
 }

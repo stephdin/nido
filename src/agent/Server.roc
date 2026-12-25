@@ -1,6 +1,7 @@
 import ./Session
 import ../llm/Llm
 import ../llm/Models
+import ../llm/Provider
 
 ## The server's side of a session: wait for it to answer, find the preferred
 ## model, load one and wait until it is ready.
@@ -8,10 +9,16 @@ Server :: [].{
 
 	## Waiting for the server (`ServerDown`, then `StillDown` after each check, then
 	## `ServerUp`) or for a model (`Loading`). The numbers are seconds waited.
-	WaitEvent : [ServerDown(Str), StillDown(U64), ServerUp, Loading(Str, U64)]
+	WaitEvent : [ServerDown(Str, Provider.Profile), StillDown(U64), ServerUp, Loading(Str, U64)]
 
-	## Why `connect!` failed: like `Llm.ListErr`, but an unreachable server is waited for.
-	ConnectErr : [TransportErr(Str), BadStatus(U16, Str), InvalidJson(Str), Interrupted]
+	## Why `connect!` failed: like `Llm.ListErr`, but only `waits` providers retry.
+	ConnectErr : [
+		Unreachable(Str),
+		TransportErr(Str),
+		BadStatus(U16, Str),
+		InvalidJson(Str),
+		Interrupted,
+	]
 
 	## Why `select!` failed: like `Llm.ListErr`, or the model didn't load.
 	SelectErr : [
@@ -35,13 +42,16 @@ Server :: [].{
 						Ok(_) => on_event!(ServerUp)
 						Err(Up) => {}
 					}
-					return Ok(models)
+					return Ok(Models.chat_only(models))
 				}
 				Err(Unreachable(url)) => {
+					if !ports.endpoint.provider.waits {
+						return Err(Unreachable(url))
+					}
 					match $down_since {
 						Ok(since) => on_event!(StillDown(((ports.clock.ms!)() - since) // 1000))
 						Err(Up) => {
-							on_event!(ServerDown(url))
+							on_event!(ServerDown(url, ports.endpoint.provider))
 							$down_since = Ok((ports.clock.ms!)())
 						}
 					}
@@ -65,9 +75,13 @@ Server :: [].{
 		}
 
 	## Load the model if needed and wait until it is loaded (checking every second).
-	## Ctrl+C stops the waiting, not the load.
+	## Ctrl+C stops the waiting, not the load. Providers that don't load models
+	## return `Active` at once.
 	select! : Session.Ports, Models.Model, (WaitEvent => {}) => Try(Session.Active, SelectErr)
 	select! = |ports, model, on_event!| {
+		if !ports.endpoint.provider.loads {
+			return Ok({ ports, model })
+		}
 		requested =
 			match model.status {
 				Unloaded => True
@@ -102,7 +116,7 @@ Server :: [].{
 
 	## The server's models, asked once.
 	models! : Session.Ports => Try(List(Models.Model), Llm.ListErr)
-	models! = |ports| Llm.list_models!(ports.endpoint)
+	models! = |ports| Llm.list_models!(ports.endpoint).map_ok(Models.chat_only)
 }
 
 ## A requested load may still show `unloaded` while it starts.
@@ -122,7 +136,7 @@ load_step = |model, waiting|
 
 # Tests
 
-m = |id, status| { id, name: id, status, context_size: Err(Unknown) }
+m = |id, status| { id, name: id, status, context_size: Err(Unknown), chat: True }
 
 expect Server.start([m("a", Loaded), m("b", Unloaded)], Ok("b")) == Ok(m("b", Unloaded))
 
@@ -137,6 +151,8 @@ expect load_step(m("a", Loading), False) == Wait
 expect load_step(m("a", Unloaded), True) == Wait
 
 expect load_step(m("a", Unloaded), False) == Failed
+
+expect load_step(m("a", Unsupported), False) == Failed
 
 expect in_grace(0)
 

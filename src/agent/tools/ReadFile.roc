@@ -316,6 +316,8 @@ expect ReadFile.parse("{\"path\":\"a.roc\",\"start_line\":\" 5 \"}") == Ok(read(
 
 expect ReadFile.parse("{\"path\":\"../x\"}").is_err()
 
+expect ReadFile.parse("{\"path\":\".env\"}") == Err("Path not allowed: .env is nido's own environment.")
+
 expect ReadFile.parse("{\"file\":\"a.roc\"}") == Err("The path is empty. Give a file path like src/main.roc.")
 
 expect ReadFile.parse("not json") == Err("Invalid arguments for read_file. Send {\"path\": \"<file>\"}.")

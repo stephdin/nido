@@ -10,53 +10,85 @@ import ../agent/Server
 import ../agent/Session
 import ../agent/Tools
 import ../config/Config
+import ../config/Env
 import ../llm/Models
+import ../llm/Provider
 
-## The setup: the server URL (checked right away), statistics and thinking.
-## Nothing is saved until every question is answered.
+## The setup: the provider, its URL (checked right away), a required key and
+## the display. Nothing is saved until every question is answered.
 Setup :: [].{
 
-	## The ports for the server set up, and how answers show.
-	Ready : { ports : Session.Ports, display : Config.Display }
+	## Where setup's answers are saved: `nido.conf` and `.env`.
+	Save : {
+		config : Config.Save,
+		env : Env.Save,
+	}
+
+	## The ports for the provider set up, how answers show, and the loaded env.
+	Ready : {
+		ports : Session.Ports,
+		display : Config.Display,
+		env : Env.Map,
+		api_key_env : Config.KeyEnv,
+	}
 
 	## What to use after `/setup`.
-	Changed : { active : Session.Active, display : Config.Display }
+	Changed : {
+		active : Session.Active,
+		display : Config.Display,
+		env : Env.Map,
+		api_key_env : Config.KeyEnv,
+	}
 
-	## On first start, then writes `nido.conf`. `Quit` is Ctrl+C or Ctrl+D.
-	first! : Session.Ports, Config.Save, Config.Display => Try(Ready, [Quit])
-	first! = |ports, save, display| {
+	## On first start, then writes `nido.conf` and `.env`. `Quit` is Ctrl+C or Ctrl+D.
+	first! : Session.Ports, Save, Env.Map, Config.KeyEnv, Config.Display => Try(Ready, [Quit])
+	first! = |ports, writes, env, api_key_env, display| {
 		Stdout.line!(View.setup_title) ?? {}
 		answered =
-			match ask!(ports, display) {
+			match ask!(ports, api_key_env, display, env) {
 				Ok(a) => a
 				Err(Cancelled) => return Err(Quit)
 			}
-		save!(save, answered.settings)
+		saved_env = save_key!(writes.env, answered.pending_key, answered.env)
+		save!(writes.config, answered.settings)
 		# The model picker follows below; picking clears the screen.
-		Ok({ ports: answered.ports, display: answered.settings.display })
+		Ok({
+			ports: answered.ports,
+			display: answered.settings.display,
+			env: saved_env,
+			api_key_env: answered.api_key_env,
+		})
 	}
 
-	## `/setup` in a session. On a new server the current model stays if it is
-	## listed there; else the user picks one. Messages are printed here.
-	change! : Session.Active, Config.Save, Config.Display => Changed
-	change! = |active, save, display| {
+	## `/setup` in a session. On a new provider or server the current model stays
+	## if it is listed there; else the user picks one. Messages are printed here.
+	change! : Session.Active, Save, Env.Map, Config.KeyEnv, Config.Display => Changed
+	change! = |active, writes, env, api_key_env, display| {
 		Stdout.line!("\n${View.setup_title}") ?? {}
 		answered =
-			match ask!(active.ports, display) {
+			match ask!(active.ports, api_key_env, display, env) {
 				Ok(a) => a
-				Err(Cancelled) => return canceled!(active, display)
+				Err(Cancelled) => return canceled!(active, display, env, api_key_env)
 			}
+		provider_changed = answered.settings.provider.name != active.ports.endpoint.provider.name
+		url_changed = answered.settings.url != active.ports.endpoint.url
 		next =
-			if answered.settings.url == active.ports.endpoint.url {
+			if !provider_changed and !url_changed {
 				active
 			} else {
-				match move!(answered, save, active.model) {
+				match move!(answered, writes.config, active, provider_changed) {
 					Ok(moved) => moved
-					Err(Cancelled) => return canceled!(active, display)
+					Err(Cancelled) => return canceled!(active, display, env, api_key_env)
 				}
 			}
-		save!(save, answered.settings)
-		{ active: next, display: answered.settings.display }
+		saved_env = save_key!(writes.env, answered.pending_key, answered.env)
+		save!(writes.config, answered.settings)
+		{
+			active: next,
+			display: answered.settings.display,
+			env: saved_env,
+			api_key_env: answered.api_key_env,
+		}
 	}
 
 	## `/tools`: the permission of each tool in turn, then saved. They apply
@@ -92,42 +124,143 @@ ask_permissions! = |current| {
 	Ok($answered)
 }
 
-## The answers, the ports for the new URL and that server's models.
+## A key entered during setup, held until the whole flow succeeds.
+Key : {
+	name : Str,
+	value : Str,
+}
+
+## The answers, the ports for the new provider and URL, and its models.
 Answered : {
 	settings : Config.Setup,
 	ports : Session.Ports,
 	models : List(Models.Model),
+	env : Env.Map,
+	pending_key : Try(Key, [None]),
+	api_key_env : Config.KeyEnv,
 }
 
-## The questions. Ctrl+C while waiting for the server asks for the URL again.
-ask! : Session.Ports, Config.Display => Try(Answered, [Cancelled])
-ask! = |ports, display| {
-	var $default = ports.endpoint.url
+## The questions. `llama.cpp` asks for its server URL (Enter keeps the current
+## one); OpenCode presets use their built-in URL (or the current one when the
+## provider is unchanged). Ctrl+C while waiting asks for the URL again on
+## llama.cpp, and cancels setup for OpenCode.
+ask! : Session.Ports, Config.KeyEnv, Config.Display, Env.Map => Try(Answered, [Cancelled])
+ask! = |ports, api_key_env, display, env| {
+	provider = option!(View.provider_options, ports.endpoint.provider, View.setup_prompt)?
+	current = ports.endpoint.provider
+	override =
+		if provider.name == current.name {
+			api_key_env
+		} else {
+			Err(Unset)
+		}
+	asks_url =
+		match provider.kind {
+			LlamaCpp => True
+			OpenCode => False
+		}
+	var $url =
+		if provider.name == current.name {
+			ports.endpoint.url
+		} else {
+			provider.default_url
+		}
+	var $vars = env
+	var $pending = Err(None)
+	missing = Provider.missing_key(provider, override, $vars)
+	match missing {
+		Ok(name) => {
+			key = prompt_key!(provider, name)?
+			$vars = Env.put($vars, name, key)
+			$pending = Ok({ name, value: key })
+		}
+		Err(None) => {}
+	}
 	while True {
-		Stdout.line!(View.url_question($default)) ?? {}
-		input = read!(View.setup_prompt)?
-		url = if (input.trim().is_empty()) $default else Input.server_url(input)
-		checked = { ..ports, endpoint: { ..ports.endpoint, url, client: (ports.client_for)(url) } }
+		url =
+			if asks_url {
+				Stdout.line!(View.url_question(provider, $url)) ?? {}
+				input = read!(View.setup_prompt)?
+				if (input.trim().is_empty()) $url else Input.server_url(input)
+			} else {
+				$url
+			}
+		headers =
+			match Provider.auth_headers(provider, override, $vars) {
+				Ok(found) => found
+				Err(MissingKey(name)) => {
+					Stdout.write!(Ansi.clear_line) ?? {}
+					Stderr.line!(View.error(MissingKey(name))) ?? {}
+					return Err(Cancelled)
+				}
+			}
+		checked = { ..ports, endpoint: { url, provider, client: (ports.client_for)(url, headers) } }
 		# A blank line, then the status line, which `connected` replaces.
 		Stdout.write!("\n${View.checking(url)}") ?? {}
 		match Server.connect!(checked, |e| Stdout.write!(View.setup_wait_event(e)) ?? {}) {
 			Ok(models) => {
 				Stdout.line!(View.connected(url, models.len())) ?? {}
 				answers = ask_display!(display)?
-				return Ok({ settings: { url, display: answers }, ports: checked, models })
+				return Ok({
+					settings: { provider, url, display: answers },
+					ports: checked,
+					models,
+					env: $vars,
+					pending_key: $pending,
+					api_key_env: override,
+				})
 			}
 			Err(Interrupted) => {
 				Stdout.line!("") ?? {}
-				$default = url
+				if asks_url {
+					$url = url
+				} else {
+					return Err(Cancelled)
+				}
 			}
 			Err(err) => {
 				Stdout.write!(Ansi.clear_line) ?? {}
-				Stderr.line!(View.error(err)) ?? {}
-				$default = url
+				Stderr.line!(View.error_for(provider, err)) ?? {}
+				if asks_url {
+					$url = url
+				} else {
+					return Err(Cancelled)
+				}
 			}
 		}
 	}
 }
+
+## A required key, visible while typing; Enter on an empty line asks again and
+## the entered line is erased after Enter.
+prompt_key! : Provider.Profile, Str => Try(Str, [Cancelled])
+prompt_key! = |provider, name| {
+	while True {
+		Stdout.line!(View.key_question(provider, name)) ?? {}
+		input = read!(View.setup_prompt)?
+		key = input.trim()
+		Stdout.write!(Ansi.clear_above) ?? {}
+		if !key.is_empty() {
+			return Ok(key)
+		}
+	}
+}
+
+## Save a newly entered key to `.env` after the flow succeeded; a failure is
+## printed and the in-memory env keeps the key for this run.
+save_key! : Env.Save, Try(Key, [None]), Env.Map => Env.Map
+save_key! = |env_save, pending, env|
+	match pending {
+		Err(None) => env
+		Ok(key) =>
+			match (env_save.set!)(key.name, key.value) {
+				Ok(updated) => updated
+				Err(EnvSaveFailed(message)) => {
+					Stderr.write!(View.block(View.error(EnvSaveFailed(message)))) ?? {}
+					env
+				}
+			}
+	}
 
 ## The display questions; Enter keeps what `display` has.
 ask_display! : Config.Display => Try(Config.Display, [Cancelled])
@@ -160,8 +293,10 @@ read! = |prompt|
 		_ => Err(Cancelled)
 	}
 
-## The model to use on the new server: the current one if listed, else a pick.
-move! = |answered, save, current| {
+## The model to use on the new provider or server: the current one if listed,
+## else a pick. A provider change announces the destination host.
+move! = |answered, save, active, provider_changed| {
+	current = active.model
 	model =
 		match Server.start(answered.models, Ok(current.id)) {
 			Ok(m) => m
@@ -177,10 +312,15 @@ move! = |answered, save, current| {
 		Ok(moved) => {
 			(save.model!)(moved.model.id) ?? {}
 			text =
-				if model.id == current.id {
-					View.moved(model.name, answered.settings.url)
+				if provider_changed {
+					View.provider_switched(
+						Provider.destination(answered.settings.provider, answered.settings.url),
+						moved.model.name,
+					)
+				} else if moved.model.id == current.id {
+					View.moved(moved.model.name, answered.settings.url)
 				} else {
-					View.switched(model.name)
+					View.switched(moved.model.name)
 				}
 			Stdout.line!(text) ?? {}
 			Ok(moved)
@@ -188,7 +328,7 @@ move! = |answered, save, current| {
 		Err(Interrupted) => Err(Cancelled)
 		Err(err) => {
 			Stdout.write!(Ansi.clear_line) ?? {}
-			Stderr.line!(View.error(err)) ?? {}
+			Stderr.line!(View.error_for(answered.ports.endpoint.provider, err)) ?? {}
 			Err(Cancelled)
 		}
 	}
@@ -203,7 +343,7 @@ save! = |save, settings|
 	}
 
 ## Ctrl+C leaves the cursor after a prompt or a status line.
-canceled! = |active, display| {
+canceled! = |active, display, env, api_key_env| {
 	Stdout.write!("\n${View.block(View.settings_unchanged)}") ?? {}
-	{ active, display }
+	{ active, display, env, api_key_env }
 }

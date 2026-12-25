@@ -12,6 +12,7 @@ import ./adapters/EnvFile
 import ./adapters/Files
 import ./adapters/HttpTransport
 import ./adapters/Project
+import ./adapters/Random
 import ./adapters/Shell
 import ./adapters/TranscriptStore
 import ./cli/Ansi
@@ -51,21 +52,29 @@ main! = |_args| {
 				return Err(Exit(1))
 			}
 		}
-	# `client_for` builds clients for a URL with the same provider auth.
-	client_for = |url| HttpTransport.client({ base_url: url, headers })
-	endpoint = { url: config.url, provider: config.provider, client: client_for(config.url) }
-	save = ConfigFile.save
+	# `client_for` builds clients for a URL and its auth headers.
+	client_for = |url, request_headers|
+		HttpTransport.client({ base_url: url, headers: request_headers })
+	endpoint = {
+		url: config.url,
+		provider: config.provider,
+		client: client_for(config.url, headers),
+	}
+	save = { config: ConfigFile.save, env: EnvFile.save }
 	ports = {
 		endpoint,
 		client_for,
 		files: Files.port,
 		shell: Shell.detect!(),
 		clock: Clock.port,
+		random: Random.port,
 		project: Project.port!(),
 		approve!: Approve.ask!,
 	}
 	options = {
 		preferred: config.model,
+		api_key_env: config.api_key_env,
+		env,
 		display: config.display,
 		permissions: config.permissions,
 		fresh: loaded.fresh,

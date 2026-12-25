@@ -10,7 +10,19 @@ is in [architecture.md](architecture.md).
 
 - Talks to a local `llama.cpp` server through its OpenAI-compatible API:
   `/v1/models`, `/models/load`, streaming chat completions, tool calls,
-  reasoning, prompt progress and timings.
+  reasoning, prompt progress and timings. Responses are parsed tolerantly:
+  OpenAI `usage` fills token and cost fields when llama.cpp `timings` is absent,
+  both `reasoning_content` and `reasoning` are accepted, and OpenAI or
+  OpenCode model lists work without status, aliases or `meta` fields.
+  OpenCode Go's string model status (like `beta`) is not llama.cpp's load state
+  and is ignored.
+- Requests send `return_progress` and `stream_options.include_usage` only when
+  the active provider profile enables them. OpenCode model lists keep only
+  chat entries; loading and start-up retry happen only for providers that
+  support them.
+- The provider profiles include llama.cpp, OpenCode Zen and OpenCode Go; a chat
+  request carries the conversation's stable `ses_` session id where the
+  provider asks for one (OpenCode's `x-opencode-session` header).
 - Shows live model state during start-up and `/model`: connecting, waiting for
   the server, loading with an elapsed counter, and reading the prompt with a
   progress bar (`return_progress`).
@@ -22,21 +34,28 @@ is in [architecture.md](architecture.md).
   prompt, thinking, or streaming a tool call.
 - Reasoning can be full or collapsed (`display.thinking = full|collapsed`); a
   collapsed step becomes one line with its time and token count.
-- After an answer, the footer shows prompt tokens, generated tokens, generation
-  speed, turn time and context in use against the model's context size:
-  `└─ 1.7k in · 262 out · 14.7 tok/s · 58s · ctx █░░░░░░░░░ 2% of 32.8k`
+- After an answer, the footer shows total input (with cached tokens in
+  parentheses), generated tokens, generation speed when a duration is known,
+  turn time, any reported turn cost (or `list` for a zero Go charge with a list
+  cost) and context in use against the model's context size:
+  `└─ 1.7k in (200 cached) · 262 out · 14.7 tok/s · 58s · $0.0123 · ctx █░░░░░░░░░ 2% of 32.8k`
   (`display.statistics = yes|no`).
-- The terminal window title follows the model and folder:
-  `nido · <model> — <folder>`.
+- The terminal window title follows the provider, model and folder:
+  `nido · <provider label> · <model> — <folder>`.
 - nido never unloads models; the router evicts when full.
 
 ### Start-up, setup and commands
 
-- Reads `nido.conf` at start. Without it, setup asks for the server URL
-  (normalizing `host:port` to a URL, dropping a trailing slash and checking
-  the server) and then statistics and thinking, writes `nido.conf` from the
-  template with the answers and default permissions, and leaves it untouched
-  on Ctrl+C or Ctrl+D.
+- Reads `nido.conf` at start. Without it, setup asks for the provider
+  (`llama.cpp`, `OpenCode Zen`, `OpenCode Go`); `llama.cpp` asks for its server
+  URL (normalizing `host:port` and checking the server, Ctrl+C asks again),
+  while OpenCode presets use their built-in URL without asking. OpenCode asks
+  for a required API key when the env lacks it (visible while typing, line
+  erased after Enter). Then statistics and thinking follow. It writes
+  `nido.conf` from the template with the answers and default permissions and
+  saves a new key to `.env` only after the whole flow succeeds; Ctrl+C or
+  Ctrl+D leaves both untouched. While start-up waits for a server, Ctrl+C
+  opens setup so the provider can change without deleting `nido.conf`.
 - `/help` lists commands and keys.
 - `/new` resets the history to the system prompt (reading `AGENTS.md` again),
   forgets "always" allowances and read paths, clears the screen and keeps the
@@ -44,9 +63,13 @@ is in [architecture.md](architecture.md).
 - `/model` shows the picker; Enter, Ctrl+C or Ctrl+D keep the current model.
   The conversation is kept; Ctrl+C while loading keeps the old model, and a
   failed load prints the error and shows the picker again.
-- `/setup` asks the setup questions with the current values and applies them
-  at once. A new URL keeps the current model if that server lists it, else the
-  picker shows. Ctrl+C cancels without saving.
+- `/setup` asks the provider, for `llama.cpp` its server URL (Enter keeps the
+  current URL), a required key when the env lacks it, statistics and thinking,
+  and applies them at once. OpenCode presets ask no URL: they use their built-in
+  URL, or keep the current URL for the same provider. A new URL or provider
+  keeps the current model if that server lists it, else the picker shows; a
+  provider change announces the destination and clears `api_key_env`. Ctrl+C
+  cancels without saving.
 - `/tools` asks for each tool in turn (`allow`, `ask` or `deny`), saves the
   answers to `nido.conf` and applies them from the next message, keeping the
   conversation, start time and instructions while forgetting "always" and
@@ -82,8 +105,9 @@ is in [architecture.md](architecture.md).
   with the first user message, then updated after every turn (including
   interrupted ones) and after `/tools`; failed requests write nothing.
 - A session stores its messages, read paths, "always" tools, start time,
-  permissions, fitted `AGENTS.md`, model and folder. Its title is the first
-  line of the first user message, shortened, or `New session`.
+  permissions, fitted `AGENTS.md`, session id, provider, model and folder. Its
+  title is the first line of the first user message, shortened, or
+  `New session`.
 - `/resume` lists the last 10 sessions, newest first, with the current one
   marked and bold, message count, relative time and model, then asks for an
   id; `/resume <id>` loads a session directly.
@@ -113,8 +137,10 @@ Every tool result is bounded and says what was cut and how to get the rest.
 
 - Paths stay inside the project and use `/`: no `..`, absolute paths, `~` or
   drive letters. Symlinks or junctions resolving outside the project are
-  refused. `.git/` and `nido.conf` are protected from changes, and the project
-  root cannot be deleted or moved.
+  refused. `.git/`, `nido.conf`, `sessions.db` files and the root `.env` are
+  protected from changes, and the root `.env` from reads; `grep` and
+  `find_path` skip any `.env`. The project root cannot be deleted or moved.
+  `run_command` can still read `.env` if the user approves a command.
 - `read_file` stays exact unnumbered text so `edit_file` can ask for `old_text`
   copied from it; line numbers appear in search results, previews and notes.
 - The user sees a status line and short note per call (`12 lines`,
@@ -160,13 +186,15 @@ Every tool result is bounded and says what was cut and how to get the rest.
   or repeated keys are errors with the line number; an empty `url` and
   disallowed words are errors; missing keys get their defaults except `url`.
   Nested settings use dotted keys.
-- Keys: `provider = llama.cpp|opencode-zen|opencode-go` (default `llama.cpp`), `url` (e.g. `http://127.0.0.1:9931/v1`), `model` (preferred model id; nido rewrites only that line, and only when it changes), `api_key_env` (optional override of the provider's default key variable), `display.statistics = yes|no`, `display.thinking = full|collapsed`, and `tools.<tool> = allow|ask|deny` for all nine tools.
-- `.env` in the project root is read into the same name/value map, with the process environment taking precedence; keys never live in `nido.conf` or transcripts.
+`provider = llama.cpp|opencode-zen|opencode-go` (default `llama.cpp`), `url` (e.g. `http://127.0.0.1:9931/v1`; asked during setup for llama.cpp, edited in `nido.conf` for a custom OpenCode proxy), `model` (preferred model id; nido rewrites only that line, and only when it changes), `api_key_env` (optional override of the provider's default key variable), `display.statistics = yes|no`, `display.thinking = full|collapsed`, and `tools.<tool> = allow|ask|deny` for all nine tools. Setup asks for a URL only for llama.cpp; OpenCode presets use their built-in URL.
+- `.env` in the project root is read into the same name/value map, with the process environment taking precedence; keys never live in `nido.conf` or transcripts. `/setup` saves a newly entered key to `.env` (preserving comments, order and line endings) only after the whole flow succeeds; the key is visible while typing and its line is erased after Enter. Changing provider through `/setup` clears `api_key_env`; saved `.env` keys remain. The root `.env` is protected from `read_file`, `write_file`, edits, moves and deletes, and `grep`/`find_path` skip any `.env`.
 
 ### Terminal interface
 
 - An append-only CLI styled with ANSI codes, with no TUI redrawing: status
   lines replace themselves; the only cursor moves clear a status or prompt.
+- The top line and terminal title name the active provider and model
+  (`nido · <provider> · <model>` and `nido · <provider> · <model> — <folder>`).
 - Glyph and color roles: `› ` prompt, `▸` accent tool activity and current
   picker row, `│` dim output rail, `◌` busy status and questions, `◇` finished
   thought, `└─` usage footer; previews show removed lines red and added lines
@@ -233,13 +261,9 @@ headers, and checking `/models` before every turn was dropped as too noisy.
 
 ### Other engines and platform
 
-- `llama.cpp` only for now. Other OpenAI-compatible engines (vLLM, Ollama, LM
-  Studio, ...) may come later as a plain baseline in `llm/` with optional
-  `status`, `stream_options.include_usage`, both reasoning field names and an
-  optional API key, with llama.cpp extras (loading, progress, timings, context
-  size) as an optional engine layer.
-- A custom platform only if basic-cli lacks something concrete, such as
-  sandboxing.
+- `llama.cpp` remains the default; OpenCode Zen and OpenCode Go provider
+  profiles exist with their URLs, auth and model-list layout. A custom platform
+  only if basic-cli lacks something concrete, such as sandboxing.
 
 ### Not planned
 

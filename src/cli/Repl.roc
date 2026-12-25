@@ -15,38 +15,46 @@ import ../agent/Session
 import ../agent/Tools
 import ../agent/Transcript
 import ../config/Config
+import ../config/Env
 
 ## The `› ` loop: read a line, run a command or ask the model.
 Repl :: [].{
 
-	## What `nido.conf` said. `fresh`: there is no `nido.conf` yet, so the setup runs first.
+	## What `nido.conf` and `.env` said before setup. `fresh`: there is no
+	## `nido.conf` yet, so the setup runs first.
 	Options : {
 		preferred : Try(Str, [Unset]),
+		api_key_env : Config.KeyEnv,
+		env : Env.Map,
 		display : Config.Display,
 		permissions : Session.Permissions,
 		fresh : Bool,
 	}
 
 	## The setup if needed, start-up, then the loop until `/exit`, Ctrl+D or Ctrl+C.
-	run! : Session.Ports, Config.Save, Transcript.Store, Try(Str, [None]), Options => Try({}, _)
-	run! = |given, save, store, store_problem, options| {
+	run! : Session.Ports, Setup.Save, Transcript.Store, Try(Str, [None]), Options => Try({}, _)
+	run! = |given, writes, store, store_problem, options| {
 		ready =
 			if options.fresh {
-				Setup.first!(given, save, options.display)
+				Setup.first!(given, writes, options.env, options.api_key_env, options.display)
 			} else {
-				Ok({ ports: given, display: options.display })
+				Ok({
+					ports: given,
+					display: options.display,
+					env: options.env,
+					api_key_env: options.api_key_env,
+				})
 			}
-		{ ports, display } = match ready {
+		{ ports, display, env, api_key_env } = match ready {
 			Ok(r) => r
 			Err(Quit) => {
 				Stdout.line!("")?
 				return Ok({})
 			}
 		}
-
-		var $display = display
-		var $active = match Start.run!(ports, save, options.preferred) {
-			Ok(active) => active
+		state = { display, env, api_key_env }
+		started = match start!(ports, writes, state, options.preferred) {
+			Ok(ok) => ok
 			# Ctrl+C or Ctrl+D: leave quietly, on a new line.
 			Err(Quit) => {
 				Stdout.line!("")?
@@ -54,9 +62,13 @@ Repl :: [].{
 			}
 			Err(Failed) => return Err(Exit(1))
 		}
+		var $display = started.state.display
+		var $env = started.state.env
+		var $api_key_env = started.state.api_key_env
+		var $active = started.active
 
 		folder = $active.ports.project.folder
-		Stdout.line!(View.title({ model: $active.model, folder }))?
+		Stdout.line!(title_of($active, folder))?
 
 		var $conversation = Session.new_conversation!($active, options.permissions)
 		var $session = Err(Unsaved)
@@ -81,23 +93,25 @@ Repl :: [].{
 				Quit => break
 				Help => Stdout.write!(View.block(View.help))?
 				Model => {
-					$active = switch!($active, save, folder)?
+					$active = switch!($active, writes.config, folder)?
 				}
 				Setup => {
-					changed = Setup.change!($active, save, $display)
+					changed = Setup.change!($active, writes, $env, $api_key_env, $display)
 					$active = changed.active
 					$display = changed.display
-					Stdout.write!(View.window_title({ model: $active.model, folder }))?
+					$env = changed.env
+					$api_key_env = changed.api_key_env
+					Stdout.write!(window_title_of($active, folder))?
 				}
 				New => {
 					$conversation = Session.new_conversation!($active, $conversation.permissions)
 					$session = Err(Unsaved)
 					Stdout.write!(Ansi.clear_screen)?
-					Stdout.line!(View.title({ model: $active.model, folder }))?
+					Stdout.line!(title_of($active, folder))?
 					warn_cut!($conversation.instructions)?
 				}
 				Tools => {
-					match Setup.tools!(save, $conversation.permissions) {
+					match Setup.tools!(writes.config, $conversation.permissions) {
 						Ok(p) => {
 							$conversation = Session.with_permissions($active, $conversation, p)
 							match $session {
@@ -178,6 +192,52 @@ Repl :: [].{
 		}
 		Ok({})
 	}
+
+	## What setup can change while start-up retries.
+	State : {
+		display : Config.Display,
+		env : Env.Map,
+		api_key_env : Config.KeyEnv,
+	}
+
+	## The active session and the state it started with.
+	Started : {
+		active : Session.Active,
+		state : State,
+	}
+
+	## Start-up; Ctrl+C while waiting for the server opens setup and tries again.
+	start! : Session.Ports, Setup.Save, State, Try(Str, [Unset]) => Try(Started, [Quit, Failed])
+	start! = |ports, writes, state, preferred| {
+		var $ports = ports
+		var $state = state
+		while True {
+			match Start.run!($ports, writes.config, preferred) {
+				Ok(active) => return Ok({ active, state: $state })
+				Err(Quit) => return Err(Quit)
+				Err(Failed) => return Err(Failed)
+				Err(Settings) => {
+					ready =
+						match Setup.first!(
+							$ports,
+							writes,
+							$state.env,
+							$state.api_key_env,
+							$state.display,
+						) {
+							Ok(r) => r
+							Err(Quit) => return Err(Quit)
+						}
+					$ports = ready.ports
+					$state = {
+						display: ready.display,
+						env: ready.env,
+						api_key_env: ready.api_key_env,
+					}
+				}
+			}
+		}
+	}
 }
 
 ## The dim warning after the title when `sessions.db` cannot be used.
@@ -201,12 +261,13 @@ save_and_track! = |active, store, session, conversation, warned| {
 	}
 }
 
-## The store call for one save: the model and folder come from `active`.
+## The store call for one save: the provider, model and folder come from `active`.
 save_session! = |active, store, session, conversation| {
 	now_ms = (active.ports.clock.ms!)()
 	(store.save!)({
 		id: session,
 		conversation,
+		provider: active.ports.endpoint.provider.name,
 		model: active.model.id,
 		folder: active.ports.project.folder,
 		now_ms,
@@ -228,18 +289,35 @@ resume! = |active, store, id, permissions| {
 				return Err(Unchanged)
 			}
 		}
-	conversation =
-		if loaded.conversation.permissions == permissions {
-			loaded.conversation
+	restored =
+		if loaded.conversation.session_id.is_empty() {
+			{ ..loaded.conversation, session_id: Session.new_session_id!(active) }
 		} else {
-			Session.with_permissions(active, loaded.conversation, permissions)
+			loaded.conversation
+		}
+	conversation =
+		if restored.permissions == permissions {
+			restored
+		} else {
+			Session.with_permissions(active, restored, permissions)
 		}
 	folder = active.ports.project.folder
 	title = Transcript.title(conversation.messages)
 	Stdout.write!(Ansi.clear_screen) ?? {}
-	Stdout.line!(View.title({ model: active.model, folder })) ?? {}
+	Stdout.line!(title_of(active, folder)) ?? {}
 	Stdout.write!(View.block(View.resumed(loaded.id, title, conversation.messages.len()))) ?? {}
 	Ok({ id: loaded.id, conversation })
+}
+
+## The top line and window title, naming the active provider and model.
+title_of = |active, folder| {
+	provider = active.ports.endpoint.provider.label
+	View.title({ provider, model: active.model, folder })
+}
+
+window_title_of = |active, folder| {
+	provider = active.ports.endpoint.provider.label
+	View.window_title({ provider, model: active.model, folder })
 }
 
 ## The dim warning after the title when `AGENTS.md` was cut.
@@ -303,7 +381,7 @@ switch! = |active, save, folder| {
 	match Server.select!(active.ports, model, Start.on_wait!) {
 		Ok(new) => {
 			(save.model!)(new.model.id) ?? {}
-			Stdout.write!(View.window_title({ model: new.model, folder }))?
+			Stdout.write!(window_title_of(new, folder))?
 			Stdout.line!(View.switched(new.model.name))?
 			Ok(new)
 		}
@@ -313,7 +391,7 @@ switch! = |active, save, folder| {
 		}
 		Err(err) => {
 			Stdout.write!(Ansi.clear_line)?
-			Stderr.line!(View.error(err))?
+			Stderr.line!(View.error_for(active.ports.endpoint.provider, err))?
 			Ok(active)
 		}
 	}

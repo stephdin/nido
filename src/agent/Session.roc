@@ -11,16 +11,23 @@ import ../llm/Transport
 Session :: [].{
 
 	## The ports a session uses, one per adapter. `endpoint` is where requests go;
-	## `client_for` makes a client for another server URL; `approve!` asks the user
-	## about a change (`Stop`: Ctrl+C).
+	## `client_for` makes a client for a server URL and its auth headers; `approve!`
+	## asks the user about a change (`Stop`: Ctrl+C).
 	Ports : {
 		endpoint : Llm.Endpoint,
-		client_for : Str -> Transport.Client,
+		client_for : Str, List((Str, Str)) -> Transport.Client,
 		files : Tools.Files,
 		shell : Tools.Shell,
 		clock : Clock,
+		random : Random,
 		project : Project,
 		approve! : Tools.Action => Tools.Approval,
+	}
+
+	## `seed_u64!` is OS entropy for a conversation's session id; `Failed`
+	## falls back to the clock.
+	Random : {
+		seed_u64! : () => Try(U64, [Failed(Str)]),
 	}
 
 	## `now!` gives the time as ISO 8601 UTC, `ms!` milliseconds for durations;
@@ -40,10 +47,11 @@ Session :: [].{
 	## The ports plus the model in use.
 	Active : { ports : Ports, model : Models.Model }
 
-	## The messages (the system prompt first), the tools the user said "always"
-	## to, the paths read, the start time (for the system prompt), the permissions
-	## and the fitted project instructions.
+	## The messages (the system prompt first), the session id sent to the
+	## provider, the tools the user said "always" to, the paths read, the start
+	## time (for the system prompt), the permissions and fitted project instructions.
 	Conversation : {
+		session_id : Str,
 		messages : List(Chat.Message),
 		allowed : List(Str),
 		read : List(Str),
@@ -69,16 +77,26 @@ Session :: [].{
 	## milliseconds since the first.
 	Thought : { tokens : U64, ms : U64 }
 
-	## Tokens read and generated over all steps, the context in use after the
-	## last, and how long the whole turn took (`ms`).
+	## Tokens read and generated over all steps, the cached input, the context in
+	## use after the last step, reported costs and how long the turn took (`ms`).
 	Usage : {
 		generated : U64,
-		generated_ms : F64,
+		generated_ms : Try(F64, [Unknown]),
 		prompt : U64,
-		prompt_ms : F64,
+		cached : U64,
+		prompt_ms : Try(F64, [Unknown]),
 		context : U64,
+		cost : Try(F64, [Unknown]),
+		list_cost : Try(F64, [Unknown]),
+		cache_discount : Try(F64, [Unknown]),
 		ms : U64,
 	}
+
+	## A fresh conversation id: `ses_` plus 16 lowercase hex digits from the OS
+	## entropy source, or from the clock when entropy fails.
+	new_session_id! : Active => Str
+	new_session_id! = |active|
+		session_id_of((active.ports.random.seed_u64!)(), (active.ports.clock.ms!)())
 
 	## A new conversation, starting now. Its system prompt stays the same until
 	## the permissions change, so the server can reuse its cache.
@@ -91,6 +109,7 @@ Session :: [].{
 				Err(_) => Err(Missing)
 			}
 		{
+			session_id: new_session_id!(active),
 			messages: [system_prompt(active, started, permissions, instructions)],
 			allowed: [],
 			read: [],
@@ -119,7 +138,11 @@ Session :: [].{
 			allowed: conversation.allowed,
 			read: conversation.read,
 		}
-		done = Agent.run!(agent_ports(active, on_event!), turn, conversation.permissions)?
+		done = Agent.run!(
+			agent_ports(active, conversation.session_id, on_event!),
+			turn,
+			conversation.permissions,
+		)?
 		next = {
 			..conversation,
 			messages: done.turn.history,
@@ -150,15 +173,44 @@ Session :: [].{
 	}
 }
 
+## The stable session id: the random seed when available, else `now_ms`.
+session_id_of : Try(U64, [Failed(Str)]), U64 -> Str
+session_id_of = |seed, now_ms| {
+	value =
+		match seed {
+			Ok(n) => n
+			Err(_) => now_ms
+		}
+	"ses_${hex_u64(value)}"
+}
+
+## 16 lowercase hex digits, so ids have a steady length.
+hex_u64 : U64 -> Str
+hex_u64 = |n| {
+	var $value = n
+	var $left = 16.U64
+	var $digits = []
+	while $left > 0 {
+		digit = hex_digits.get($value % 16) ?? "0"
+		$digits = [digit].concat($digits)
+		$value = $value // 16
+		$left = $left - 1
+	}
+	Str.join_with($digits, "")
+}
+
+hex_digits : List(Str)
+hex_digits = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"]
+
 ## The loop's ports, built from the session's; each event goes to `on_event!`.
 ## Unannotated: an `Agent.Ports` return annotation fails to unify the wider
 ## `on_tool!` (`roc-0.1.md`); the call in `ask!` widens it instead.
-agent_ports = |active, on_event!| {
+agent_ports = |active, session_id, on_event!| {
 	complete! = |history, tools| {
 		on_event!(Requested)
 		result = Llm.stream!(
 			active.ports.endpoint,
-			{ model: active.model.id, messages: history, tools },
+			{ model: active.model.id, messages: history, tools, session_id },
 			{ tokens: 0, since: Err(NotYet) },
 			|counted, before, event| {
 				now = (active.ports.clock.ms!)()
@@ -228,18 +280,26 @@ usage = |steps, ms| {
 			Ok(t) => {
 				so_far = $total ?? {
 					generated: 0,
-					generated_ms: 0,
+					generated_ms: Err(Unknown),
 					prompt: 0,
-					prompt_ms: 0,
+					cached: 0,
+					prompt_ms: Err(Unknown),
 					context: 0,
+					cost: Err(Unknown),
+					list_cost: Err(Unknown),
+					cache_discount: Err(Unknown),
 					ms,
 				}
 				$total = Ok({
 					generated: so_far.generated + t.generated,
-					generated_ms: so_far.generated_ms + t.generated_ms,
+					generated_ms: add(so_far.generated_ms, t.generated_ms),
 					prompt: so_far.prompt + t.prompt,
-					prompt_ms: so_far.prompt_ms + t.prompt_ms,
+					cached: so_far.cached + t.cached,
+					prompt_ms: add(so_far.prompt_ms, t.prompt_ms),
 					context: t.cached + t.prompt + t.generated,
+					cost: add(so_far.cost, t.cost),
+					list_cost: add(so_far.list_cost, t.list_cost),
+					cache_discount: add(so_far.cache_discount, t.cache_discount),
 					ms,
 				})
 			}
@@ -248,6 +308,15 @@ usage = |steps, ms| {
 	}
 	$total
 }
+
+add : Try(F64, [Unknown]), Try(F64, [Unknown]) -> Try(F64, [Unknown])
+add = |total, value|
+	match (total, value) {
+		(Ok(a), Ok(b)) => Ok(a + b)
+		(Ok(a), Err(_)) => Ok(a)
+		(Err(_), Ok(b)) => Ok(b)
+		(Err(_), Err(_)) => Err(Unknown)
+	}
 
 ## What arrived of a reply: all of it, the part before a break, or nothing.
 received = |result|
@@ -261,7 +330,19 @@ received = |result|
 
 partial = { content: "Hel", reasoning: "", tool_calls: [] }
 
-step = |cached, prompt, generated| Ok({ cached, prompt, prompt_ms: 100.0, generated, generated_ms: 1000.0 })
+timings = |cached, prompt, generated| {
+	cached,
+	cache_write: Err(Unknown),
+	prompt,
+	prompt_ms: Ok(100.0),
+	generated,
+	generated_ms: Ok(1000.0),
+	cache_discount: Err(Unknown),
+	cost: Err(Unknown),
+	list_cost: Err(Unknown),
+}
+
+step = |cached, prompt, generated| Ok(timings(cached, prompt, generated))
 
 expect received(Ok({ reply: partial, timings: Err(NoTimings), interrupted: True })) == partial
 
@@ -271,9 +352,23 @@ expect received(Err(TransportErr("down"))) == Chat.empty
 
 expect
 	usage([step(0, 1000, 50), Err(NoTimings), step(1050, 30, 200)], 4200)
-		== Ok({ generated: 250, generated_ms: 2000.0, prompt: 1030, prompt_ms: 200.0, context: 1280, ms: 4200 })
+		== Ok({ generated: 250, generated_ms: Ok(2000.0), prompt: 1030, cached: 1050, prompt_ms: Ok(200.0), context: 1280, cost: Err(Unknown), list_cost: Err(Unknown), cache_discount: Err(Unknown), ms: 4200 })
 
 expect usage([Err(NoTimings)], 10) == Err(NoTimings)
+
+# Unknown durations stay unknown; known durations still add up with unknown ones.
+expect {
+	unknown = { ..timings(10, 20, 5), prompt_ms: Err(Unknown), generated_ms: Err(Unknown) }
+	usage([Ok(unknown)], 900)
+		== Ok({ generated: 5, generated_ms: Err(Unknown), prompt: 20, cached: 10, prompt_ms: Err(Unknown), context: 35, cost: Err(Unknown), list_cost: Err(Unknown), cache_discount: Err(Unknown), ms: 900 })
+}
+
+expect {
+	first = { ..timings(0, 10, 5), cost: Ok(0.25), list_cost: Ok(0.125), cache_discount: Ok(1.0) }
+	second = { ..timings(0, 8, 3), generated_ms: Err(Unknown), cost: Ok(0.5), cache_discount: Ok(0.5) }
+	usage([Ok(first), Ok(second)], 1000).map_ok(|u| (u.cost, u.list_cost, u.cache_discount, u.generated_ms))
+		== Ok((Ok(0.75), Ok(0.125), Ok(1.5), Ok(1000.0)))
+}
 
 # A delta with only reasoning.
 reasoning = |text| { content: "", reasoning: text, tool_calls: [] }
@@ -295,3 +390,12 @@ expect Session.prompt_text([User("hi"), System("late"), System("later")]) == Ok(
 expect Session.prompt_text([User("hi")]) == Err(Missing)
 
 expect Session.prompt_text([]) == Err(Missing)
+
+# Session ids: `ses_` + 16 lowercase hex digits; clock when entropy fails.
+expect session_id_of(Ok(0x1234abcd), 0) == "ses_000000001234abcd"
+
+expect session_id_of(Ok(0), 999) == "ses_0000000000000000"
+
+expect session_id_of(Ok(0xffffffffffffffff), 0) == "ses_ffffffffffffffff"
+
+expect session_id_of(Err(Failed("no entropy")), 0x1) == "ses_0000000000000001"

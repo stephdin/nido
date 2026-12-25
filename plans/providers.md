@@ -97,9 +97,9 @@ Keep "capabilities" for the wire flags inside a provider.
   it off and read usage only when the server sends it anyway. Parsing does not
   depend on this flag.
 - `url` stays required in `nido.conf`; every current preset has a default URL.
-  `/setup` prefills it and `/provider` switches to it without asking; use
-  `/setup` for a custom URL. It can be relaxed later if editing by hand becomes
-  noisy.
+  Setup asks for a URL only for `llama.cpp` (prefilled with the current or
+  default one); OpenCode presets and `/provider` use their built-in URL without
+  asking. A custom OpenCode proxy URL is edited in `nido.conf`.
 - The session key placement is data (`Header(name)`, `Body(name)` or `None`),
   not provider-specific request code. `llama.cpp` sends none; OpenCode uses
   `Header("x-opencode-session")`. A future OpenAI/OpenRouter preset can add
@@ -430,8 +430,9 @@ configured default.
   would fetch every provider (some may be offline) and OpenCode's list is large.
 - `/provider` writes `provider`, the resolved `url` and the chosen `model` to
   `nido.conf`; `/model` writes `model`; `/setup` writes its settings. Custom
-  URLs use `/setup`; per-provider remembered models are deferred. `.env` can
-  hold the OpenCode key; the target endpoint takes only its own auth headers.
+  OpenCode proxy URLs are edited in `nido.conf`; per-provider remembered models
+  are deferred. `.env` can hold the OpenCode key; the target endpoint takes only
+  its own auth headers.
 - `/setup` is an explicit setting change: the current conversation continues on
   the new provider/model and the destination is announced.
 - `/new` starts a new conversation with the configured default provider/model;
@@ -531,12 +532,13 @@ model =
 ## Setup and strings
 
 - First-start/`/setup` flow: provider (list `llama.cpp`, OpenCode Zen, OpenCode
-  Go), URL (provider default prefilled; `/setup` can enter a custom URL), API
-  key if required and not already in the env, then statistics/thinking as today.
-  A newly entered key is visible while typing, its line is erased after Enter,
-  and it is saved to `.env` only after the whole flow succeeds; Ctrl+C leaves
-  `nido.conf` and `.env` untouched. `/setup` uses the provider's label and
-  default URL.
+  Go); for `llama.cpp` its server URL (prefilled with the current or default
+  URL, checked right away; Ctrl+C there asks again); for OpenCode no URL, built
+  in or the current one when the provider is unchanged; API key if required and
+  not already in the env; then statistics/thinking as today. A newly entered
+  key is visible while typing, its line is erased after Enter, and it is saved
+  to `.env` only after the whole flow succeeds; Ctrl+C leaves `nido.conf` and
+  `.env` untouched.
 - `/provider` reuses the provider question, missing-key prompt and model picker;
   cancel is atomic (nothing saved). A required key already in the env is reused
   silently; switching Zen/Go or back to a configured provider does not prompt

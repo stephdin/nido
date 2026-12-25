@@ -209,10 +209,10 @@ page_note = |first, last, total| {
 }
 
 hidden : Str -> Bool
-hidden = |path|
-	Str.split_on(path, "/")
-		.map(|segment| segment.with_ascii_lowercased())
-		.contains(".git")
+hidden = |path| {
+	segments = Str.split_on(path, "/").map(|segment| segment.with_ascii_lowercased())
+	segments.contains(".git") or segments.contains(".env")
+}
 
 # Tests
 
@@ -238,6 +238,9 @@ expect Grep.parse("{\"pattern\":\"foo\",\"path\":\"../x\"}").is_err()
 
 # Path selection skips .git, applies include and sorts.
 expect Grep.select(query("foo"), ["src/b.roc", ".git/config", "a.txt", "src/a.roc"]) == ["a.txt", "src/a.roc", "src/b.roc"]
+
+# Any `.env`, at the root or nested, is never searched.
+expect Grep.select(query("foo"), ["a.roc", ".env", "docs/.env", "docs/ENV.txt"]) == ["a.roc", "docs/ENV.txt"]
 
 expect Grep.select(with_include("**/*.roc"), ["a.txt", "src/b.roc", "a.roc", "src/a.roc"]) == ["a.roc", "src/a.roc", "src/b.roc"]
 

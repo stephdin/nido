@@ -52,7 +52,7 @@ Llm :: [].{
 	stream! : Endpoint, Input, state, OnEvent(state) => Try(Completed, StreamErr)
 	stream! = |endpoint, input, state, on_event!| {
 		chunks =
-			match (endpoint.client.stream!)(Chat.request(endpoint.url, input)) {
+			match (endpoint.client.stream!)(Chat.request(endpoint.provider, endpoint.url, input)) {
 				Ok(Streaming(body)) => body
 				Ok(Rejected({ status, body })) => {
 					return Err(BadStatus(status, body))
@@ -137,7 +137,7 @@ Llm :: [].{
 	## The server's models.
 	list_models! : Endpoint => Try(List(Models.Model), ListErr)
 	list_models! = |endpoint| {
-		response = send!(endpoint, Models.request(endpoint.url))?
+		response = send!(endpoint, Models.request(endpoint.provider, endpoint.url))?
 		models = Models.parse_response(response)?
 		Ok(models)
 	}
