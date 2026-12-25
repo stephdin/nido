@@ -4,6 +4,7 @@ import ./Tools
 import ../llm/Chat
 import ../llm/Llm
 import ../llm/Models
+import ../llm/Provider
 import ../llm/Transport
 
 ## The API for user interfaces: one conversation with the model in use
@@ -48,10 +49,13 @@ Session :: [].{
 	Active : { ports : Ports, model : Models.Model }
 
 	## The messages (the system prompt first), the session id sent to the
-	## provider, the tools the user said "always" to, the paths read, the start
-	## time (for the system prompt), the permissions and fitted project instructions.
+	## provider, the provider and model the conversation stays on, the tools the
+	## user said "always" to, the paths read, the start time (for the system
+	## prompt), the permissions and fitted project instructions.
 	Conversation : {
 		session_id : Str,
+		provider : Str,
+		model : Str,
 		messages : List(Chat.Message),
 		allowed : List(Str),
 		read : List(Str),
@@ -110,6 +114,8 @@ Session :: [].{
 			}
 		{
 			session_id: new_session_id!(active),
+			provider: active.ports.endpoint.provider.name,
+			model: active.model.id,
 			messages: [system_prompt(active, started, permissions, instructions)],
 			allowed: [],
 			read: [],
@@ -117,6 +123,23 @@ Session :: [].{
 			permissions,
 			instructions,
 		}
+	}
+
+	## The conversation with `active`'s provider and model recorded: a switch
+	## moves the conversation there; history, session id and the rest stay.
+	following : Active, Conversation -> Conversation
+	following = |active, conversation| {
+		{
+			..conversation,
+			provider: active.ports.endpoint.provider.name,
+			model: active.model.id,
+		}
+	}
+
+	## `ports` with an endpoint for `provider` at `url`, using `headers` for auth.
+	endpoint_for : Ports, Provider.Profile, Str, List((Str, Str)) -> Ports
+	endpoint_for = |ports, provider, url, headers| {
+		{ ..ports, endpoint: { url, provider, client: (ports.client_for)(url, headers) } }
 	}
 
 	## The conversation with other permissions, from the next request on: a new

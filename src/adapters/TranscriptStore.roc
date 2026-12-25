@@ -260,10 +260,10 @@ save! = |db, saved| {
 								[
 									String(title),
 									Integer(now),
-									String(saved.model),
+									String(encoded.model),
 									String(saved.folder),
 									String(encoded.session_id),
-									String(saved.provider),
+									String(encoded.provider),
 									String(encoded.permissions),
 									String(encoded.allowed),
 									String(encoded.read),
@@ -294,10 +294,10 @@ save! = |db, saved| {
 									Integer(now),
 									Integer(now),
 									String(saved.conversation.started),
-									String(saved.model),
+									String(encoded.model),
 									String(saved.folder),
 									String(encoded.session_id),
-									String(saved.provider),
+									String(encoded.provider),
 									String(encoded.permissions),
 									String(encoded.allowed),
 									String(encoded.read),
@@ -379,6 +379,8 @@ load! = |db, id| {
 	conversation =
 		match Transcript.decode({
 			session_id: row.session_id,
+			provider: row.provider,
+			model: row.model,
 			started: row.started,
 			permissions: row.permissions,
 			allowed: row.allowed,
@@ -393,8 +395,6 @@ load! = |db, id| {
 	Ok({
 		id,
 		conversation,
-		provider: row.provider,
-		model: row.model,
 		folder: row.folder,
 		created_ms: row.created_ms.to_u64_try() ?? 0,
 		updated_ms: row.updated_ms.to_u64_try() ?? 0,

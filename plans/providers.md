@@ -657,6 +657,12 @@ model =
    provider-change notices, resume line; verify mid-conversation switches
    (including a tool call) and resume.
 
+Slice 5 is implemented. `/provider`, `/model` and `/setup` keep the conversation
+(and its session id) and persist provider/model; `/resume` switches to the
+stored pair after one model-list check; `/new` returns to the configured
+default without waiting or rewriting `nido.conf`. A failed `/resume` keeps the
+conversation loaded and refuses messages with a note until the user switches.
+
 ## Open questions for iteration
 
 Each question includes the suggested default; override any before coding.

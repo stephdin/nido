@@ -18,22 +18,20 @@ Transcript :: [].{
 	}
 
 	## What `save!` writes: an existing session id or a new one, the
-	## conversation, the provider, model and folder in use, and the current time.
+	## conversation (with its provider and model), the folder in use and the
+	## current time.
 	Saved : {
 		id : Try(U64, [Unsaved]),
 		conversation : Session.Conversation,
-		provider : Str,
-		model : Str,
 		folder : Str,
 		now_ms : U64,
 	}
 
-	## A loaded session: its id and metadata, the provider and the conversation.
+	## A loaded session: its id and metadata, the conversation (with the
+	## provider and model it was saved on) and its folder.
 	Stored : {
 		id : U64,
 		conversation : Session.Conversation,
-		provider : Str,
-		model : Str,
 		folder : Str,
 		created_ms : U64,
 		updated_ms : U64,
@@ -49,6 +47,8 @@ Transcript :: [].{
 	## The conversation columns other than `started` and the messages.
 	Encoded : {
 		session_id : Str,
+		provider : Str,
+		model : Str,
 		permissions : Str,
 		allowed : Str,
 		read : Str,
@@ -58,6 +58,8 @@ Transcript :: [].{
 	## The columns a stored conversation is rebuilt from.
 	DecodeInput : {
 		session_id : Str,
+		provider : Str,
+		model : Str,
 		started : Str,
 		permissions : Str,
 		allowed : Str,
@@ -99,6 +101,8 @@ Transcript :: [].{
 	encode = |conversation| {
 		{
 			session_id: conversation.session_id,
+			provider: conversation.provider,
+			model: conversation.model,
 			permissions: encode_permissions(conversation.permissions),
 			allowed: Json.to_str(conversation.allowed),
 			read: Json.to_str(conversation.read),
@@ -120,6 +124,8 @@ Transcript :: [].{
 			}
 		Ok({
 			session_id: input.session_id,
+			provider: input.provider,
+			model: input.model,
 			messages: input.messages,
 			allowed,
 			read,
@@ -234,6 +240,8 @@ decode_instructions = |text| {
 conversation : Session.Conversation
 conversation = {
 	session_id: "ses_000000001234abcd",
+	provider: "llama.cpp",
+	model: "qwen3-8b",
 	messages: [System("Be brief."), User("hi")],
 	allowed: ["write_file"],
 	read: ["a.roc"],
@@ -296,6 +304,8 @@ expect {
 	expected = Ok(conversation)
 	Transcript.decode({
 		session_id: encoded.session_id,
+		provider: encoded.provider,
+		model: encoded.model,
 		started: conversation.started,
 		permissions: encoded.permissions,
 		allowed: encoded.allowed,
@@ -309,6 +319,8 @@ expect {
 	encoded = Transcript.encode({ ..conversation, instructions: Err(Missing) })
 	Transcript.decode({
 		session_id: encoded.session_id,
+		provider: encoded.provider,
+		model: encoded.model,
 		started: conversation.started,
 		permissions: encoded.permissions,
 		allowed: encoded.allowed,

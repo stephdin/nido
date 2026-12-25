@@ -33,9 +33,18 @@ Config :: [].{
 		permissions : Tools.Permissions,
 	}
 
-	## Writes to `nido.conf`: the preferred model, the `/setup` answers, the permissions.
+	## What `/provider` resolves to: the config word, the URL and the model id.
+	Chosen : {
+		provider : Str,
+		url : Str,
+		model : Str,
+	}
+
+	## Writes to `nido.conf`: the preferred model, `/provider`'s answers, the
+	## `/setup` answers, the permissions.
 	Save : {
 		model! : Str => Try({}, [SaveFailed(Str)]),
+		provider! : Chosen => Try({}, [SaveFailed(Str)]),
 		settings! : Setup => Try({}, [SaveFailed(Str)]),
 		permissions! : Tools.Permissions => Try({}, [SaveFailed(Str)]),
 	}
@@ -94,6 +103,26 @@ Config :: [].{
 	## The file with `model` set; comments and the other lines stay as they are.
 	with_model : Str, Str -> Str
 	with_model = |text, id| KeyValue.set(text, "model", id)
+
+	## The file with `/provider`'s answers set: the config word, the URL and the
+	## model. A provider change clears `api_key_env`, so the target uses its
+	## default variable; the URL of an OpenCode preset is its built-in one.
+	with_provider : Str, Chosen -> Str
+	with_provider = |text, answers| {
+		old_provider =
+			match settings(text) {
+				Ok(old) => old.provider.name
+				Err(_) => Provider.llama_cpp.name
+			}
+		provider_set = KeyValue.set(text, "provider", answers.provider)
+		url_set = KeyValue.set(provider_set, "url", answers.url)
+		model_set = KeyValue.set(url_set, "model", answers.model)
+		if answers.provider != old_provider {
+			KeyValue.set(model_set, "api_key_env", "")
+		} else {
+			model_set
+		}
+	}
 
 	## The file with the answers of `/setup` set, the same way. Changing the
 	## provider clears `api_key_env`, so the target uses its default variable;
@@ -266,6 +295,15 @@ expect
 expect
 	Config.with_settings("provider = llama.cpp\nurl = u\napi_key_env = MY_KEY\n", { provider: Provider.llama_cpp, url: "v", display: { statistics: True, thinking: Full } })
 		.contains("api_key_env = MY_KEY\n")
+
+# `/provider` writes the provider, URL and model, and clears the key override on a change.
+expect
+	Config.with_provider("url = u\napi_key_env = MY_KEY\n", { provider: "opencode-zen", url: "https://opencode.ai/inference/openai/v1", model: "m" })
+		== "url = https://opencode.ai/inference/openai/v1\napi_key_env = \nprovider = opencode-zen\nmodel = m\n"
+
+expect
+	Config.with_provider("provider = opencode-zen\nurl = u\nmodel = old\n", { provider: "opencode-zen", url: "v", model: "new" })
+		== "provider = opencode-zen\nurl = v\nmodel = new\n"
 
 # Provider and key variable
 

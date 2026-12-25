@@ -18,9 +18,14 @@ ConfigFile :: [].{
 		}
 	}
 
-	## `Config.Save`: the preferred model, `/setup`'s and `/tools`' answers.
+	## `Config.Save`: the preferred model, `/provider`'s, `/setup`'s and `/tools`'.
 	save : Config.Save
-	save = { model!: save_model!, settings!: save_settings!, permissions!: save_permissions! }
+	save = {
+		model!: save_model!,
+		provider!: save_provider!,
+		settings!: save_settings!,
+		permissions!: save_permissions!,
+	}
 }
 
 path : Str
@@ -29,42 +34,48 @@ path = "nido.conf"
 ## `/setup`'s answers. Without a file, starts from the template.
 save_settings! : Config.Setup => Try({}, [SaveFailed(Str)])
 save_settings! = |answers| {
-	text =
-		match read!() {
-			Ok(content) => content
-			Err(Missing) => Config.template
-			Err(Unreadable(msg)) => return Err(SaveFailed(msg))
-		}
+	text = existing!()?
 	write!(Config.with_settings(text, answers))
 }
 
 ## `/tools`' answers. Without a file, starts from the template.
 save_permissions! : Tools.Permissions => Try({}, [SaveFailed(Str)])
 save_permissions! = |permissions| {
-	text =
-		match read!() {
-			Ok(content) => content
-			Err(Missing) => Config.template
-			Err(Unreadable(msg)) => return Err(SaveFailed(msg))
-		}
+	text = existing!()?
 	write!(Config.with_permissions(text, permissions))
 }
 
 ## The preferred model. Writes only if the value changed.
 save_model! : Str => Try({}, [SaveFailed(Str)])
 save_model! = |id| {
-	text =
-		match read!() {
-			Ok(content) => content
-			Err(Missing) => Config.template
-			Err(Unreadable(msg)) => return Err(SaveFailed(msg))
-		}
+	text = existing!()?
 	updated = Config.with_model(text, id)
 	if updated == text {
 		return Ok({})
 	}
 	write!(updated)
 }
+
+## `/provider`'s answers: the config word, the URL and the model. Writes only if
+## the file changed.
+save_provider! : Config.Chosen => Try({}, [SaveFailed(Str)])
+save_provider! = |answers| {
+	text = existing!()?
+	updated = Config.with_provider(text, answers)
+	if updated == text {
+		return Ok({})
+	}
+	write!(updated)
+}
+
+## The file's text, or the template when there is no file yet.
+existing! : () => Try(Str, [SaveFailed(Str)])
+existing! = ||
+	match read!() {
+		Ok(content) => Ok(content)
+		Err(Missing) => Ok(Config.template)
+		Err(Unreadable(msg)) => Err(SaveFailed(msg))
+	}
 
 read! : () => Try(Str, [Missing, Unreadable(Str)])
 read! = ||

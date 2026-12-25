@@ -16,6 +16,8 @@ import ../agent/Tools
 import ../agent/Transcript
 import ../config/Config
 import ../config/Env
+import ../llm/Models
+import ../llm/Provider
 
 ## The `› ` loop: read a line, run a command or ask the model.
 Repl :: [].{
@@ -29,6 +31,24 @@ Repl :: [].{
 		display : Config.Display,
 		permissions : Session.Permissions,
 		fresh : Bool,
+	}
+
+	## The configured default in `nido.conf`: the provider, URL and key override
+	## there, and its preferred model. `/new` goes back to it; `/provider`,
+	## `/model` and `/setup` keep it level with the file, `/resume` leaves it
+	## alone.
+	Default : {
+		loaded : Provider.Loaded,
+		preferred : Try(Str, [Unset]),
+	}
+
+	## What a loaded session gives: its id, the active endpoint it runs on, the
+	## conversation and whether a turn may be sent (False after a failed check).
+	Resumed : {
+		id : U64,
+		active : Session.Active,
+		conversation : Session.Conversation,
+		ready : Bool,
 	}
 
 	## The setup if needed, start-up, then the loop until `/exit`, Ctrl+D or Ctrl+C.
@@ -66,12 +86,14 @@ Repl :: [].{
 		var $env = started.state.env
 		var $api_key_env = started.state.api_key_env
 		var $active = started.active
+		var $default = default_of($active, $api_key_env)
 
 		folder = $active.ports.project.folder
 		Stdout.line!(title_of($active, folder))?
 
 		var $conversation = Session.new_conversation!($active, options.permissions)
 		var $session = Err(Unsaved)
+		var $ready = True
 		var $store_warned = store_problem.is_ok()
 		warn_cut!($conversation.instructions)?
 		warn_store!(store_problem)
@@ -93,41 +115,109 @@ Repl :: [].{
 				Quit => break
 				Help => Stdout.write!(View.block(View.help))?
 				Model => {
-					$active = switch!($active, writes.config, folder)?
+					switched = switch!($active, $conversation, writes.config, folder)?
+					if switched.changed {
+						$active = switched.active
+						$conversation = switched.conversation
+						$ready = True
+						$default = { ..$default, preferred: Ok($active.model.id) }
+						saved = persist!(
+							$active,
+							store,
+							$session,
+							$conversation,
+							$store_warned,
+						)
+						$session = saved.session
+						$store_warned = saved.warned
+					}
+				}
+				Provider => {
+					match Setup.provider!($active, writes, $env, $default.loaded) {
+						Ok(switched) => {
+							$active = switched.active
+							$env = switched.env
+							$api_key_env = switched.api_key_env
+							$default = default_of($active, $api_key_env)
+							$conversation = Session.following($active, $conversation)
+							$ready = True
+							Stdout.write!(window_title_of($active, folder))?
+							saved = persist!(
+								$active,
+								store,
+								$session,
+								$conversation,
+								$store_warned,
+							)
+							$session = saved.session
+							$store_warned = saved.warned
+						}
+						Err(Unchanged) => {}
+					}
 				}
 				Setup => {
-					changed = Setup.change!($active, writes, $env, $api_key_env, $display)
-					$active = changed.active
-					$display = changed.display
-					$env = changed.env
-					$api_key_env = changed.api_key_env
-					Stdout.write!(window_title_of($active, folder))?
+					match Setup.change!({
+						active: $active,
+						writes,
+						env: $env,
+						display: $display,
+						now: $default.loaded,
+					}) {
+						Ok(changed) => {
+							moved = endpoint_changed($active, changed.active)
+							$active = changed.active
+							$display = changed.display
+							$env = changed.env
+							$api_key_env = changed.api_key_env
+							$default = default_of($active, $api_key_env)
+							if moved {
+								$conversation = Session.following($active, $conversation)
+								$ready = True
+								Stdout.write!(window_title_of($active, folder))?
+								saved = persist!(
+									$active,
+									store,
+									$session,
+									$conversation,
+									$store_warned,
+								)
+								$session = saved.session
+								$store_warned = saved.warned
+							}
+						}
+						Err(Cancelled) => {}
+					}
 				}
 				New => {
-					$conversation = Session.new_conversation!($active, $conversation.permissions)
-					$session = Err(Unsaved)
-					Stdout.write!(Ansi.clear_screen)?
-					Stdout.line!(title_of($active, folder))?
-					warn_cut!($conversation.instructions)?
+					match new_session!($active, $default, $env) {
+						Ok(next) => {
+							$active = next
+							$conversation = Session.new_conversation!(
+								$active,
+								$conversation.permissions,
+							)
+							$session = Err(Unsaved)
+							$ready = True
+							Stdout.write!(Ansi.clear_screen)?
+							Stdout.line!(title_of($active, folder))?
+							warn_cut!($conversation.instructions)?
+						}
+						Err(None) => {}
+					}
 				}
 				Tools => {
 					match Setup.tools!(writes.config, $conversation.permissions) {
 						Ok(p) => {
 							$conversation = Session.with_permissions($active, $conversation, p)
-							match $session {
-								Ok(_) => {
-									saved = save_and_track!(
-										$active,
-										store,
-										$session,
-										$conversation,
-										$store_warned,
-									)
-									$session = saved.session
-									$store_warned = saved.warned
-								}
-								Err(Unsaved) => {}
-							}
+							saved = persist!(
+								$active,
+								store,
+								$session,
+								$conversation,
+								$store_warned,
+							)
+							$session = saved.session
+							$store_warned = saved.warned
 						}
 						Err(Cancelled) => {}
 					}
@@ -146,10 +236,12 @@ Repl :: [].{
 					)?
 				}
 				Resume(Ok(id)) => {
-					match resume!($active, store, id, $conversation.permissions) {
+					match resume!($active, store, id, $conversation.permissions, $env, $default) {
 						Ok(resumed) => {
+							$active = resumed.active
 							$conversation = resumed.conversation
 							$session = Ok(resumed.id)
+							$ready = resumed.ready
 						}
 						Err(Unchanged) => {}
 					}
@@ -158,10 +250,19 @@ Repl :: [].{
 					now_ms = ($active.ports.clock.ms!)()
 					match Resume.pick!(store, $session, now_ms) {
 						Ok(summary) =>
-							match resume!($active, store, summary.id, $conversation.permissions) {
+							match resume!(
+								$active,
+								store,
+								summary.id,
+								$conversation.permissions,
+								$env,
+								$default,
+							) {
 								Ok(resumed) => {
+									$active = resumed.active
 									$conversation = resumed.conversation
 									$session = Ok(resumed.id)
+									$ready = resumed.ready
 								}
 								Err(Unchanged) => {}
 							}
@@ -174,18 +275,34 @@ Repl :: [].{
 				}
 				Unknown(command) => Stdout.write!(View.block(View.unknown_command(command)))?
 				Message(prompt) => {
-					result = ask!($active, $display, $conversation, prompt)?
-					$conversation = result.conversation
-					if result.changed {
-						saved = save_and_track!(
-							$active,
-							store,
-							$session,
+					if $ready
+						and on_endpoint(
+							$active.ports.endpoint.provider.name,
+							$active.model.id,
 							$conversation,
-							$store_warned,
-						)
-						$session = saved.session
-						$store_warned = saved.warned
+						) {
+						result = ask!($active, $display, $conversation, prompt)?
+						$conversation = result.conversation
+						if result.changed {
+							saved = save_and_track!(
+								$active,
+								store,
+								$session,
+								$conversation,
+								$store_warned,
+							)
+							$session = saved.session
+							$store_warned = saved.warned
+						}
+					} else {
+						Stdout.write!(
+							View.block(
+								View.not_here(
+									Provider.label_of($conversation.provider),
+									$conversation.model,
+								),
+							),
+						)?
 					}
 				}
 			}
@@ -240,11 +357,119 @@ Repl :: [].{
 	}
 }
 
+## Whether a switch moved the conversation to another provider, URL or model:
+## the provider, URL and model of the endpoint before and after.
+endpoint_changed = |before, after|
+	on_pair(
+		before.ports.endpoint.provider.name,
+		before.ports.endpoint.url,
+		before.model.id,
+		after.ports.endpoint.provider.name,
+		after.ports.endpoint.url,
+		after.model.id,
+	)
+
+on_pair = |provider, url, model, next_provider, next_url, next_model|
+	provider != next_provider or url != next_url or model != next_model
+
+## Whether a turn in `conversation` goes to the active endpoint (`provider` and
+## `model`). A resume that could not reach its provider leaves them apart, and
+## nothing is sent until the user switches.
+on_endpoint : Str, Str, Session.Conversation -> Bool
+on_endpoint = |provider, model, conversation|
+	conversation.provider == provider and conversation.model == model
+
+## The configured default that matches what is active now.
+default_of : Session.Active, Config.KeyEnv -> Repl.Default
+default_of = |active, api_key_env| {
+	{
+		loaded: {
+			profile: active.ports.endpoint.provider,
+			url: active.ports.endpoint.url,
+			override: api_key_env,
+		},
+		preferred: Ok(active.model.id),
+	}
+}
+
+## `/new`: the active endpoint to start a fresh conversation on. The configured
+## default when it is already active; otherwise it connects there once without
+## waiting, picks or loads its preferred model and returns the active endpoint.
+## `Err(None)`: it could not be reached; the error is printed, the current
+## endpoint stays and `nido.conf` is not rewritten.
+new_session! = |active, default, env| {
+	same =
+		active.ports.endpoint.provider.name == default.loaded.profile.name
+			and active.ports.endpoint.url == default.loaded.url
+			and default.preferred == Ok(active.model.id)
+	if same {
+		return Ok(active)
+	}
+	target =
+		match Provider.target(default.loaded, default.loaded.profile.name, env) {
+			Ok(found) => found
+			Err(Unknown) => {
+				Stdout.write!(View.block(View.configured_unreachable)) ?? {}
+				return Err(None)
+			}
+			Err(MissingKey(name)) => {
+				Stdout.write!(View.block(View.error(MissingKey(name)))) ?? {}
+				Stdout.write!(View.block(View.configured_unreachable)) ?? {}
+				return Err(None)
+			}
+		}
+	ports = Session.endpoint_for(
+		active.ports,
+		target.profile,
+		target.url,
+		target.headers,
+	)
+	models =
+		match Server.models!(ports) {
+			Ok(found) => found
+			Err(err) => {
+				Stdout.write!(View.block(View.error_for(target.profile, err))) ?? {}
+				Stdout.write!(View.block(View.configured_unreachable)) ?? {}
+				return Err(None)
+			}
+		}
+	model =
+		match Server.start(models, default.preferred) {
+			Ok(found) => found
+			Err(Pick) =>
+				match Picker.pick!(ports, Err(None)) {
+					Ok(found) => found
+					Err(_) => return Err(None)
+				}
+		}
+	match Server.select!(ports, model, Start.on_wait!) {
+		Ok(selected) => Ok(selected)
+		Err(Interrupted) => {
+			Stdout.line!(View.still_using(active.model.name)) ?? {}
+			Err(None)
+		}
+		Err(err) => {
+			Stdout.write!(Ansi.clear_line) ?? {}
+			Stderr.line!(View.error_for(target.profile, err)) ?? {}
+			Err(None)
+		}
+	}
+}
+
 ## The dim warning after the title when `sessions.db` cannot be used.
 warn_store! = |problem| {
 	match problem {
 		Ok(reason) => Stdout.write!(View.block(View.sessions_off(reason))) ?? {}
 		Err(None) => {}
+	}
+}
+
+## Save the conversation when it is already saved, so the stored row follows the
+## provider and model it now uses; an unsaved one writes nothing yet.
+persist! = |active, store, session, conversation, warned| {
+	match session {
+		Ok(_) => save_and_track!(active, store, session, conversation, warned)
+		Err(Unsaved) => { session, warned }
 	}
 }
 
@@ -261,22 +486,25 @@ save_and_track! = |active, store, session, conversation, warned| {
 	}
 }
 
-## The store call for one save: the provider, model and folder come from `active`.
+## The store call for one save: the folder comes from `active`, the provider and
+## model from the conversation itself.
 save_session! = |active, store, session, conversation| {
 	now_ms = (active.ports.clock.ms!)()
 	(store.save!)({
 		id: session,
 		conversation,
-		provider: active.ports.endpoint.provider.name,
-		model: active.model.id,
 		folder: active.ports.project.folder,
 		now_ms,
 	})
 }
 
-## Load a session, apply the current permissions and print it. `Unchanged`: it
+## Load a session and switch to the provider and model it was saved on. The
+## resumed line names them and the destination host. If the provider no preset
+## names, the key is missing, the server does not answer or the model is gone,
+## the error goes under that line, the conversation stays loaded on its saved
+## pair, and nothing is sent until the user switches explicitly. `Unchanged`: it
 ## was missing or could not be read, and the note is printed.
-resume! = |active, store, id, permissions| {
+resume! = |active, store, id, permissions, env, default| {
 	loaded =
 		match (store.load!)(id) {
 			Ok(stored) => stored
@@ -289,35 +517,105 @@ resume! = |active, store, id, permissions| {
 				return Err(Unchanged)
 			}
 		}
-	restored =
-		if loaded.conversation.session_id.is_empty() {
-			{ ..loaded.conversation, session_id: Session.new_session_id!(active) }
-		} else {
-			loaded.conversation
-		}
+	saved = loaded.conversation
 	conversation =
-		if restored.permissions == permissions {
-			restored
+		if saved.session_id.is_empty() {
+			{ ..saved, session_id: Session.new_session_id!(active) }
 		} else {
-			Session.with_permissions(active, restored, permissions)
+			saved
 		}
 	folder = active.ports.project.folder
-	title = Transcript.title(conversation.messages)
 	Stdout.write!(Ansi.clear_screen) ?? {}
-	Stdout.line!(title_of(active, folder)) ?? {}
-	Stdout.write!(View.block(View.resumed(loaded.id, title, conversation.messages.len()))) ?? {}
-	Ok({ id: loaded.id, conversation })
+	Stdout.line!(
+		View.title({
+			provider: Provider.label_of(conversation.provider),
+			model: conversation.model,
+			folder,
+		}),
+	) ?? {}
+	Stdout.write!(
+		View.block(
+			View.resumed(
+				loaded.id,
+				Transcript.title(conversation.messages),
+				conversation.messages.len(),
+			),
+		),
+	) ?? {}
+	profile =
+		match Provider.from_word(conversation.provider) {
+			Ok(found) => found
+			Err(Unknown) => {
+				Stdout.write!(View.block(View.saved_provider(conversation.provider))) ?? {}
+				return Ok(kept(active, loaded.id, conversation, permissions))
+			}
+		}
+	url = Provider.url_for(profile, default.loaded.profile, default.loaded.url)
+	Stdout.write!(
+		View.block(
+			View.resumed_endpoint(
+				Provider.destination(profile, url),
+				conversation.model,
+			),
+		),
+	) ?? {}
+	override = Provider.override_for(default.loaded, profile)
+	headers =
+		match Provider.auth_headers(profile, override, env) {
+			Ok(found) => found
+			Err(MissingKey(name)) => {
+				Stdout.write!(View.block(View.error(MissingKey(name)))) ?? {}
+				return Ok(kept(active, loaded.id, conversation, permissions))
+			}
+		}
+	ports = Session.endpoint_for(active.ports, profile, url, headers)
+	model =
+		match Server.models!(ports) {
+			Ok(list) =>
+				match Models.find(list, conversation.model) {
+					Ok(found) => found
+					Err(Missing) => {
+						Stdout.write!(View.block(View.model_gone(conversation.model))) ?? {}
+						return Ok(kept(active, loaded.id, conversation, permissions))
+					}
+				}
+			Err(err) => {
+				Stdout.write!(View.block(View.error_for(profile, err))) ?? {}
+				return Ok(kept(active, loaded.id, conversation, permissions))
+			}
+		}
+	moved = { ports, model }
+	next =
+		if conversation.permissions == permissions {
+			conversation
+		} else {
+			Session.with_permissions(moved, conversation, permissions)
+		}
+	Ok({ id: loaded.id, active: moved, conversation: next, ready: True })
+}
+
+## A resumed conversation that stays on the old endpoint, loaded as saved; the
+## current permissions still apply to it.
+kept : Session.Active, U64, Session.Conversation, Session.Permissions -> Resumed
+kept = |active, id, conversation, permissions| {
+	conversation_now =
+		if conversation.permissions == permissions {
+			conversation
+		} else {
+			Session.with_permissions(active, conversation, permissions)
+		}
+	{ id, active, conversation: conversation_now, ready: False }
 }
 
 ## The top line and window title, naming the active provider and model.
 title_of = |active, folder| {
 	provider = active.ports.endpoint.provider.label
-	View.title({ provider, model: active.model, folder })
+	View.title({ provider, model: active.model.name, folder })
 }
 
 window_title_of = |active, folder| {
 	provider = active.ports.endpoint.provider.label
-	View.window_title({ provider, model: active.model, folder })
+	View.window_title({ provider, model: active.model.name, folder })
 }
 
 ## The dim warning after the title when `AGENTS.md` was cut.
@@ -353,26 +651,30 @@ ask! = |active, display, conversation, prompt| {
 	}
 }
 
-## `/model`: pick, load, switch. Returns what to use from now on.
-switch! = |active, save, folder| {
+## `/model`: pick, load and switch inside the active provider, keeping the
+## conversation; a conversation resumed on another provider moves here. Returns
+## what to use from now on and whether anything changed.
+switch! = |active, conversation, save, folder| {
+	unchanged = Ok({ active, conversation, changed: False })
 	model =
 		match Picker.pick!(active.ports, Ok(active.model)) {
 			Ok(m) => m
-			Err(Failed) => return Ok(active)
+			Err(Failed) => return unchanged
 			Err(Cancelled) => {
 				Stdout.write!(View.block(View.model_unchanged))?
-				return Ok(active)
+				return unchanged
 			}
 			# Ctrl+C or Ctrl+D leave the cursor after the prompt.
 			Err(Quit) => {
 				Stdout.write!("\n${View.block(View.model_unchanged)}")?
-				return Ok(active)
+				return unchanged
 			}
 		}
 
-	if model.id == active.model.id {
+	elsewhere = !on_endpoint(active.ports.endpoint.provider.name, active.model.id, conversation)
+	if model.id == active.model.id and !elsewhere {
 		Stdout.write!(View.block(View.already_using(model.name)))?
-		return Ok(active)
+		return unchanged
 	}
 
 	# A blank line; the loading line and the result go below it.
@@ -382,17 +684,59 @@ switch! = |active, save, folder| {
 		Ok(new) => {
 			(save.model!)(new.model.id) ?? {}
 			Stdout.write!(window_title_of(new, folder))?
-			Stdout.line!(View.switched(new.model.name))?
-			Ok(new)
+			text =
+				if elsewhere {
+					View.provider_switched(
+						Provider.destination(new.ports.endpoint.provider, new.ports.endpoint.url),
+						new.model.name,
+					)
+				} else {
+					View.switched(new.model.name)
+				}
+			Stdout.line!(text)?
+			Ok({ active: new, conversation: Session.following(new, conversation), changed: True })
 		}
 		Err(Interrupted) => {
 			Stdout.line!(View.still_using(active.model.name))?
-			Ok(active)
+			unchanged
 		}
 		Err(err) => {
 			Stdout.write!(Ansi.clear_line)?
 			Stderr.line!(View.error_for(active.ports.endpoint.provider, err))?
-			Ok(active)
+			unchanged
 		}
 	}
 }
+
+# Tests
+
+conversation : Session.Conversation
+conversation = {
+	session_id: "ses_0000000000000001",
+	provider: "llama.cpp",
+	model: "qwen3-8b",
+	messages: [],
+	allowed: [],
+	read: [],
+	started: "2026-12-23T00:00:00Z",
+	permissions: Tools.defaults,
+	instructions: Err(Missing),
+}
+
+# A turn goes only to the conversation's own provider and model.
+expect on_endpoint("llama.cpp", "qwen3-8b", conversation)
+
+expect !on_endpoint("opencode-zen", "qwen3-8b", conversation)
+
+expect !on_endpoint("llama.cpp", "other", conversation)
+
+expect !on_endpoint("opencode-go", "qwen3-8b", { ..conversation, provider: "opencode-zen" })
+
+# `/setup` or `/model` moves the conversation only when the endpoint changed.
+expect on_pair("llama.cpp", "u", "m", "opencode-zen", "u", "m")
+
+expect on_pair("llama.cpp", "u", "m", "llama.cpp", "v", "m")
+
+expect on_pair("llama.cpp", "u", "m", "llama.cpp", "u", "other")
+
+expect !on_pair("llama.cpp", "u", "m", "llama.cpp", "u", "m")

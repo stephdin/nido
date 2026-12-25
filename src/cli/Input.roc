@@ -67,6 +67,7 @@ Input :: [].{
 		Unknown(Str),
 		New,
 		Model,
+		Provider,
 		Setup,
 		Tools,
 		Context,
@@ -81,6 +82,7 @@ Input :: [].{
 			"/exit" => Quit
 			"/help" => Help
 			"/model" => Model
+			"/provider" => Provider
 			"/setup" => Setup
 			"/new" => New
 			"/tools" => Tools
@@ -155,6 +157,12 @@ expect Input.command("/resume 12") == Resume(Ok(12))
 expect Input.command("/resume 0") == Unknown("/resume 0")
 
 expect Input.command("/resume x") == Unknown("/resume x")
+
+expect Input.command("/provider") == Provider
+
+expect Input.command("/provider x") == Message("/provider x")
+
+expect Input.command("/providers") == Unknown("/providers")
 
 # A slash word with a space is a message for the model.
 expect Input.command("/foo bar") == Message("/foo bar")

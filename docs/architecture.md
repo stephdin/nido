@@ -71,7 +71,7 @@ src/
   cli/                  the terminal interface
     Repl.roc            the `› ` loop and its commands
     Start.roc           start-up: connect, preferred model or picker, load
-    Setup.roc           /setup (and the first start) and /tools
+    Setup.roc           /setup, /provider (and the first start) and /tools
     Picker.roc          the model picker
     Resume.roc          the `/resume` picker
     Approve.roc         Session.Ports.approve!: the preview and `allow?`
@@ -119,7 +119,7 @@ One word per idea, in code, comments and docs.
 
 | Word              | Means                                                                          | Lives in                                   |
 | ----------------- | ------------------------------------------------------------------------------ | ------------------------------------------ |
-| `Conversation`    | the history, "always" tools, read paths, start time, permissions, instructions | `Session`                                  |
+| `Conversation`    | the history, provider and model, "always" tools, read paths, start time, permissions, instructions | `Session`                                  |
 | `Transcript`      | the saved form of a conversation: messages, metadata, title, summary           | `Transcript`                               |
 | `Turn`            | one prompt through to its final answer                                         | `Agent`                                    |
 | `Step`            | one model call inside a turn; never "round"                                    | `Agent`                                    |

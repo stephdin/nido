@@ -70,20 +70,20 @@ View :: [].{
 	## The terminal window title, as an OSC sequence: `nido · <provider> · <model> — <folder>`.
 	window_title : {
 		provider : Str,
-		model : Models.Model,
+		model : Str,
 		folder : Str,
 	} -> Str
 	window_title = |{ provider, model, folder }|
-		Ansi.title("nido · ${provider} · ${model.name} — ${folder}")
+		Ansi.title("nido · ${provider} · ${model} — ${folder}")
 
 	## Provider and model (replacing the status line), the folder, then a hint.
 	title : {
 		provider : Str,
-		model : Models.Model,
+		model : Str,
 		folder : Str,
 	} -> Str
 	title = |{ provider, model, folder }| {
-		label = "${provider} · ${model.name}"
+		label = "${provider} · ${model}"
 		top = "${window_title({ provider, model, folder })}${Ansi.clear_line}${heading(label)}"
 		[
 			top,
@@ -213,6 +213,32 @@ View :: [].{
 	resumed = |id, name, messages|
 		"Resumed #${id.to_str()} · ${name} · ${messages_word(messages)}."
 
+	## The dim line under the resumed block: where the loaded conversation talks.
+	resumed_endpoint : Provider.Destination, Str -> Str
+	resumed_endpoint = |dest, name|
+		Ansi.dim("Conversation resumed · ${dest.label} · ${name} · ${dest.host}")
+
+	## A resumed session whose saved provider no preset names any more.
+	saved_provider : Str -> Str
+	saved_provider = |word|
+		"This session was saved on ${word}, which is not a known provider. Use /provider to switch."
+
+	## A resumed session whose provider no longer lists its model.
+	model_gone : Str -> Str
+	model_gone = |name|
+		"The server no longer lists ${name}. Use /model to pick another."
+
+	## A message typed while the conversation's provider and model are not the
+	## active ones: nothing is sent until the user switches explicitly.
+	not_here : Str, Str -> Str
+	not_here = |label, name|
+		"This conversation is on ${label} · ${name}. Use /provider or /model to switch."
+
+	## `/new` when the configured default cannot be reached: the active endpoint stays.
+	configured_unreachable : Str
+	configured_unreachable =
+		Ansi.dim("Could not reach the configured provider. Still using the current one.")
+
 	## Enter, Ctrl+C or Ctrl+D at the sessions picker.
 	session_unchanged : Str
 	session_unchanged = Ansi.dim("Session unchanged.")
@@ -230,6 +256,18 @@ View :: [].{
 
 	sessions_read_failed : Str -> Str
 	sessions_read_failed = |reason| Ansi.dim("Sessions could not be read: ${reason}")
+
+	## The heading of `/provider`.
+	provider_title : Str
+	provider_title =
+		[
+			heading(Ansi.dim("provider")),
+			Ansi.dim("Where the conversation is sent. ${keys_hint}"),
+		]
+			|> Str.join_with("\n")
+
+	provider_unchanged : Str
+	provider_unchanged = Ansi.dim("Provider unchanged.")
 
 	## The heading of `/setup` and the setup on first start.
 	setup_title : Str
@@ -417,6 +455,7 @@ View :: [].{
 		[
 			row("/new", "start a new conversation"),
 			row("/model", "pick a model"),
+			row("/provider", "switch the provider and model"),
 			row("/setup", "change the settings"),
 			row("/tools", "choose what the model may do"),
 			row("/context", "show what the model is given"),
@@ -631,10 +670,10 @@ expect View.wait_event(StillDown(14)) == "${Ansi.clear_line}${View.going("waitin
 
 expect View.wait_event(Loading("q", 12)) == "${Ansi.clear_line}${View.going("loading q…")}${Ansi.dim(" 12s")}"
 
-expect View.window_title({ provider: "OpenCode Zen", model: model("B", Loaded), folder: "C:\\x" }) == Ansi.title("nido · OpenCode Zen · B — C:\\x")
+expect View.window_title({ provider: "OpenCode Zen", model: "B", folder: "C:\\x" }) == Ansi.title("nido · OpenCode Zen · B — C:\\x")
 
 expect
-	View.title({ provider: "llama.cpp", model: model("B", Loaded), folder: "C:\\x" })
+	View.title({ provider: "llama.cpp", model: "B", folder: "C:\\x" })
 		== "${Ansi.title("nido · llama.cpp · B — C:\\x")}${Ansi.clear_line}${Ansi.bold("nido")}${dot}llama.cpp · B\n${Ansi.dim("C:\\x")}\n\n${Ansi.dim("Type a message, or /help for commands.")}"
 
 # Project instructions

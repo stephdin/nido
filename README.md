@@ -1,11 +1,11 @@
 # nido
 
-a small coding agent for the terminal, written in [Roc](https://www.roc-lang.org) and running local models through [llama.cpp](https://github.com/ggml-org/llama.cpp).
+a small coding agent for the terminal, written in [Roc](https://www.roc-lang.org) and talking to models through [llama.cpp](https://github.com/ggml-org/llama.cpp) or OpenCode Zen and OpenCode Go over their OpenAI-compatible APIs.
 
 _nido_ is Italian for nest, where new things hatch.
 
 ```text
-nido · qwen4-35b
+nido · llama.cpp · qwen4-35b
 ~/code/blog
 
 Type a message, or /help for commands.
@@ -37,7 +37,7 @@ edited
 
 ## start
 
-You need Roc 0.1.0 and a running `llama-server`.
+You need Roc 0.1.0 and either a running `llama-server` or an OpenCode Zen/Go API key in `.env`.
 
 ```sh
 roc build src/main.roc --output=dist/nido
@@ -45,11 +45,11 @@ cd your/project
 path/to/nido/dist/nido
 ```
 
-On first start nido asks for the server URL and writes `nido.conf`. Type `/help` for commands.
+On first start nido asks for the provider (`llama.cpp`, `OpenCode Zen` or `OpenCode Go`), the server URL for `llama.cpp`, and a required OpenCode API key, then writes `nido.conf` and `.env`. Type `/help` for commands; `/provider` switches provider and model without restarting.
 
 ## more
 
-Streamed answers and reasoning, file and command tools with approval, per-tool permissions, a model picker, `/setup`.
+Streamed answers and reasoning, file and command tools with approval, per-tool permissions, a model picker, `/provider` switching between llama.cpp and OpenCode, `/setup`.
 
 - [what nido does](docs/behavior.md)
 - [features and what's still planned](docs/features.md)

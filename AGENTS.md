@@ -16,6 +16,8 @@ Work only inside this repository. Don't read other projects or folders next to i
 
 [Task](https://taskfile.dev): `task dev`, `task check` (type-check, then `task lint`), `task test`, `task fmt`, `task build` (to `dist/nido.exe`), `task start`, `task clean`. Pass arguments after `--`.
 
+For quick effectful or throwaway checks, run `roc src/main.roc` directly (or a throwaway app in `src/`) instead of rebuilding the binary with `task build`, which takes a couple of minutes.
+
 A change is done when `task fmt`, `task check` and `task test` pass, new pure logic has its `expect`s, and the docs say what the code does.
 
 ## Reference

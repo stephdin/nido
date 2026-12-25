@@ -59,17 +59,32 @@ is in [architecture.md](architecture.md).
 - `/help` lists commands and keys.
 - `/new` resets the history to the system prompt (reading `AGENTS.md` again),
   forgets "always" allowances and read paths, clears the screen and keeps the
-  window title in sync.
-- `/model` shows the picker; Enter, Ctrl+C or Ctrl+D keep the current model.
-  The conversation is kept; Ctrl+C while loading keeps the old model, and a
-  failed load prints the error and shows the picker again.
+  window title in sync. It goes back to the configured default provider and
+  model from `nido.conf` without rewriting it: when that endpoint is not active,
+  it connects once without waiting and loads its preferred model (the picker if
+  it is gone), and stays on the current endpoint if it cannot be reached.
+- `/model` shows the picker within the active provider; Enter, Ctrl+C or
+  Ctrl+D keep the current model. The conversation is kept and the choice is
+  saved to `nido.conf`; Ctrl+C while loading keeps the old model, and a failed
+  load prints the error and shows the picker again. A conversation resumed on
+  another provider moves to the active one when a model is picked.
+- `/provider` switches provider and model without restarting: it lists
+  `llama.cpp`, OpenCode Zen and OpenCode Go (current marked), asks for a required
+  key the env lacks (a key already in `.env`/the environment is reused silently;
+  Zen and Go share `OPENCODE_API_KEY`), then picks a model there. Nothing is
+  saved until a model is chosen; cancel leaves the provider, model, `nido.conf`
+  and `.env` untouched. The conversation, history and session id stay, the
+  destination host is announced, and `provider`, `url` and the model are saved
+  to `nido.conf` (a provider change clears `api_key_env`). A failure prints the
+  error and returns to the prompt; `/provider` never waits for a server.
 - `/setup` asks the provider, for `llama.cpp` its server URL (Enter keeps the
   current URL), a required key when the env lacks it, statistics and thinking,
   and applies them at once. OpenCode presets ask no URL: they use their built-in
-  URL, or keep the current URL for the same provider. A new URL or provider
-  keeps the current model if that server lists it, else the picker shows; a
-  provider change announces the destination and clears `api_key_env`. Ctrl+C
-  cancels without saving.
+  URL, or the configured URL when it is the configured provider. A new URL or
+  provider keeps the current model if that server lists it, else the picker
+  shows; the conversation continues on the new provider and model, a provider
+  change announces the destination and clears `api_key_env`, and shown settings
+  and the active model are saved. Ctrl+C cancels without saving.
 - `/tools` asks for each tool in turn (`allow`, `ask` or `deny`), saves the
   answers to `nido.conf` and applies them from the next message, keeping the
   conversation, start time and instructions while forgetting "always" and
@@ -94,8 +109,8 @@ is in [architecture.md](architecture.md).
 - Reading `AGENTS.md` for the prompt is not a tool call and shows no
   `▸ reading` line. Placeholders in the prompt are filled before the
   instructions are appended, so text inside `AGENTS.md` is never interpolated.
-- `/tools`, `/model` and `/setup` keep a conversation's instructions; `/new`
-  reads `AGENTS.md` again.
+- `/tools`, `/model`, `/provider` and `/setup` keep a conversation's
+  instructions; `/new` reads `AGENTS.md` again.
 - A turn runs at most 128 steps (`Agent.max_steps`).
 
 ### Sessions
@@ -103,7 +118,8 @@ is in [architecture.md](architecture.md).
 - Every conversation is saved to `sessions.db` (SQLite) in the project root,
   gitignored and write-protected like `nido.conf`. A session row is created
   with the first user message, then updated after every turn (including
-  interrupted ones) and after `/tools`; failed requests write nothing.
+  interrupted ones) and after `/tools`, `/model`, `/provider` and `/setup` when
+  the session is already saved; failed requests write nothing.
 - A session stores its messages, read paths, "always" tools, start time,
   permissions, fitted `AGENTS.md`, session id, provider, model and folder. Its
   title is the first line of the first user message, shortened, or
@@ -112,7 +128,10 @@ is in [architecture.md](architecture.md).
   marked and bold, message count, relative time and model, then asks for an
   id; `/resume <id>` loads a session directly.
   Resuming restores the conversation, read paths and "always" tools, keeps the
-  original system prompt and start time, and uses the current model. Current
+  original system prompt and start time, and switches to the provider and model
+  the session was saved on without rewriting `nido.conf`. It makes one quick
+  model-list check: a missing key, unreachable provider or gone model prints the
+  error, keeps the conversation loaded, and sends nothing until a switch. Current
   `nido.conf` permissions win: if they changed, the system prompt is rebuilt
   and "always" cleared.
 - Save and read failures never break a chat: they print a dim warning, and an
@@ -186,8 +205,8 @@ Every tool result is bounded and says what was cut and how to get the rest.
   or repeated keys are errors with the line number; an empty `url` and
   disallowed words are errors; missing keys get their defaults except `url`.
   Nested settings use dotted keys.
-`provider = llama.cpp|opencode-zen|opencode-go` (default `llama.cpp`), `url` (e.g. `http://127.0.0.1:9931/v1`; asked during setup for llama.cpp, edited in `nido.conf` for a custom OpenCode proxy), `model` (preferred model id; nido rewrites only that line, and only when it changes), `api_key_env` (optional override of the provider's default key variable), `display.statistics = yes|no`, `display.thinking = full|collapsed`, and `tools.<tool> = allow|ask|deny` for all nine tools. Setup asks for a URL only for llama.cpp; OpenCode presets use their built-in URL.
-- `.env` in the project root is read into the same name/value map, with the process environment taking precedence; keys never live in `nido.conf` or transcripts. `/setup` saves a newly entered key to `.env` (preserving comments, order and line endings) only after the whole flow succeeds; the key is visible while typing and its line is erased after Enter. Changing provider through `/setup` clears `api_key_env`; saved `.env` keys remain. The root `.env` is protected from `read_file`, `write_file`, edits, moves and deletes, and `grep`/`find_path` skip any `.env`.
+`provider = llama.cpp|opencode-zen|opencode-go` (default `llama.cpp`), `url` (e.g. `http://127.0.0.1:9931/v1`; asked during setup for llama.cpp, edited in `nido.conf` for a custom OpenCode proxy), `model` (preferred model id), `api_key_env` (optional override of the provider's default key variable), `display.statistics = yes|no`, `display.thinking = full|collapsed`, and `tools.<tool> = allow|ask|deny` for all nine tools. `/model` writes `model`; `/provider` writes `provider`, `url` and `model`; `/setup` writes `provider`, `url`, `display.*` and the active `model`. Each clears `api_key_env` when the provider changes. Setup asks for a URL only for llama.cpp; `/provider` asks no URL and keeps the configured provider's URL. OpenCode presets use their built-in URL.
+- `.env` in the project root is read into the same name/value map, with the process environment taking precedence; keys never live in `nido.conf` or transcripts. `/setup` and `/provider` save a newly entered key to `.env` (preserving comments, order and line endings) only after the whole flow succeeds; the key is visible while typing and its line is erased after Enter. Changing provider clears `api_key_env`; saved `.env` keys remain. The root `.env` is protected from `read_file`, `write_file`, edits, moves and deletes, and `grep`/`find_path` skip any `.env`.
 
 ### Terminal interface
 

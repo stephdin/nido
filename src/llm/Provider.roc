@@ -176,6 +176,67 @@ Provider :: [].{
 		Str.split_on(rest, "/").first() ?? rest
 	}
 
+	## What nido talks to now: the provider profile, its URL and the key variable
+	## override (`Unset` uses the provider's default variable).
+	Loaded : {
+		profile : Profile,
+		url : Str,
+		override : Try(Str, [Unset]),
+	}
+
+	## Where a config word would talk: the profile, the URL and its auth headers.
+	Target : {
+		profile : Profile,
+		url : Str,
+		headers : List((Str, Str)),
+	}
+
+	## The key variable override a switch to `profile` uses: the current override
+	## when it is the same provider, else `Unset` (the presets' default variable).
+	override_for : Loaded, Profile -> Try(Str, [Unset])
+	override_for = |now, profile|
+		if profile.name == now.profile.name {
+			now.override
+		} else {
+			Err(Unset)
+		}
+
+	## Where a config word would talk, given what nido talks to now and the env.
+	## The active provider keeps its URL and key override; any other preset takes
+	## its built-in URL and default variable. `Err(Unknown)` is a word no preset
+	## names, `Err(MissingKey)` the env variable of a required key not set.
+	target : Loaded, Str, List((Str, Str)) -> Try(Target, [Unknown, MissingKey(Str)])
+	target = |now, word, env|
+		match from_word(word) {
+			Err(Unknown) => Err(Unknown)
+			Ok(profile) => {
+				override = override_for(now, profile)
+				url = url_for(profile, now.profile, now.url)
+				match auth_headers(profile, override, env) {
+					Ok(headers) => Ok({ profile, url, headers })
+					Err(MissingKey(name)) => Err(MissingKey(name))
+				}
+			}
+		}
+
+	## The URL a provider talks to: the configured URL when it is the configured
+	## provider, else the preset's built-in URL.
+	url_for : Profile, Profile, Str -> Str
+	url_for = |profile, configured, configured_url|
+		if profile.name == configured.name {
+			configured_url
+		} else {
+			profile.default_url
+		}
+
+	## A provider's label for a config word, or the word itself when unknown.
+	label_of : Str -> Str
+	label_of = |word|
+		match from_word(word) {
+			Ok(profile) => profile.label
+			Err(Unknown) => word
+		}
+
 	## What a provider-change notice names as the destination.
 	destination : Profile, Str -> Destination
 	destination = |profile, url| { label: profile.label, host: host(url) }
@@ -293,3 +354,17 @@ expect Provider.destination(Provider.llama_cpp, "http://127.0.0.1:9931/v1") == {
 expect Provider.unreachable_hint(Provider.llama_cpp) == "Start llama-server, or change url in nido.conf."
 
 expect Provider.unreachable_hint(Provider.opencode_go) == "Check url and api_key in nido.conf and .env."
+
+# A URL for a switch: the configured URL stays only for the configured provider.
+
+expect Provider.url_for(Provider.opencode_zen, Provider.llama_cpp, "http://127.0.0.1:9931/v1") == "https://opencode.ai/inference/openai/v1"
+
+expect Provider.url_for(Provider.opencode_go, Provider.llama_cpp, "http://127.0.0.1:9931/v1") == "https://opencode.ai/inference/go/openai/v1"
+
+expect Provider.url_for(Provider.llama_cpp, Provider.llama_cpp, "http://192.168.2.153:9931/v1") == "http://192.168.2.153:9931/v1"
+
+expect Provider.url_for(Provider.opencode_zen, Provider.opencode_zen, "https://proxy.example/v1") == "https://proxy.example/v1"
+
+expect Provider.label_of("opencode-go") == "OpenCode Go"
+
+expect Provider.label_of("gone") == "gone"

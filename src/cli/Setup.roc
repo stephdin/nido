@@ -40,12 +40,31 @@ Setup :: [].{
 		api_key_env : Config.KeyEnv,
 	}
 
+	## `/setup`'s inputs: the session, where answers save, the loaded env, the
+	## display to default from and the configured provider's loaded settings.
+	ChangeInput : {
+		active : Session.Active,
+		writes : Save,
+		env : Env.Map,
+		display : Config.Display,
+		now : Provider.Loaded,
+	}
+
+	## What to use after `/provider`: the endpoint and model picked, the env with
+	## any newly entered key saved, and the key variable override to keep.
+	Switched : {
+		active : Session.Active,
+		env : Env.Map,
+		api_key_env : Config.KeyEnv,
+	}
+
 	## On first start, then writes `nido.conf` and `.env`. `Quit` is Ctrl+C or Ctrl+D.
 	first! : Session.Ports, Save, Env.Map, Config.KeyEnv, Config.Display => Try(Ready, [Quit])
 	first! = |ports, writes, env, api_key_env, display| {
 		Stdout.line!(View.setup_title) ?? {}
+		now = { profile: ports.endpoint.provider, url: ports.endpoint.url, override: api_key_env }
 		answered =
-			match ask!(ports, api_key_env, display, env) {
+			match ask!(ports, now, display, env) {
 				Ok(a) => a
 				Err(Cancelled) => return Err(Quit)
 			}
@@ -62,13 +81,13 @@ Setup :: [].{
 
 	## `/setup` in a session. On a new provider or server the current model stays
 	## if it is listed there; else the user picks one. Messages are printed here.
-	change! : Session.Active, Save, Env.Map, Config.KeyEnv, Config.Display => Changed
-	change! = |active, writes, env, api_key_env, display| {
+	change! : ChangeInput => Try(Changed, [Cancelled])
+	change! = |{ active, writes, env, display, now }| {
 		Stdout.line!("\n${View.setup_title}") ?? {}
 		answered =
-			match ask!(active.ports, api_key_env, display, env) {
+			match ask!(active.ports, now, display, env) {
 				Ok(a) => a
-				Err(Cancelled) => return canceled!(active, display, env, api_key_env)
+				Err(Cancelled) => return canceled!()
 			}
 		provider_changed = answered.settings.provider.name != active.ports.endpoint.provider.name
 		url_changed = answered.settings.url != active.ports.endpoint.url
@@ -76,18 +95,117 @@ Setup :: [].{
 			if !provider_changed and !url_changed {
 				active
 			} else {
-				match move!(answered, writes.config, active, provider_changed) {
+				match move!(answered, active, provider_changed) {
 					Ok(moved) => moved
-					Err(Cancelled) => return canceled!(active, display, env, api_key_env)
+					Err(Cancelled) => return canceled!()
 				}
 			}
+		(writes.config.model!)(next.model.id) ?? {}
 		saved_env = save_key!(writes.env, answered.pending_key, answered.env)
 		save!(writes.config, answered.settings)
-		{
+		Ok({
 			active: next,
 			display: answered.settings.display,
 			env: saved_env,
 			api_key_env: answered.api_key_env,
+		})
+	}
+
+	## `/provider` in a session: pick a preset, ask for a key the env lacks, then
+	## pick a model there and load it. The configured provider keeps its URL and
+	## key variable; another preset takes its built-in URL and default variable.
+	## Applies and saves only after a model is chosen; `Unchanged` means nothing
+	## changed and the reason was printed.
+	provider! : Session.Active, Save, Env.Map, Provider.Loaded => Try(Switched, [Unchanged])
+	provider! = |active, writes, env, now| {
+		Stdout.line!("\n${View.provider_title}") ?? {}
+		chosen =
+			match option!(
+				View.provider_options,
+				active.ports.endpoint.provider,
+				View.setup_prompt,
+			) {
+				Ok(p) => p
+				Err(Cancelled) => {
+					Stdout.write!("\n${View.block(View.provider_unchanged)}") ?? {}
+					return Err(Unchanged)
+				}
+			}
+		if chosen.name == active.ports.endpoint.provider.name {
+			Stdout.write!(View.block(View.already_using(chosen.label))) ?? {}
+			return Err(Unchanged)
+		}
+		override = Provider.override_for(now, chosen)
+		var $vars = env
+		var $pending = Err(None)
+		match Provider.missing_key(chosen, override, $vars) {
+			Ok(name) => {
+				key =
+					match prompt_key!(chosen, name) {
+						Ok(found) => found
+						Err(Cancelled) => {
+							Stdout.write!("\n${View.block(View.provider_unchanged)}") ?? {}
+							return Err(Unchanged)
+						}
+					}
+				$vars = Env.put($vars, name, key)
+				$pending = Ok({ name, value: key })
+			}
+			Err(None) => {}
+		}
+		headers =
+			match Provider.auth_headers(chosen, override, $vars) {
+				Ok(found) => found
+				Err(MissingKey(name)) => {
+					Stdout.write!(View.block(View.error(MissingKey(name)))) ?? {}
+					return Err(Unchanged)
+				}
+			}
+		url = Provider.url_for(chosen, now.profile, now.url)
+		ports = Session.endpoint_for(active.ports, chosen, url, headers)
+		model =
+			match Picker.pick!(ports, Err(None)) {
+				Ok(m) => m
+				Err(Failed) => return Err(Unchanged)
+				Err(Cancelled) | Err(Quit) => {
+					Stdout.write!("\n${View.block(View.provider_unchanged)}") ?? {}
+					return Err(Unchanged)
+				}
+			}
+		# A blank line; the loading line and the result go below it.
+		Stdout.write!("\n") ?? {}
+		match Server.select!(ports, model, Start.on_wait!) {
+			Ok(selected) => {
+				saved =
+					(writes.config.provider!)({
+						provider: chosen.name,
+						url,
+						model: selected.model.id,
+					})
+				match saved {
+					Ok({}) => {}
+					Err(SaveFailed(msg)) => {
+						Stderr.write!(View.block(View.error(SaveFailed(msg)))) ?? {}
+					}
+				}
+				saved_env = save_key!(writes.env, $pending, $vars)
+				Stdout.line!(
+					View.provider_switched(
+						Provider.destination(chosen, url),
+						selected.model.name,
+					),
+				) ?? {}
+				Ok({ active: selected, env: saved_env, api_key_env: override })
+			}
+			Err(Interrupted) => {
+				Stdout.line!(View.still_using(active.model.name)) ?? {}
+				Err(Unchanged)
+			}
+			Err(err) => {
+				Stdout.write!(Ansi.clear_line) ?? {}
+				Stderr.line!(View.error_for(chosen, err)) ?? {}
+				Err(Unchanged)
+			}
 		}
 	}
 
@@ -140,31 +258,21 @@ Answered : {
 	api_key_env : Config.KeyEnv,
 }
 
-## The questions. `llama.cpp` asks for its server URL (Enter keeps the current
-## one); OpenCode presets use their built-in URL (or the current one when the
-## provider is unchanged). Ctrl+C while waiting asks for the URL again on
-## llama.cpp, and cancels setup for OpenCode.
-ask! : Session.Ports, Config.KeyEnv, Config.Display, Env.Map => Try(Answered, [Cancelled])
-ask! = |ports, api_key_env, display, env| {
+## The questions. `llama.cpp` asks for its server URL (Enter keeps the configured
+## one); OpenCode presets use their built-in URL. `now` is the configured
+## provider, URL and key variable: the configured provider keeps them, another
+## preset takes the built-in URL and default variable. Ctrl+C while waiting asks
+## for the URL again on llama.cpp, and cancels setup for OpenCode.
+ask! : Session.Ports, Provider.Loaded, Config.Display, Env.Map => Try(Answered, [Cancelled])
+ask! = |ports, now, display, env| {
 	provider = option!(View.provider_options, ports.endpoint.provider, View.setup_prompt)?
-	current = ports.endpoint.provider
-	override =
-		if provider.name == current.name {
-			api_key_env
-		} else {
-			Err(Unset)
-		}
+	override = Provider.override_for(now, provider)
 	asks_url =
 		match provider.kind {
 			LlamaCpp => True
 			OpenCode => False
 		}
-	var $url =
-		if provider.name == current.name {
-			ports.endpoint.url
-		} else {
-			provider.default_url
-		}
+	var $url = Provider.url_for(provider, now.profile, now.url)
 	var $vars = env
 	var $pending = Err(None)
 	missing = Provider.missing_key(provider, override, $vars)
@@ -295,7 +403,7 @@ read! = |prompt|
 
 ## The model to use on the new provider or server: the current one if listed,
 ## else a pick. A provider change announces the destination host.
-move! = |answered, save, active, provider_changed| {
+move! = |answered, active, provider_changed| {
 	current = active.model
 	model =
 		match Server.start(answered.models, Ok(current.id)) {
@@ -310,7 +418,6 @@ move! = |answered, save, active, provider_changed| {
 	Stdout.write!("\n") ?? {}
 	match Server.select!(answered.ports, model, Start.on_wait!) {
 		Ok(moved) => {
-			(save.model!)(moved.model.id) ?? {}
 			text =
 				if provider_changed {
 					View.provider_switched(
@@ -343,7 +450,7 @@ save! = |save, settings|
 	}
 
 ## Ctrl+C leaves the cursor after a prompt or a status line.
-canceled! = |active, display, env, api_key_env| {
+canceled! = || {
 	Stdout.write!("\n${View.block(View.settings_unchanged)}") ?? {}
-	{ active, display, env, api_key_env }
+	Err(Cancelled)
 }

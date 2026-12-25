@@ -115,7 +115,8 @@ broke_off = |req, err| "The answer from ${req.url} broke off: ${describe(err)}"
 
 bad_utf8 = |req| "The answer from ${req.url} is not valid UTF-8."
 
-## Basic-cli reports a refused connection in `Other`, with the OS message.
+## Basic-cli reports a refused connection in `Other`, with the OS message or a
+## generic client connect error.
 refused : Str -> Bool
 refused = |message| {
 	lower = message.with_ascii_lowercased()
@@ -123,6 +124,7 @@ refused = |message| {
 		or lower.contains("actively refused")
 		or lower.contains("no connection could be made")
 		or lower.contains("os error 10061")
+		or lower.contains("client error (connect)")
 }
 
 ## `Other` carries a UTF-8 message.
@@ -141,5 +143,7 @@ expect refused("Connection refused (os error 111)")
 expect refused("No connection could be made because the target machine actively refused it. (os error 10061)")
 
 expect refused("something (os error 10061)")
+
+expect refused("client error (Connect)")
 
 expect !refused("the host limited a chunk read")
