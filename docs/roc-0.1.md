@@ -26,7 +26,7 @@ For single keys or a line editor, [roc-ansi](https://github.com/lukewilliamboswe
 Most material online uses older syntax. Avoid `when ... is`, `List Str`, `f arg` and `\x ->`. Docs: https://www.roc-lang.org/tutorial/
 
 - **Modules:** every file `Foo.roc` defines a nominal type `Foo`; only items in its `.{ }` block are exported. Plain functions: `Foo :: [].{ f = ... }`. Type aliases can live in the block too.
-- **Imports:** relative to the file (`import ./Foo`, `import ../llm/Chat`), `import pf.Stdout`, `import http.Request`, `import "default.conf" as template_text : Str` (embedded at compile time). Top level only, no cycles.
+- **Imports:** relative to the file (`import ./Foo`, `import ../llm/Chat`), `import pf.Stdout`, `import http.Request`, `import "notes.md" as text : Str` (embedded at compile time). Top level only, no cycles.
 - **Nominal types** need `is_eq : _` in their block to use `==`.
 - **Control flow:**
   - A `match` branch that assigns a `var` or uses `return` must be wrapped in `{ }`.

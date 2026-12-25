@@ -8,7 +8,7 @@ nido reads `nido.conf`. The screen shows `nido · connecting to <host>…` (dim)
 
 ## Setup
 
-Without `nido.conf`, a setup asks first, at a `setup › ` prompt: the server URL (gaps filled: `127.0.0.1:9931` → `http://127.0.0.1:9931/v1`, a trailing slash dropped; checked right away, waiting while no server answers, Ctrl+C there asks again), then statistics and thinking as numbered lists (`▸` and bold on the current choice). It writes `nido.conf` from the template `config/default.conf`, with the answers and the default permissions. Ctrl+C or Ctrl+D quits and writes nothing.
+Without `nido.conf`, a setup asks first, at a `setup › ` prompt: the server URL (gaps filled: `127.0.0.1:9931` → `http://127.0.0.1:9931/v1`, a trailing slash dropped; checked right away, waiting while no server answers, Ctrl+C there asks again), then statistics and thinking as numbered lists (`▸` and bold on the current choice). It writes `nido.conf` from `Config.template`, with the answers and the default permissions. Ctrl+C or Ctrl+D quits and writes nothing.
 
 ## Picker
 

@@ -65,8 +65,7 @@ src/
       RunCommand.roc    plus Output, Outcome and timeout_ms
   config/               nido.conf as text
     KeyValue.roc        the line format: parse, get, set
-    Config.roc          nido.conf as types: Display, Setup, Settings, Save (the port), Error
-    default.conf        the template written on first start (embedded)
+    Config.roc          nido.conf as types: Display, Setup, Settings, Save (the port), Error, template
   cli/                  the terminal interface
     Repl.roc            the `› ` loop and its commands
     Start.roc           start-up: connect, preferred model or picker, load

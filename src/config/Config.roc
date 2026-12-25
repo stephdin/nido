@@ -1,6 +1,5 @@
 import ./KeyValue
 import ../agent/Tools
-import "default.conf" as template_text : Str
 
 ## nido's settings in `nido.conf`. Pure: `adapters/ConfigFile` reads and writes the file.
 Config :: [].{
@@ -31,7 +30,33 @@ Config :: [].{
 
 	## What nido writes when there is no `nido.conf` yet.
 	template : Str
-	template = template_text
+	template =
+		\\# nido settings: one `key = value` per line, # starts a comment.
+		\\
+		\\# The llama.cpp server's OpenAI-compatible API. Use 127.0.0.1, not localhost.
+		\\url = http://127.0.0.1:9931/v1
+		\\
+		\\# The preferred model's id. nido sets it when you pick one.
+		\\model =
+		\\
+		\\# Statistics after each answer (tokens, speed, context): yes or no.
+		\\display.statistics = yes
+		\\
+		\\# The model's thinking: full (streamed, dimmed) or collapsed (one line shows progress).
+		\\display.thinking = full
+		\\
+		\\# What the model may do with each tool: allow (without asking), ask, or deny (turned off).
+		\\# /tools changes these. allow for run_command means any command runs without asking.
+		\\tools.read_file = allow
+		\\tools.list_dir = allow
+		\\tools.grep = allow
+		\\tools.find_path = allow
+		\\tools.write_file = ask
+		\\tools.edit_file = ask
+		\\tools.delete_path = ask
+		\\tools.move_path = ask
+		\\tools.run_command = ask
+		\\
 
 	## What is wrong in the file, with the line number. `BadValue` lists the allowed words.
 	Error : [
@@ -165,6 +190,8 @@ expect Config.parse("url =\n") == Err(BadConfig(EmptyValue(1, "url")))
 expect Config.parse("model_url = x") == Err(BadConfig(UnknownKey(1, "model_url")))
 
 expect Config.parse(Config.template) == Ok({ url: "http://127.0.0.1:9931/v1", model: Err(Unset), display: { statistics: True, thinking: Full }, permissions: defaults })
+
+expect Config.template.ends_with("tools.run_command = ask\n")
 
 expect Config.with_model("url = u\n", "q") == "url = u\nmodel = q\n"
 

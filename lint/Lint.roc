@@ -327,7 +327,7 @@ expect rings("src/config/Config.roc", "import pf.Path") == ["config/ is pure: no
 
 expect rings("src/adapters/Files.roc", "import pf.Path") == []
 
-expect rings("src/config/Config.roc", "import \"default.conf\" as template_text : Str") == []
+expect rings("src/config/Config.roc", "import \"template.txt\" as text : Str") == []
 
 # Outside src/, there are no rings.
 expect rings("lint/main.roc", "import pf.Stdout") == []
