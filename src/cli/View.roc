@@ -406,6 +406,10 @@ View :: [].{
 			BadConfig(MissingKey(key)) => "nido.conf: ${key} is missing."
 			BadConfig(BadValue(line, key, words)) => "${at_line(line)}: ${key} is ${either(words)}."
 			BadConfig(EmptyValue(line, key)) => "${at_line(line)}: ${key} cannot be empty."
+			EnvUnreadable(msg) => "Could not read .env: ${msg}"
+			BadEnv(BadLine(line)) =>
+				"${env_at_line(line)}: write KEY=value, or start a comment with #."
+			MissingKey(name) => "${name} is not set. Add it to .env or the environment."
 			Unreachable(url) => "No llama.cpp server at ${url}."
 			Interrupted => "Interrupted."
 			NoModels(url) => "The server at ${url} lists no models."
@@ -478,12 +482,15 @@ pad_left = |text, width| "${Str.repeat(" ", width - text.count_utf8_bytes())}${t
 pad_right : Str, U64 -> Str
 pad_right = |text, width| "${text}${Str.repeat(" ", width - text.count_utf8_bytes())}"
 
-# `View.error` is unannotated, so methods on its payloads need annotated helpers.
+## `View.error` is unannotated, so methods on its payloads need annotated helpers.
 status_code : U16 -> Str
 status_code = |code| code.to_str()
 
 at_line : U64 -> Str
 at_line = |line| "nido.conf, line ${line.to_str()}"
+
+env_at_line : U64 -> Str
+env_at_line = |line| ".env, line ${line.to_str()}"
 
 ## The warning when `AGENTS.md` was cut: total characters, then the part shown.
 cut_warning : U64, U64 -> Str

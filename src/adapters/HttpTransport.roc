@@ -4,20 +4,29 @@ import pf.Http
 import pf.Signal
 import ../llm/Transport
 
+Headers : List((Str, Str))
+
+SendErr : [Unreachable, Failed(Str), Interrupted]
+
+StreamErr : [Failed(Str), Interrupted]
+
 ## `Transport.Client`, with basic-cli's Http.
 HttpTransport :: [].{
 
-	## A client for the server at `base_url`.
-	client : Str -> Transport.Client
-	client = |base_url| { base_url, send!, stream! }
+	## A client for the server at `base_url`, adding `headers` to every request.
+	client : { base_url : Str, headers : Headers } -> Transport.Client
+	client = |{ base_url: _, headers }| {
+		send!: |req| send!(req, headers),
+		stream!: |req| stream!(req, headers),
+	}
 }
 
 ## basic-cli reports a refused connection as `Other`; only that counts as
 ## unreachable, so other transport errors are shown as failures.
-send! : Transport.Request => Try(Transport.Response, [Unreachable, Failed(Str), Interrupted])
-send! = |req| {
+send! : Transport.Request, Headers => Try(Transport.Response, SendErr)
+send! = |req, headers| {
 	response =
-		match Http.send!(to_http(req), {}) {
+		match Http.send!(to_http(req, headers), {}) {
 			Ok(r) => r
 			Err(Interrupted) => {
 				acknowledge!()
@@ -34,9 +43,9 @@ send! = |req| {
 }
 
 ## No idle timeout: loading a model or reading a long prompt can take minutes.
-stream! : Transport.Request => Try(Transport.Streamed, [Failed(Str), Interrupted])
-stream! = |req| {
-	request = to_http(req)
+stream! : Transport.Request, Headers => Try(Transport.Streamed, StreamErr)
+stream! = |req, headers| {
+	request = to_http(req, headers)
 	response =
 		Http.send_streaming!(request, { idle_timeout: NoTimeout }) ? |err| stream_err!(req, err)
 
@@ -76,15 +85,29 @@ stream_err! = |req, err|
 		_ => Failed(failure(req, err))
 	}
 
-to_http = |req|
+to_http = |req, headers| {
+	all = headers.concat(req.headers)
 	match req.method {
-		Get => Request.from_method(GET).with_uri(req.url)
+		Get => add_headers(Request.from_method(GET).with_uri(req.url), all)
 		Post =>
-			Request.from_method(POST)
-				.with_uri(req.url)
-				.add_header("Content-Type", "application/json")
-				.with_body(Str.to_utf8(req.body))
+			add_headers(
+				Request.from_method(POST)
+					.with_uri(req.url)
+					.add_header("Content-Type", "application/json")
+					.with_body(Str.to_utf8(req.body)),
+				all,
+			)
 	}
+}
+
+## The same request with each header added.
+add_headers = |request, headers| {
+	var $request = request
+	for (name, value) in headers {
+		$request = $request.add_header(name, value)
+	}
+	$request
+}
 
 failure = |req, err| "Could not reach ${req.url}: ${describe(err)}"
 

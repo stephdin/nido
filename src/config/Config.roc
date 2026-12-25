@@ -1,5 +1,6 @@
 import ./KeyValue
 import ../agent/Tools
+import ../llm/Provider
 
 ## nido's settings in `nido.conf`. Pure: `adapters/ConfigFile` reads and writes the file.
 Config :: [].{
@@ -13,9 +14,12 @@ Config :: [].{
 
 	## Shaped like the file: `display` holds the `display.*` keys, `permissions`
 	## the `tools.*` keys. `model` is the preferred model's id; nido writes it
-	## when the user picks one.
+	## when the user picks one. `provider` defaults to llama.cpp; `api_key_env`
+	## overrides the provider's default key variable.
 	Settings : {
+		provider : Provider.Profile,
 		url : Str,
+		api_key_env : Try(Str, [Unset]),
 		model : Try(Str, [Unset]),
 		display : Display,
 		permissions : Tools.Permissions,
@@ -33,11 +37,18 @@ Config :: [].{
 	template =
 		\\# nido settings: one `key = value` per line, # starts a comment.
 		\\
-		\\# The llama.cpp server's OpenAI-compatible API. Use 127.0.0.1, not localhost.
+		\\# The provider profile: llama.cpp, opencode-zen or opencode-go.
+		\\provider = llama.cpp
+		\\
+		\\# The server's OpenAI-compatible API. Use 127.0.0.1, not localhost.
 		\\url = http://127.0.0.1:9931/v1
 		\\
 		\\# The preferred model's id. nido sets it when you pick one.
 		\\model =
+		\\
+		\\# The environment variable holding the API key, when not the provider's default.
+		\\# Leave empty to use the provider's default; keys belong in .env, never here.
+		\\api_key_env =
 		\\
 		\\# Statistics after each answer (tokens, speed, context): yes or no.
 		\\display.statistics = yes
@@ -110,8 +121,21 @@ permission_key = |tool| "tools.${tool}"
 
 settings = |text| {
 	permission_keys = Tools.all.map(|tool| permission_key(tool.name))
-	keys = ["url", "model", "display.statistics", "display.thinking"].concat(permission_keys)
+	keys =
+		["provider", "url", "model", "api_key_env"]
+			.concat(["display.statistics", "display.thinking"])
+			.concat(permission_keys)
 	entries = KeyValue.parse(text, keys)?
+	provider =
+		match KeyValue.find(entries, "provider") {
+			Err(Missing) => Provider.llama_cpp
+			Ok(entry) => {
+				match Provider.from_word(entry.value) {
+					Ok(found) => found
+					Err(Unknown) => return Err(BadValue(entry.line, "provider", Provider.names))
+				}
+			}
+		}
 	url_entry = KeyValue.find(entries, "url") ? |_| MissingKey("url")
 	if url_entry.value.is_empty() {
 		return Err(EmptyValue(url_entry.line, "url"))
@@ -122,6 +146,11 @@ settings = |text| {
 			Ok(id) if !id.is_empty() => Ok(id)
 			_ => Err(Unset)
 		}
+	api_key_env =
+		match KeyValue.get(entries, "api_key_env") {
+			Ok(name) if !name.is_empty() => Ok(name)
+			_ => Err(Unset)
+		}
 	statistics = option(entries, "display.statistics", statistics_words, True)?
 	thinking = option(entries, "display.thinking", thinking_words, Full)?
 	var $permissions = []
@@ -129,7 +158,14 @@ settings = |text| {
 		permission = option(entries, permission_key(tool.name), permission_words, tool.default)?
 		$permissions = $permissions.append({ tool: tool.name, permission })
 	}
-	Ok({ url, model, display: { statistics, thinking }, permissions: $permissions })
+	Ok({
+		provider,
+		url,
+		api_key_env,
+		model,
+		display: { statistics, thinking },
+		permissions: $permissions,
+	})
 }
 
 ## The value of the word set for `key`, or `default` if it isn't set.
@@ -157,13 +193,13 @@ defaults = Tools.defaults
 # The defaults with one tool's permission changed.
 with_tool = |p, name, permission| p.map(|entry| if (entry.tool == name) { tool: name, permission } else entry)
 
-expect Config.parse("# local\nurl = http://127.0.0.1:9931/v1\n") == Ok({ url: "http://127.0.0.1:9931/v1", model: Err(Unset), display: { statistics: True, thinking: Full }, permissions: defaults })
+expect Config.parse("# local\nurl = http://127.0.0.1:9931/v1\n") == Ok({ provider: Provider.llama_cpp, url: "http://127.0.0.1:9931/v1", api_key_env: Err(Unset), model: Err(Unset), display: { statistics: True, thinking: Full }, permissions: defaults })
 
-expect with_url("model = qwen3-8b") == Ok({ url: "u", model: Ok("qwen3-8b"), display: { statistics: True, thinking: Full }, permissions: defaults })
+expect with_url("model = qwen3-8b") == Ok({ provider: Provider.llama_cpp, url: "u", api_key_env: Err(Unset), model: Ok("qwen3-8b"), display: { statistics: True, thinking: Full }, permissions: defaults })
 
-expect with_url("model =") == Ok({ url: "u", model: Err(Unset), display: { statistics: True, thinking: Full }, permissions: defaults })
+expect with_url("model =") == Ok({ provider: Provider.llama_cpp, url: "u", api_key_env: Err(Unset), model: Err(Unset), display: { statistics: True, thinking: Full }, permissions: defaults })
 
-expect with_url("display.statistics = no\ndisplay.thinking = collapsed") == Ok({ url: "u", model: Err(Unset), display: { statistics: False, thinking: Collapsed }, permissions: defaults })
+expect with_url("display.statistics = no\ndisplay.thinking = collapsed") == Ok({ provider: Provider.llama_cpp, url: "u", api_key_env: Err(Unset), model: Err(Unset), display: { statistics: False, thinking: Collapsed }, permissions: defaults })
 
 expect with_url("tools.run_command = deny\ntools.read_file = ask").map_ok(|s| s.permissions) == Ok(defaults |> with_tool("run_command", Deny) |> with_tool("read_file", Ask))
 
@@ -189,7 +225,7 @@ expect Config.parse("url =\n") == Err(BadConfig(EmptyValue(1, "url")))
 
 expect Config.parse("model_url = x") == Err(BadConfig(UnknownKey(1, "model_url")))
 
-expect Config.parse(Config.template) == Ok({ url: "http://127.0.0.1:9931/v1", model: Err(Unset), display: { statistics: True, thinking: Full }, permissions: defaults })
+expect Config.parse(Config.template) == Ok({ provider: Provider.llama_cpp, url: "http://127.0.0.1:9931/v1", api_key_env: Err(Unset), model: Err(Unset), display: { statistics: True, thinking: Full }, permissions: defaults })
 
 expect Config.template.ends_with("tools.run_command = ask\n")
 
@@ -198,3 +234,15 @@ expect Config.with_model("url = u\n", "q") == "url = u\nmodel = q\n"
 expect
 	Config.with_settings("# c\nurl = u\ndisplay.thinking = full\n", { url: "v", display: { statistics: False, thinking: Collapsed } })
 		== "# c\nurl = v\ndisplay.thinking = collapsed\ndisplay.statistics = no\n"
+
+# Provider and key variable
+
+expect with_url("provider = opencode-zen").map_ok(|s| s.provider) == Ok(Provider.opencode_zen)
+
+expect with_url("provider = opencode-go").map_ok(|s| s.provider) == Ok(Provider.opencode_go)
+
+expect with_url("provider = nope") == Err(BadConfig(BadValue(2, "provider", ["llama.cpp", "opencode-zen", "opencode-go"])))
+
+expect with_url("api_key_env = MY_KEY").map_ok(|s| s.api_key_env) == Ok(Ok("MY_KEY"))
+
+expect with_url("api_key_env =").map_ok(|s| s.api_key_env) == Ok(Err(Unset))

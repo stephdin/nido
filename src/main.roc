@@ -8,6 +8,7 @@ import pf.Stderr
 import pf.Stdout
 import ./adapters/Clock
 import ./adapters/ConfigFile
+import ./adapters/EnvFile
 import ./adapters/Files
 import ./adapters/HttpTransport
 import ./adapters/Project
@@ -17,6 +18,7 @@ import ./cli/Ansi
 import ./cli/Approve
 import ./cli/Repl
 import ./cli/View
+import ./llm/Provider
 
 ## The composition root: plug the adapters into the ports, start the REPL.
 main! = |_args| {
@@ -33,10 +35,29 @@ main! = |_args| {
 	}
 
 	config = loaded.settings
+	env =
+		match EnvFile.load!() {
+			Ok(map) => map
+			Err(err) => {
+				Stderr.line!(View.error(err))?
+				return Err(Exit(1))
+			}
+		}
+	headers =
+		match Provider.auth_headers(config.provider, config.api_key_env, env) {
+			Ok(found) => found
+			Err(MissingKey(name)) => {
+				Stderr.line!(View.error(MissingKey(name)))?
+				return Err(Exit(1))
+			}
+		}
+	# `client_for` builds clients for a URL with the same provider auth.
+	client_for = |url| HttpTransport.client({ base_url: url, headers })
+	endpoint = { url: config.url, provider: config.provider, client: client_for(config.url) }
 	save = ConfigFile.save
 	ports = {
-		client: HttpTransport.client(config.url),
-		client_for: HttpTransport.client,
+		endpoint,
+		client_for,
 		files: Files.port,
 		shell: Shell.detect!(),
 		clock: Clock.port,

@@ -16,7 +16,7 @@ Picker :: [].{
 	pick! = |ports, current| {
 		models =
 			match Server.models!(ports) {
-				Ok([]) => return failed!(NoModels(ports.client.base_url))
+				Ok([]) => return failed!(NoModels(ports.endpoint.url))
 				Ok(list) => list
 				Err(err) => return failed!(err)
 			}

@@ -6,6 +6,7 @@ dist/
 
 # local config (nido creates it on first start)
 nido.conf
+.env
 
 # saved sessions (nido creates it as you chat)
 sessions.db

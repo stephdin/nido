@@ -47,7 +47,7 @@ Setup :: [].{
 				Err(Cancelled) => return canceled!(active, display)
 			}
 		next =
-			if answered.settings.url == active.ports.client.base_url {
+			if answered.settings.url == active.ports.endpoint.url {
 				active
 			} else {
 				match move!(answered, save, active.model) {
@@ -102,12 +102,12 @@ Answered : {
 ## The questions. Ctrl+C while waiting for the server asks for the URL again.
 ask! : Session.Ports, Config.Display => Try(Answered, [Cancelled])
 ask! = |ports, display| {
-	var $default = ports.client.base_url
+	var $default = ports.endpoint.url
 	while True {
 		Stdout.line!(View.url_question($default)) ?? {}
 		input = read!(View.setup_prompt)?
 		url = if (input.trim().is_empty()) $default else Input.server_url(input)
-		checked = { ..ports, client: (ports.client_for)(url) }
+		checked = { ..ports, endpoint: { ..ports.endpoint, url, client: (ports.client_for)(url) } }
 		# A blank line, then the status line, which `connected` replaces.
 		Stdout.write!("\n${View.checking(url)}") ?? {}
 		match Server.connect!(checked, |e| Stdout.write!(View.setup_wait_event(e)) ?? {}) {

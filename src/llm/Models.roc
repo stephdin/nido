@@ -26,7 +26,7 @@ Models :: [].{
 	}
 
 	request : Str -> Transport.Request
-	request = |base_url| { method: Get, url: "${base_url}/models", body: "" }
+	request = |base_url| { method: Get, url: "${base_url}/models", body: "", headers: [] }
 
 	## The server's models, in its order.
 	parse_response : Transport.Response -> Try(List(Model), [BadStatus(U16, Str), InvalidJson(Str)])
@@ -50,6 +50,7 @@ Models :: [].{
 		method: Post,
 		url: "${root(base_url)}/models/load",
 		body: Json.to_str({ model: id }),
+		headers: [],
 	}
 
 	## The server answers at once; the model's status then goes `loading` → `loaded`.
@@ -107,13 +108,13 @@ expect {
 
 expect Models.parse_response({ status: 500, body: "down" }) == Err(BadStatus(500, "down"))
 
-expect Models.request("http://x/v1") == { method: Get, url: "http://x/v1/models", body: "" }
+expect Models.request("http://x/v1") == { method: Get, url: "http://x/v1/models", body: "", headers: [] }
 
 expect Models.find([model("a", Unloaded), model("b", Loaded)], "b") == Ok(model("b", Loaded))
 
 expect Models.find([model("a", Unloaded)], "b") == Err(Missing)
 
-expect Models.load_request("http://x/v1", "q") == { method: Post, url: "http://x/models/load", body: "{\"model\":\"q\"}" }
+expect Models.load_request("http://x/v1", "q") == { method: Post, url: "http://x/models/load", body: "{\"model\":\"q\"}", headers: [] }
 
 expect root("http://x/v1/") == "http://x"
 

@@ -90,6 +90,7 @@ Chat :: [].{
 			method: Post,
 			url: "${base_url}/chat/completions",
 			body: "{${Str.join_with(fields.concat(tools_field), ",")}}",
+			headers: [],
 		}
 	}
 
@@ -324,9 +325,20 @@ delta_of = |event| Chat.parse_event(event).map_ok(|e| e.delta)
 
 # request and message_json
 
+# The golden llama.cpp request body: capability gating must never change it.
+expect {
+	input = {
+		model: "qwen3-8b",
+		messages: [System("Be brief."), User("hi"), Assistant({ content: "", tool_calls: [] })],
+		tools: "[{\"type\":\"function\",\"function\":{\"name\":\"read_file\",\"parameters\":{}}}]",
+	}
+	Chat.request("http://127.0.0.1:9931/v1", input).body
+		== "{\"messages\":[{\"content\":\"Be brief.\",\"role\":\"system\"},{\"content\":\"hi\",\"role\":\"user\"},{\"content\":\"\",\"role\":\"assistant\"}],\"model\":\"qwen3-8b\",\"stream\":true,\"return_progress\":true,\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"read_file\",\"parameters\":{}}}]}"
+}
+
 expect {
 	request = Chat.request("http://x/v1", { model: "m", messages: [User("say \"hi\"")], tools: "" })
-	request == { method: Post, url: "http://x/v1/chat/completions", body: "{\"messages\":[{\"content\":\"say \\\"hi\\\"\",\"role\":\"user\"}],\"model\":\"m\",\"stream\":true,\"return_progress\":true}" }
+	request == { method: Post, url: "http://x/v1/chat/completions", body: "{\"messages\":[{\"content\":\"say \\\"hi\\\"\",\"role\":\"user\"}],\"model\":\"m\",\"stream\":true,\"return_progress\":true}", headers: [] }
 }
 
 expect Chat.request("u", { model: "m", messages: [], tools: "[{}]" }).body == "{\"messages\":[],\"model\":\"m\",\"stream\":true,\"return_progress\":true,\"tools\":[{}]}"

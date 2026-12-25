@@ -19,6 +19,8 @@ SQLite (`pf.Sqlite`, verified with a throwaway app): `Sqlite.open!(Path.utf8("x.
 
 Idle timeouts: a `Timeout` while reading the body leaves the response usable (a new `chunks()` continues); one while waiting for the headers loses the request.
 
+Environment: `Env.dict!()` returns `List((OsStr, OsStr))`; `OsStr.to_str_try()` keeps UTF-8 and `.display()` is lossy. A module import can be aliased (`import pf.Env as PlatformEnv`).
+
 For single keys or a line editor, [roc-ansi](https://github.com/lukewilliamboswell/roc-ansi) 0.14.0 (`ANSI.parse_raw_stdin`) is written for Roc 0.1.0.
 
 ## Roc 0.1.0: verified facts

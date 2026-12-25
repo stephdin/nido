@@ -39,11 +39,12 @@ The three inner rings are pure: no `pf.*`, no I/O except through ports.
 src/
   main.roc              load the config, plug the adapters into the ports, start the REPL
   llm/                  a tiny AI-SDK-like library
-    Transport.roc       the port: Request, Response, Streamed, Client
+    Transport.roc       the port: Request (with headers), Response, Streamed, Client
     Sse.roc             streamed bytes into `data:` events
+    Provider.roc        the server profiles: presets, URLs, auth headers, destination
     Chat.roc            the chat request, decoding events, joining deltas, stored messages
     Models.roc          /models and /models/load: requests and parsing
-    Llm.roc             the API: stream!, list_models!, load_model! and their errors
+    Llm.roc             the API: Endpoint, stream!, list_models!, load_model! and their errors
   agent/                what makes nido an agent: the loop and its tools
     Agent.roc           the tool loop: Ports, Turn, Ending, run!
     Session.roc         the API for user interfaces: Ports, Conversation, ask!, AskEvent
@@ -63,9 +64,10 @@ src/
       DeletePath.roc    plus Checked, Deletion and prepare
       MovePath.roc      plus Checked, Presence and prepare
       RunCommand.roc    plus Output, Outcome and timeout_ms
-  config/               nido.conf as text
+  config/               nido.conf and .env as text
     KeyValue.roc        the line format: parse, get, set
     Config.roc          nido.conf as types: Display, Setup, Settings, Save (the port), Error, template
+    Env.roc             .env as a name/value map: parse, lookup, put, set, Save (the port), Error
   cli/                  the terminal interface
     Repl.roc            the `› ` loop and its commands
     Start.roc           start-up: connect, preferred model or picker, load
@@ -80,7 +82,8 @@ src/
     ToolView.roc        text for tool calls, previews and command output
     Ansi.roc            escape codes
   adapters/             effects only
-    HttpTransport.roc   client: a Transport.Client for a URL
+    HttpTransport.roc   client: a Transport.Client with static headers for a base URL
+    EnvFile.roc         load! and save: the process environment over .env, Env.Save
     Files.roc           port: Tools.Files, with walk!, delete! and move!
     Shell.roc           detect!: Tools.Shell; bounded head and tail output
     Clock.roc           port: Session.Clock
@@ -96,11 +99,12 @@ lint/                   the house rules a machine can check: `task lint`
 
 - A **port** is a record of effects, declared by the inner module that owns
   them: `Transport.Client`, `Tools.Files`, `Tools.Shell`, `Session.Clock`,
-  `Session.Project` (values read once), `Config.Save`, `Transcript.Store`.
-  Ports stay tiny; the logic around them is pure and tested.
+  `Session.Project` (values read once), `Config.Save`, `Env.Save`,
+  `Transcript.Store`. Ports stay tiny; the logic around them is pure and tested.
 - Its **adapter** lives in `adapters/` and exports it finished (`Files.port`),
   so `main.roc` only plugs them in. The app's ports are `Session.Ports`, one
-  field each; `Config.Save` and `Transcript.Store` are passed beside it.
+  field each (`endpoint` bundles the URL, provider profile and client);
+  `Config.Save`, `Env.Save` and `Transcript.Store` are passed beside it.
 - `cli/` talks to the core only through `Session` and `Server` (plus `llm/`
   and `agent/` types for display) and decides nothing: progress comes as
   `Session.AskEvent` and `Server.WaitEvent`.
@@ -123,6 +127,9 @@ One word per idea, in code, comments and docs.
 | `Outcome`         | what an adapter returns for a tool                                             | `tools/*`                                  |
 | `result` / `note` | text for the model / a few words for the user; together `Done`                 | `tools/*`, `Tools`                         |
 | `Event`           | something shown while it happens                                               | `Session`, `Server`, `Tools`, `llm/Chat`   |
+| `Provider`        | a named server profile: URLs, auth, capabilities, session field                | `llm/Provider`                             |
+| `Endpoint`        | where requests go: URL, provider, client                                        | `Llm`                                      |
+| `Env`             | the name/value map loaded from the process and `.env`                          | `config/Env`                               |
 | `Port`            | a record of effects declared inside                                            | owning module                              |
 | Adapter           | the implementation of a port                                                   | `adapters/`                                |
 | `View`            | text for the human                                                             | `cli/View`, `cli/ChatView`, `cli/ToolView` |

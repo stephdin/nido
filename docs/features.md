@@ -160,10 +160,8 @@ Every tool result is bounded and says what was cut and how to get the rest.
   or repeated keys are errors with the line number; an empty `url` and
   disallowed words are errors; missing keys get their defaults except `url`.
   Nested settings use dotted keys.
-- Keys: `url` (e.g. `http://127.0.0.1:9931/v1`), `model` (preferred model id;
-  nido rewrites only that line, and only when it changes),
-  `display.statistics = yes|no`, `display.thinking = full|collapsed`, and
-  `tools.<tool> = allow|ask|deny` for all nine tools.
+- Keys: `provider = llama.cpp|opencode-zen|opencode-go` (default `llama.cpp`), `url` (e.g. `http://127.0.0.1:9931/v1`), `model` (preferred model id; nido rewrites only that line, and only when it changes), `api_key_env` (optional override of the provider's default key variable), `display.statistics = yes|no`, `display.thinking = full|collapsed`, and `tools.<tool> = allow|ask|deny` for all nine tools.
+- `.env` in the project root is read into the same name/value map, with the process environment taking precedence; keys never live in `nido.conf` or transcripts.
 
 ### Terminal interface
 

@@ -29,7 +29,7 @@ Server :: [].{
 	connect! = |ports, on_event!| {
 		var $down_since = Err(Up)
 		while True {
-			match Llm.list_models!(ports.client) {
+			match Llm.list_models!(ports.endpoint) {
 				Ok(models) => {
 					match $down_since {
 						Ok(_) => on_event!(ServerUp)
@@ -74,7 +74,7 @@ Server :: [].{
 				_ => False
 			}
 		if requested {
-			match Llm.load_model!(ports.client, model.id) {
+			match Llm.load_model!(ports.endpoint, model.id) {
 				Ok({}) => {}
 				# Loaded or loading meanwhile: the checks below see it.
 				Err(BadStatus(400, _)) => {}
@@ -92,7 +92,7 @@ Server :: [].{
 				Wait => {
 					on_event!(Loading(model.name, ((ports.clock.ms!)() - started) // 1000))
 					(ports.clock.sleep!)(1000)?
-					models = Llm.list_models!(ports.client)?
+					models = Llm.list_models!(ports.endpoint)?
 					$current = Models.find(models, model.id) ? |_| LoadFailed(model.name)
 					$waiting = requested and in_grace((ports.clock.ms!)() - started)
 				}
@@ -102,7 +102,7 @@ Server :: [].{
 
 	## The server's models, asked once.
 	models! : Session.Ports => Try(List(Models.Model), Llm.ListErr)
-	models! = |ports| Llm.list_models!(ports.client)
+	models! = |ports| Llm.list_models!(ports.endpoint)
 }
 
 ## A requested load may still show `unloaded` while it starts.

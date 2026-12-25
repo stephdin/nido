@@ -1,11 +1,19 @@
 import ./Chat
 import ./Models
+import ./Provider
 import ./Sse
 import ./Transport
 
 ## A tiny client for OpenAI-compatible servers. All I/O goes through the
 ## `Transport.Client` port.
 Llm :: [].{
+
+	## Where requests go: the server URL, its provider profile and its client.
+	Endpoint : {
+		url : Str,
+		provider : Provider.Profile,
+		client : Transport.Client,
+	}
 
 	## What to ask the model.
 	Input : Chat.Input
@@ -41,10 +49,10 @@ Llm :: [].{
 	OnEvent(state) : state, Chat.Reply, Chat.Event => state
 
 	## Stream the model's next answer.
-	stream! : Transport.Client, Input, state, OnEvent(state) => Try(Completed, StreamErr)
-	stream! = |client, input, state, on_event!| {
+	stream! : Endpoint, Input, state, OnEvent(state) => Try(Completed, StreamErr)
+	stream! = |endpoint, input, state, on_event!| {
 		chunks =
-			match (client.stream!)(Chat.request(client.base_url, input)) {
+			match (endpoint.client.stream!)(Chat.request(endpoint.url, input)) {
 				Ok(Streaming(body)) => body
 				Ok(Rejected({ status, body })) => {
 					return Err(BadStatus(status, body))
@@ -120,26 +128,26 @@ Llm :: [].{
 	}
 
 	## Ask the server to load a model. It answers at once; see `Models.parse_load_response`.
-	load_model! : Transport.Client, Str => Try({}, LoadErr)
-	load_model! = |client, id| {
-		response = send!(client, Models.load_request(client.base_url, id))?
+	load_model! : Endpoint, Str => Try({}, LoadErr)
+	load_model! = |endpoint, id| {
+		response = send!(endpoint, Models.load_request(endpoint.url, id))?
 		Models.parse_load_response(response)
 	}
 
 	## The server's models.
-	list_models! : Transport.Client => Try(List(Models.Model), ListErr)
-	list_models! = |client| {
-		response = send!(client, Models.request(client.base_url))?
+	list_models! : Endpoint => Try(List(Models.Model), ListErr)
+	list_models! = |endpoint| {
+		response = send!(endpoint, Models.request(endpoint.url))?
 		models = Models.parse_response(response)?
 		Ok(models)
 	}
 }
 
 ## `send!` with the errors as `Llm` reports them.
-send! = |client, request|
-	match (client.send!)(request) {
+send! = |endpoint, request|
+	match (endpoint.client.send!)(request) {
 		Ok(response) => Ok(response)
-		Err(Unreachable) => Err(Unreachable(client.base_url))
+		Err(Unreachable) => Err(Unreachable(endpoint.url))
 		Err(Failed(msg)) => Err(TransportErr(msg))
 		Err(Interrupted) => Err(Interrupted)
 	}

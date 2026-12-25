@@ -13,7 +13,7 @@ Start :: [].{
 	## Errors are printed here. `Quit` is Ctrl+C or Ctrl+D.
 	run! : Session.Ports, Config.Save, Try(Str, [Unset]) => Try(Session.Active, [Quit, Failed])
 	run! = |ports, save, preferred| {
-		Stdout.write!(View.connecting(ports.client.base_url)) ?? {}
+		Stdout.write!(View.connecting(ports.endpoint.url)) ?? {}
 		models =
 			match Server.connect!(ports, on_wait!) {
 				Ok(list) => list

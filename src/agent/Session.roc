@@ -10,10 +10,11 @@ import ../llm/Transport
 ## (`Server` connects and loads models). Progress comes as events to print.
 Session :: [].{
 
-	## The ports a session uses, one per adapter. `client_for` makes a client for
-	## another server URL; `approve!` asks the user about a change (`Stop`: Ctrl+C).
+	## The ports a session uses, one per adapter. `endpoint` is where requests go;
+	## `client_for` makes a client for another server URL; `approve!` asks the user
+	## about a change (`Stop`: Ctrl+C).
 	Ports : {
-		client : Transport.Client,
+		endpoint : Llm.Endpoint,
 		client_for : Str -> Transport.Client,
 		files : Tools.Files,
 		shell : Tools.Shell,
@@ -156,7 +157,7 @@ agent_ports = |active, on_event!| {
 	complete! = |history, tools| {
 		on_event!(Requested)
 		result = Llm.stream!(
-			active.ports.client,
+			active.ports.endpoint,
 			{ model: active.model.id, messages: history, tools },
 			{ tokens: 0, since: Err(NotYet) },
 			|counted, before, event| {
