@@ -131,9 +131,9 @@ is in [architecture.md](architecture.md).
   original system prompt and start time, and switches to the provider and model
   the session was saved on without rewriting `nido.conf`. It makes one quick
   model-list check: a missing key, unreachable provider or gone model prints the
-  error, keeps the conversation loaded, and sends nothing until a switch. Current
-  `nido.conf` permissions win: if they changed, the system prompt is rebuilt
-  and "always" cleared.
+  error, keeps the conversation loaded, and sends nothing until `/model`,
+  `/provider` or `/setup` connects. Current `nido.conf` permissions win: if they
+  changed, the system prompt is rebuilt and "always" cleared.
 - Save and read failures never break a chat: they print a dim warning, and an
   unusable `sessions.db` leaves nido running with sessions off. Ctrl+C during a
   database call is acknowledged and the in-memory conversation is kept.

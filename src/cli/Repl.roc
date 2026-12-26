@@ -113,7 +113,8 @@ Repl :: [].{
 				Quit => break
 				Help => Print.block!(View.help)
 				Model => {
-					switched = switch!($active, $conversation, writes.config, folder)
+					here = same_place($ready, $active, $conversation)
+					switched = switch!($active, $conversation, here, writes.config, folder)
 					if switched.changed {
 						$active = switched.active
 						$conversation = switched.conversation
@@ -131,7 +132,8 @@ Repl :: [].{
 					}
 				}
 				Provider => {
-					match Setup.provider!($active, writes, $env, $default.configured) {
+					here = same_place($ready, $active, $conversation)
+					match Setup.provider!($active, here, writes, $env, $default.configured) {
 						Ok(switched) => {
 							$active = switched.active
 							$env = switched.env
@@ -181,6 +183,9 @@ Repl :: [].{
 								)
 								$session = saved.session
 								$store_warned = saved.warned
+							} else if changed.listed and same_place(True, $active, $conversation) {
+								# The server answered, so a failed resume on it is over.
+								$ready = True
 							}
 						}
 						Err(Cancelled) => {}
@@ -273,12 +278,7 @@ Repl :: [].{
 				}
 				Unknown(command) => Print.block!(View.unknown_command(command))
 				Message(prompt) => {
-					if $ready
-						and on_endpoint(
-							$active.ports.endpoint.provider.name,
-							$active.model.id,
-							$conversation,
-						) {
+					if same_place($ready, $active, $conversation) {
 						result = ask!($active, $display, $conversation, prompt)
 						$conversation = result.conversation
 						if result.changed {
@@ -374,6 +374,17 @@ on_pair = |provider, url, model, next_provider, next_url, next_model|
 on_endpoint : Str, Str, Session.Conversation -> Bool
 on_endpoint = |provider, model, conversation|
 	conversation.provider == provider and conversation.model == model
+
+## Whether the conversation can be sent as things are: its last resume reached
+## the provider (`ready`) and it is on the active endpoint. When it is not,
+## picking the active provider or model again connects instead of doing nothing.
+same_place : Bool, Session.Active, Session.Conversation -> Bool
+same_place = |ready, active, conversation|
+	is_here(ready, active.ports.endpoint.provider.name, active.model.id, conversation)
+
+is_here : Bool, Str, Str, Session.Conversation -> Bool
+is_here = |ready, provider, model, conversation|
+	ready and on_endpoint(provider, model, conversation)
 
 ## The configured default that matches what is active now.
 default_of : Session.Active, Config.KeyEnv -> Repl.Default
@@ -642,9 +653,10 @@ ask! = |active, display, conversation, prompt| {
 }
 
 ## `/model`: pick, load and switch inside the active provider, keeping the
-## conversation; a conversation resumed on another provider moves here. Returns
-## what to use from now on and whether anything changed.
-switch! = |active, conversation, save, folder| {
+## conversation. When the conversation is not `here` (a failed resume), it moves
+## to the model picked, even the active one. Returns what to use from now on and
+## whether anything changed.
+switch! = |active, conversation, here, save, folder| {
 	unchanged = { active, conversation, changed: False }
 	model =
 		match Picker.pick!(active.ports, Ok(active.model)) {
@@ -662,8 +674,7 @@ switch! = |active, conversation, save, folder| {
 			}
 		}
 
-	elsewhere = !on_endpoint(active.ports.endpoint.provider.name, active.model.id, conversation)
-	if model.id == active.model.id and !elsewhere {
+	if model.id == active.model.id and here {
 		Print.block!(View.already_using(model.name))
 		return unchanged
 	}
@@ -676,13 +687,13 @@ switch! = |active, conversation, save, folder| {
 			(save.model!)(new.model.id) ?? {}
 			Print.text!(window_title_of(new, folder))
 			text =
-				if elsewhere {
+				if here {
+					View.switched(new.model.name)
+				} else {
 					View.provider_switched(
 						Provider.destination(new.ports.endpoint.provider, new.ports.endpoint.url),
 						new.model.name,
 					)
-				} else {
-					View.switched(new.model.name)
 				}
 			Print.line!(text)
 			{ active: new, conversation: Session.following(new, conversation), changed: True }
@@ -722,6 +733,14 @@ expect !on_endpoint("opencode-zen", "qwen3-8b", conversation)
 expect !on_endpoint("llama.cpp", "other", conversation)
 
 expect !on_endpoint("opencode-go", "qwen3-8b", { ..conversation, provider: "opencode-zen" })
+
+# After a failed resume the conversation is not here, even on the active pair, so
+# `/model` and `/provider` connect again.
+expect is_here(True, "llama.cpp", "qwen3-8b", conversation)
+
+expect !is_here(False, "llama.cpp", "qwen3-8b", conversation)
+
+expect !is_here(True, "opencode-zen", "qwen3-8b", conversation)
 
 # `/setup` or `/model` moves the conversation only when the endpoint changed.
 expect on_pair("llama.cpp", "u", "m", "opencode-zen", "u", "m")

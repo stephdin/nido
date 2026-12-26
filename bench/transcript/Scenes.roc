@@ -77,10 +77,14 @@ commands = {
 		[Type("/resume"), Type("")],
 		[Type("/resume"), Type("9"), Type("1")],
 		[Type("/resume 2"), Type("/resume 99")],
-		# a resume that fails, and the ways back from it
+		# a resume that fails, and the ways back from it: the same model, the same
+		# provider, the same setup
 		[ServerFails, Type("/model"), Type("/resume 1"), Type("Are you there?")],
 		[ServerRecovers, Type("/model"), Type("2"), Type("Are you there?")],
-		[Type("/provider"), Type("1"), Type("Are you there?")],
+		[ServerFails, Type("/resume 1"), ServerRecovers],
+		[Type("/provider"), Type("1"), Type("2"), Type("Are you there?")],
+		[ServerFails, Type("/resume 1"), ServerRecovers],
+		[Type("/setup"), Type(""), Type(""), Type(""), Type(""), Type("Are you there?")],
 		[Type("/new"), Type("/context")],
 	]
 		.fold([], |steps, more| steps.concat(more)),
@@ -121,8 +125,13 @@ missing_key = {
 		Type("/resume"),
 		Type("3"),
 		Type("Hello"),
-		Type("/provider"),
-		Type("1"),
+		# /setup keeps llama.cpp, so the conversation stays away
+		Type("/setup"),
+		Type(""),
+		Type(""),
+		Type(""),
+		Type(""),
+		Type("Hello"),
 		Type("/model"),
 		Type("1"),
 		Type("Hello"),

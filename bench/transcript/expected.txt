@@ -445,13 +445,31 @@ This conversation is on llama.cpp · beta. Use /provider or /model to switch.
 ␛[2mPick a model by number, or press Enter to keep beta.␛[0m
 ␛[2mmodel␛[0m ␛[33m›␛[0m 2
 
-␛[2mAlready using beta.␛[0m
+␛]0;nido · llama.cpp · beta — <folder>␇␍␛[2K␛[2mSwitched to llama.cpp · beta. The conversation will now be sent to 127.0.0.1:<port>.␛[0m
 
 ␛[33m›␛[0m Are you there?
 
-This conversation is on llama.cpp · beta. Use /provider or /model to switch.
+␛[33m◌ waiting…␛[0m␍␛[2K␛[33m◌ thinking␛[0m␛[2m for <n>s · 1 token␛[0m␍␛[2K␛[33m◇ thought␛[0m␛[2m for <n>s · 1 token␛[0m
 
-␛[33m›␛[0m /provider
+Hello from the nest.
+
+␛[2m└─ 1.2k in (200 cached) · 20 out · 20.0 tok/s · <n>s · ctx ␛[0m␛[33m█␛[0m␛[2m░░░░░░░░░␛[0m␛[2m 3% of 32.8k␛[0m
+
+␛[33m›␛[0m <the server fails>
+/resume 1
+␛[2J␛[H␛]0;nido · llama.cpp · beta — <folder>␇␍␛[2K␛[1mnido␛[0m␛[2m · ␛[0mllama.cpp · beta
+␛[2m<folder>␛[0m
+
+␛[2mType a message, or /help for commands.␛[0m
+
+Resumed #1 · Hello · 7 messages.
+
+␛[2mConversation resumed · llama.cpp · beta · 127.0.0.1:<port>␛[0m
+
+The server answered 503: out of order
+
+␛[33m›␛[0m <the server recovers>
+/provider
 
 ␛[1mnido␛[0m␛[2m · ␛[0m␛[2mprovider␛[0m
 ␛[2mWhere the conversation is sent. Enter keeps the current value, Ctrl+C cancels.␛[0m
@@ -462,11 +480,71 @@ provider
   3  OpenCode Go
 ␛[2msetup␛[0m ␛[33m›␛[0m 1
 
-␛[2mAlready using llama.cpp.␛[0m
+  1  alpha   ␛[2mloaded␛[0m
+  2  beta    ␛[2mloaded␛[0m
+  3  broken
+␛[2mPick a model by number.␛[0m
+␛[2mmodel␛[0m ␛[33m›␛[0m 2
+
+␍␛[2K␛[2mSwitched to llama.cpp · beta. The conversation will now be sent to 127.0.0.1:<port>.␛[0m
+␛]0;nido · llama.cpp · beta — <folder>␇
+␛[33m›␛[0m Are you there?
+
+␛[33m◌ waiting…␛[0m␍␛[2K␛[33m◌ thinking␛[0m␛[2m for <n>s · 1 token␛[0m␍␛[2K␛[33m◇ thought␛[0m␛[2m for <n>s · 1 token␛[0m
+
+Hello from the nest.
+
+␛[2m└─ 1.2k in (200 cached) · 20 out · 20.0 tok/s · <n>s · ctx ␛[0m␛[33m█␛[0m␛[2m░░░░░░░░░␛[0m␛[2m 3% of 32.8k␛[0m
+
+␛[33m›␛[0m <the server fails>
+/resume 1
+␛[2J␛[H␛]0;nido · llama.cpp · beta — <folder>␇␍␛[2K␛[1mnido␛[0m␛[2m · ␛[0mllama.cpp · beta
+␛[2m<folder>␛[0m
+
+␛[2mType a message, or /help for commands.␛[0m
+
+Resumed #1 · Hello · 9 messages.
+
+␛[2mConversation resumed · llama.cpp · beta · 127.0.0.1:<port>␛[0m
+
+The server answered 503: out of order
+
+␛[33m›␛[0m <the server recovers>
+/setup
+
+␛[1mnido␛[0m␛[2m · ␛[0m␛[2msetup␛[0m
+␛[2mEnter keeps the current value, Ctrl+C cancels.␛[0m
+
+provider
+␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1mllama.cpp␛[0m
+  2  OpenCode Zen
+  3  OpenCode Go
+␛[2msetup␛[0m ␛[33m›␛[0m 
+
+llama.cpp server URL ␛[2m(Enter keeps http://127.0.0.1:<port>/v1)␛[0m
+␛[2msetup␛[0m ␛[33m›␛[0m 
+
+␛[2mchecking 127.0.0.1:<port>…␛[0m␍␛[2K␛[2mConnected to http://127.0.0.1:<port>/v1 · 3 models.␛[0m
+
+statistics
+␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1myes␛[0m  ␛[2ma line after each answer␛[0m
+  2  no
+␛[2msetup␛[0m ␛[33m›␛[0m 
+
+thinking
+  1  full       ␛[2mreasoning streams dimmed␛[0m
+␛[33m▸␛[0m ␛[1m2␛[0m  ␛[1mcollapsed␛[0m  ␛[2mone line shows progress␛[0m
+␛[2msetup␛[0m ␛[33m›␛[0m 
+
+␛[2mSettings saved in nido.conf.␛[0m
 
 ␛[33m›␛[0m Are you there?
 
-This conversation is on llama.cpp · beta. Use /provider or /model to switch.
+␛[33m◌ waiting…␛[0m␍␛[2K␛[33m◌ thinking␛[0m␛[2m for <n>s · 1 token␛[0m␍␛[2K␛[33m◇ thought␛[0m␛[2m for <n>s · 1 token␛[0m
+
+Hello from the nest.
+
+␛[2m└─ 1.2k in (200 cached) · 20 out · 20.0 tok/s · <n>s · ctx ␛[0m␛[33m█␛[0m␛[2m░░░░░░░░░␛[0m␛[2m 3% of 32.8k␛[0m
 
 ␛[33m›␛[0m /new
 ␛[2J␛[H␛]0;nido · llama.cpp · beta — <folder>␇␍␛[2K␛[1mnido␛[0m␛[2m · ␛[0mllama.cpp · beta
@@ -607,8 +685,8 @@ display.thinking = full
 sessions
   4  Hello ␛[2m· 3 messages · just now · beta␛[0m
   3  Hello ␛[2m· 3 messages · just now · beta␛[0m
+  1  Hello ␛[2m· 11 messages · just now · beta␛[0m
   2  Second session ␛[2m· 3 messages · just now · beta␛[0m
-  1  Hello ␛[2m· 5 messages · just now · beta␛[0m
 ␛[2mPick a session by id, or press Enter to keep the current session.␛[0m
 ␛[2msessions␛[0m ␛[33m›␛[0m 3
 ␛[2J␛[H␛]0;nido · OpenCode Go · beta — <folder>␇␍␛[2K␛[1mnido␛[0m␛[2m · ␛[0mOpenCode Go · beta
@@ -626,18 +704,37 @@ OPENCODE_API_KEY is not set. Add it to .env or the environment.
 
 This conversation is on OpenCode Go · beta. Use /provider or /model to switch.
 
-␛[33m›␛[0m /provider
+␛[33m›␛[0m /setup
 
-␛[1mnido␛[0m␛[2m · ␛[0m␛[2mprovider␛[0m
-␛[2mWhere the conversation is sent. Enter keeps the current value, Ctrl+C cancels.␛[0m
+␛[1mnido␛[0m␛[2m · ␛[0m␛[2msetup␛[0m
+␛[2mEnter keeps the current value, Ctrl+C cancels.␛[0m
 
 provider
 ␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1mllama.cpp␛[0m
   2  OpenCode Zen
   3  OpenCode Go
-␛[2msetup␛[0m ␛[33m›␛[0m 1
+␛[2msetup␛[0m ␛[33m›␛[0m 
 
-␛[2mAlready using llama.cpp.␛[0m
+llama.cpp server URL ␛[2m(Enter keeps http://127.0.0.1:<port>/v1)␛[0m
+␛[2msetup␛[0m ␛[33m›␛[0m 
+
+␛[2mchecking 127.0.0.1:<port>…␛[0m␍␛[2K␛[2mConnected to http://127.0.0.1:<port>/v1 · 3 models.␛[0m
+
+statistics
+␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1myes␛[0m  ␛[2ma line after each answer␛[0m
+  2  no
+␛[2msetup␛[0m ␛[33m›␛[0m 
+
+thinking
+␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1mfull     ␛[0m  ␛[2mreasoning streams dimmed␛[0m
+  2  collapsed  ␛[2mone line shows progress␛[0m
+␛[2msetup␛[0m ␛[33m›␛[0m 
+
+␛[2mSettings saved in nido.conf.␛[0m
+
+␛[33m›␛[0m Hello
+
+This conversation is on OpenCode Go · beta. Use /provider or /model to switch.
 
 ␛[33m›␛[0m /model
 

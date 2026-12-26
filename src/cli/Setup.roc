@@ -30,9 +30,11 @@ Setup :: [].{
 		api_key_env : Config.KeyEnv,
 	}
 
-	## What to use after `/setup`.
+	## What to use after `/setup`. `listed`: the server it reached lists the
+	## active model.
 	Changed : {
 		active : Session.Active,
+		listed : Bool,
 		display : Config.Display,
 		env : Env.Map,
 		api_key_env : Config.KeyEnv,
@@ -108,6 +110,7 @@ Setup :: [].{
 		save!(writes.config, answered.settings)
 		Ok({
 			active: next,
+			listed: Models.find(answered.models, next.model.id).is_ok(),
 			display: answered.settings.display,
 			env: saved_env,
 			api_key_env: answered.api_key_env,
@@ -117,10 +120,12 @@ Setup :: [].{
 	## `/provider` in a session: pick a preset, ask for a key the env lacks, then
 	## pick a model there and load it. The configured provider keeps its URL and
 	## key variable; another preset takes its built-in URL and default variable.
-	## Applies and saves only after a model is chosen; `Unchanged` means nothing
-	## changed and the reason was printed.
-	provider! : Session.Active, Save, Env.Map, Provider.Configured => Try(Switched, [Unchanged])
-	provider! = |active, writes, env, configured| {
+	## The active provider is only picked again when the conversation is not `here`
+	## (a failed resume). Applies and saves only after a model is chosen;
+	## `Unchanged` means nothing changed and the reason was printed.
+	provider! :
+		Session.Active, Bool, Save, Env.Map, Provider.Configured => Try(Switched, [Unchanged])
+	provider! = |active, here, writes, env, configured| {
 		Print.newline!()
 		Print.line!(View.provider_title)
 		chosen =
@@ -136,7 +141,7 @@ Setup :: [].{
 					return Err(Unchanged)
 				}
 			}
-		if chosen.name == active.ports.endpoint.provider.name {
+		if chosen.name == active.ports.endpoint.provider.name and here {
 			Print.block!(View.already_using(chosen.label))
 			return Err(Unchanged)
 		}
