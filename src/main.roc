@@ -55,7 +55,6 @@ main! = |_args| {
 		provider: config.provider,
 		client: HttpTransport.client(headers),
 	}
-	save = { config: ConfigFile.save, env: EnvFile.save }
 	ports = {
 		endpoint,
 		client_for: HttpTransport.client,
@@ -66,14 +65,14 @@ main! = |_args| {
 		project: Project.port!(),
 		approve!: Approve.ask!,
 	}
+	opened = TranscriptStore.open!()
+	world = { config: ConfigFile.save, env: EnvFile.save, store: opened.store }
+	ready = { ports, display: config.display, env, api_key_env: config.api_key_env }
 	options = {
 		preferred: config.model,
-		api_key_env: config.api_key_env,
-		env,
-		display: config.display,
 		permissions: config.permissions,
 		fresh: loaded.fresh,
+		store_problem: opened.problem,
 	}
-	opened = TranscriptStore.open!()
-	Repl.run!(ports, save, opened.store, opened.problem, options)
+	Repl.run!(world, ready, options)
 }

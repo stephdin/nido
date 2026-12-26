@@ -1,6 +1,7 @@
 import ./Ansi
 import ../agent/Prompt
 import ../agent/Server
+import ../agent/Session
 import ../agent/Text
 import ../agent/Tool
 import ../agent/Transcript
@@ -76,6 +77,13 @@ View :: [].{
 	} -> Str
 	window_title = |{ provider, model, folder }|
 		Ansi.title("nido · ${provider} · ${model} — ${folder}")
+
+	## The window title and the title for what is active now.
+	active_window_title : Session.Active -> Str
+	active_window_title = |active| window_title(title_parts(active))
+
+	active_title : Session.Active -> Str
+	active_title = |active| title(title_parts(active))
 
 	## Provider and model (replacing the status line), the folder, then a hint.
 	title : {
@@ -517,6 +525,11 @@ View :: [].{
 			Unreachable(url) => extra_unreachable(provider, url)
 			_ => error(err)
 		}
+}
+
+title_parts = |{ ports, model }| {
+	provider = ports.endpoint.provider.label
+	{ provider, model: model.name, folder: ports.project.folder }
 }
 
 dot : Str

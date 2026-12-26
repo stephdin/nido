@@ -2,6 +2,7 @@ import pf.Stderr
 import pf.Stdout
 import ./Ansi
 import ./View
+import ../agent/Server
 
 ## Text out: the only writes to stdout and stderr in `cli/`. A write that
 ## fails is dropped; no command could do anything about it.
@@ -30,6 +31,10 @@ Print :: [].{
 	## An error on the line the cursor is on, where a status line stood.
 	error_line! : Str => {}
 	error_line! = |text| Stderr.line!(text) ?? {}
+
+	## The status line for one step of waiting for the server or a model.
+	wait! : Server.WaitEvent => {}
+	wait! = |event| text!(View.wait_event(event))
 
 	## Clears the screen.
 	clear! : () => {}

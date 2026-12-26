@@ -2,7 +2,7 @@ import ./Input
 import ./Picker
 import ./Print
 import ./Read
-import ./Start
+import ./State
 import ./View
 import ../agent/Server
 import ../agent/Session
@@ -16,13 +16,9 @@ import ../llm/Provider
 ## the display. Nothing is saved until every question is answered.
 Setup :: [].{
 
-	## Where setup's answers are saved: `nido.conf` and `.env`.
-	Save : {
-		config : Config.Save,
-		env : Env.Save,
-	}
-
-	## The ports for the provider set up, how answers show, and the loaded env.
+	## What start-up works with, and setup can change: the ports for the
+	## configured provider, how answers show, the loaded env and the key variable
+	## override.
 	Ready : {
 		ports : Session.Ports,
 		display : Config.Display,
@@ -30,37 +26,9 @@ Setup :: [].{
 		api_key_env : Config.KeyEnv,
 	}
 
-	## What to use after `/setup`. `listed`: the server it reached lists the
-	## active model.
-	Changed : {
-		active : Session.Active,
-		listed : Bool,
-		display : Config.Display,
-		env : Env.Map,
-		api_key_env : Config.KeyEnv,
-	}
-
-	## `/setup`'s inputs: the session, where answers save, the loaded env, the
-	## display to default from and the configured default.
-	ChangeInput : {
-		active : Session.Active,
-		writes : Save,
-		env : Env.Map,
-		display : Config.Display,
-		configured : Provider.Configured,
-	}
-
-	## What to use after `/provider`: the endpoint and model picked, the env with
-	## any newly entered key saved, and the key variable override to keep.
-	Switched : {
-		active : Session.Active,
-		env : Env.Map,
-		api_key_env : Config.KeyEnv,
-	}
-
 	## On first start, then writes `nido.conf` and `.env`. `Quit` is Ctrl+C or Ctrl+D.
-	first! : Session.Ports, Save, Env.Map, Config.KeyEnv, Config.Display => Try(Ready, [Quit])
-	first! = |ports, writes, env, api_key_env, display| {
+	first! : State.World, Ready => Try(Ready, [Quit])
+	first! = |world, { ports, display, env, api_key_env }| {
 		Print.line!(View.setup_title)
 		configured = {
 			profile: ports.endpoint.provider,
@@ -72,8 +40,8 @@ Setup :: [].{
 				Ok(a) => a
 				Err(Cancelled) => return Err(Quit)
 			}
-		saved_env = save_key!(writes.env, answered.pending_key, answered.env)
-		save!(writes.config, answered.settings)
+		saved_env = save_key!(world.env, answered.pending_key, answered.env)
+		save!(world.config, answered.settings)
 		# The model picker follows below; picking clears the screen.
 		Ok({
 			ports: answered.ports,
@@ -85,47 +53,58 @@ Setup :: [].{
 
 	## `/setup` in a session. On a new provider or server the current model stays
 	## if it is listed there; else the user picks one. Messages are printed here.
-	change! : ChangeInput => Try(Changed, [Cancelled])
-	change! = |{ active, writes, env, display, configured }| {
+	change! : State.World, State.State => State.State
+	change! = |world, state| {
+		active = state.active
 		Print.newline!()
 		Print.line!(View.setup_title)
 		answered =
-			match ask!(active.ports, configured, display, env) {
+			match ask!(active.ports, state.default.configured, state.display, state.env) {
 				Ok(a) => a
-				Err(Cancelled) => return cancelled!()
+				Err(Cancelled) => return cancelled!(state)
 			}
-		provider_changed = answered.settings.provider.name != active.ports.endpoint.provider.name
-		url_changed = answered.settings.url != active.ports.endpoint.url
+		settings = answered.settings
+		stays = State.talks_to(active.ports.endpoint, settings.provider, settings.url)
 		next =
-			if !provider_changed and !url_changed {
+			if stays {
 				active
 			} else {
+				provider_changed = settings.provider.name != active.ports.endpoint.provider.name
 				match move!(answered, active, provider_changed) {
 					Ok(moved) => moved
-					Err(Cancelled) => return cancelled!()
+					Err(Cancelled) => return cancelled!(state)
 				}
 			}
-		(writes.config.model!)(next.model.id) ?? {}
-		saved_env = save_key!(writes.env, answered.pending_key, answered.env)
-		save!(writes.config, answered.settings)
-		Ok({
-			active: next,
-			listed: Models.find(answered.models, next.model.id).is_ok(),
-			display: answered.settings.display,
-			env: saved_env,
-			api_key_env: answered.api_key_env,
-		})
+		(world.config.model!)(next.model.id) ?? {}
+		saved_env = save_key!(world.env, answered.pending_key, answered.env)
+		save!(world.config, settings)
+		if !stays {
+			Print.text!(View.active_window_title(next))
+		}
+
+		changed = State.set_up(
+			state,
+			{
+				active: next,
+				listed: Models.find(answered.models, next.model.id).is_ok(),
+				display: settings.display,
+				env: saved_env,
+				api_key_env: answered.api_key_env,
+			},
+		)
+		State.save!(world, state, changed)
 	}
 
 	## `/provider` in a session: pick a preset, ask for a key the env lacks, then
 	## pick a model there and load it. The configured provider keeps its URL and
 	## key variable; another preset takes its built-in URL and default variable.
-	## The active provider is only picked again when the conversation is not `here`
-	## (a failed resume). Applies and saves only after a model is chosen;
-	## `Unchanged` means nothing changed and the reason was printed.
-	provider! :
-		Session.Active, Bool, Save, Env.Map, Provider.Configured => Try(Switched, [Unchanged])
-	provider! = |active, here, writes, env, configured| {
+	## The active provider is only picked again when the conversation is `Away`
+	## (a failed resume). Applies and saves only after a model is chosen; else
+	## the state stays and the reason was printed.
+	provider! : State.World, State.State => State.State
+	provider! = |world, state| {
+		active = state.active
+		configured = state.default.configured
 		Print.newline!()
 		Print.line!(View.provider_title)
 		chosen =
@@ -138,15 +117,15 @@ Setup :: [].{
 				Err(Cancelled) => {
 					Print.newline!()
 					Print.block!(View.provider_unchanged)
-					return Err(Unchanged)
+					return state
 				}
 			}
-		if chosen.name == active.ports.endpoint.provider.name and here {
+		if chosen.name == active.ports.endpoint.provider.name and state.open.place == Here {
 			Print.block!(View.already_using(chosen.label))
-			return Err(Unchanged)
+			return state
 		}
 		override = Provider.override_for(configured, chosen)
-		var $vars = env
+		var $vars = state.env
 		var $pending = Err(None)
 		match Provider.key_needed(chosen, override, $vars) {
 			Needed(name) => {
@@ -156,7 +135,7 @@ Setup :: [].{
 						Err(Cancelled) => {
 							Print.newline!()
 							Print.block!(View.provider_unchanged)
-							return Err(Unchanged)
+							return state
 						}
 					}
 				$vars = Env.put($vars, name, key)
@@ -169,7 +148,7 @@ Setup :: [].{
 				Ok(found) => found
 				Err(MissingKey(name)) => {
 					Print.block!(View.error(MissingKey(name)))
-					return Err(Unchanged)
+					return state
 				}
 			}
 		{ ports, models } =
@@ -177,25 +156,25 @@ Setup :: [].{
 				Ok(reached) => reached
 				Err(err) => {
 					Print.error!(View.error_for(chosen, err))
-					return Err(Unchanged)
+					return state
 				}
 			}
 		model =
 			match Picker.pick!(ports.endpoint, models, Err(None)) {
 				Ok(m) => m
-				Err(Failed) => return Err(Unchanged)
+				Err(Failed) => return state
 				Err(Cancelled) | Err(Quit) => {
 					Print.newline!()
 					Print.block!(View.provider_unchanged)
-					return Err(Unchanged)
+					return state
 				}
 			}
 		# A blank line; the loading line and the result go below it.
 		Print.newline!()
-		match Server.select!(ports, model, Start.on_wait!) {
+		match Server.select!(ports, model, Print.wait!) {
 			Ok(selected) => {
 				saved =
-					(writes.config.provider!)({
+					(world.config.provider!)({
 						provider: chosen.name,
 						url: target.url,
 						model: selected.model.id,
@@ -206,48 +185,54 @@ Setup :: [].{
 						Print.error!(View.error(SaveFailed(msg)))
 					}
 				}
-				saved_env = save_key!(writes.env, $pending, $vars)
+				saved_env = save_key!(world.env, $pending, $vars)
 				Print.line!(
 					View.provider_switched(
 						Provider.destination(chosen, target.url),
 						selected.model.name,
 					),
 				)
-				Ok({ active: selected, env: saved_env, api_key_env: override })
+				Print.text!(View.active_window_title(selected))
+
+				moved = State.moved(
+					state,
+					{ active: selected, env: saved_env, api_key_env: override },
+				)
+				State.save!(world, state, moved)
 			}
 			Err(Interrupted) => {
 				Print.line!(View.still_using(active.model.name))
-				Err(Unchanged)
+				state
 			}
 			Err(err) => {
 				Print.clear_line!()
 				Print.error_line!(View.error_for(chosen, err))
-				Err(Unchanged)
+				state
 			}
 		}
 	}
 
 	## `/tools`: the permission of each tool in turn, then saved. They apply
 	## even if saving fails. Messages are printed here.
-	tools! : Config.Save, Session.Permissions => Try(Session.Permissions, [Cancelled])
-	tools! = |save, current| {
+	tools! : State.World, State.State => State.State
+	tools! = |world, state| {
 		Print.newline!()
 		Print.line!(View.tools_title)
 		answered =
-			match ask_permissions!(current) {
+			match ask_permissions!(state.open.conversation.permissions) {
 				Ok(p) => p
 				Err(Cancelled) => {
 					# Ctrl+C or Ctrl+D leave the cursor after the prompt.
 					Print.newline!()
 					Print.block!(View.tools_unchanged)
-					return Err(Cancelled)
+					return state
 				}
 			}
-		match (save.permissions!)(answered) {
+		match (world.config.permissions!)(answered) {
 			Ok({}) => Print.block!(View.tools_saved)
 			Err(SaveFailed(msg)) => Print.error!(View.error(SaveFailed(msg)))
 		}
-		Ok(answered)
+		State.save!(world, state, State.permitted(state, answered))
 	}
 }
 
@@ -435,7 +420,7 @@ move! = |answered, active, provider_changed| {
 		}
 	# A blank line; the loading line and the result go below it.
 	Print.newline!()
-	match Server.select!(answered.ports, model, Start.on_wait!) {
+	match Server.select!(answered.ports, model, Print.wait!) {
 		Ok(moved) => {
 			text =
 				if provider_changed {
@@ -469,8 +454,8 @@ save! = |save, settings|
 	}
 
 ## Ctrl+C leaves the cursor after a prompt or a status line.
-cancelled! = || {
+cancelled! = |state| {
 	Print.newline!()
 	Print.block!(View.settings_unchanged)
-	Err(Cancelled)
+	state
 }

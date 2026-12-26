@@ -73,7 +73,8 @@ src/
     Env.roc             .env as a name/value map: parse, lookup, put, set, Save (the port), Error
   cli/                  the terminal interface
     Repl.roc            the `› ` loop and its commands
-    Start.roc           start-up: connect, preferred model or picker, load
+    State.roc           what a run remembers: World, State, Open, Default, and every way they change
+    Start.roc           from launch to the first state: setup if needed, connect, model, title
     Setup.roc           /setup, /provider (and the first start) and /tools
     Picker.roc          the model picker
     Resume.roc          the `/resume` picker
@@ -114,6 +115,10 @@ lint/                   the house rules a machine can check: `task lint`
 - `cli/` talks to the core only through `Session` and `Server` (plus `llm/`
   and `agent/` types for display) and decides nothing: progress comes as
   `Session.AskEvent` and `Server.WaitEvent`.
+- What a run remembers is in one `State`, never in a loose `var` of the loop. A
+  command takes it and returns the next one, or the same when nothing changed.
+  Only the transitions in `State` build a new one, so the values that must agree
+  are tested there.
 - `View`, `ChatView` and `ToolView` are pure, and the only modules that turn
   state and errors into text.
 
@@ -134,6 +139,12 @@ One word per idea, in code, comments and docs.
 | `result` / `note` | text for the model / a few words for the user; together `Done`                 | `tools/*`, `Tools`                         |
 | `Event`           | something shown while it happens                                               | `Session`, `Server`, `Tools`, `llm/Chat`   |
 | `Provider`        | a named server profile: URLs, auth, capabilities, session field                | `llm/Provider`                             |
+| `State`           | everything that can change while nido runs, each fact once                     | `cli/State`                                |
+| `World`           | what a run keeps unchanged: where settings, keys and conversations are saved   | `cli/State`                                |
+| `Open`            | the open conversation, its session number and its place                        | `cli/State`                                |
+| `Here` / `Away`   | the open conversation is on the active endpoint / a resume could not reach its own, so nothing is sent | `cli/State`        |
+| `Active`          | the endpoint and model in use                                                  | `Session`                                  |
+| `Default`         | the provider, URL, key variable and model in `nido.conf`; `/new` goes back to it | `cli/State`                              |
 | `Endpoint`        | where requests go: URL, provider, client                                        | `Llm`                                      |
 | `Env`             | the name/value map loaded from the process and `.env`                          | `config/Env`                               |
 | `session id`      | nido's stable `ses_` id for one conversation, sent as the provider's session field | `Session`                               |
