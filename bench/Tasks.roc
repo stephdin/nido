@@ -39,7 +39,11 @@ Tasks :: [].{
 		{
 			name: "read_file",
 			description: "read a file and answer from it",
-			prompt: "Use read_file to read src/secret.txt. What is the value of magic? Reply with only the value.",
+			prompt: words([
+				"Use read_file to read src/secret.txt.",
+				"What is the value of magic?",
+				"Reply with only the value.",
+			]),
 			files: [{ path: "src/secret.txt", content: "name = nido\nmagic = zebra-42\n" }],
 			checks: [
 				Used({ tool: "read_file", detail: "src/secret.txt" }),
@@ -66,7 +70,10 @@ Tasks :: [].{
 		{
 			name: "grep",
 			description: "literal search across files",
-			prompt: "Use grep to search the project for needle. Reply with only the paths of files that contain it.",
+			prompt: words([
+				"Use grep to search the project for needle.",
+				"Reply with only the paths of files that contain it.",
+			]),
 			files: [
 				{ path: "src/one.txt", content: "alpha\nneedle here\n" },
 				{ path: "src/two.txt", content: "beta\n" },
@@ -81,7 +88,10 @@ Tasks :: [].{
 		{
 			name: "find_path",
 			description: "glob search for files",
-			prompt: "Use find_path with the pattern **/*.txt to find all .txt files. Reply with only their paths.",
+			prompt: words([
+				"Use find_path with the pattern **/*.txt to find all .txt files.",
+				"Reply with only their paths.",
+			]),
 			files: [
 				{ path: "src/a.txt", content: "a\n" },
 				{ path: "src/nested/b.txt", content: "b\n" },
@@ -99,7 +109,11 @@ Tasks :: [].{
 		{
 			name: "write_file",
 			description: "create a new file with approval",
-			prompt: "Use write_file to create notes/hello.txt containing the exact text \"hello from nido\". Reply done.",
+			prompt: words([
+				"Use write_file to create notes/hello.txt containing the exact text \"hello",
+				"from nido\".",
+				"Reply done.",
+			]),
 			files: [{ path: "README.md", content: "fixture\n" }],
 			checks: [
 				Used({ tool: "write_file", detail: "notes/hello.txt" }),
@@ -109,7 +123,11 @@ Tasks :: [].{
 		{
 			name: "edit_file",
 			description: "read first, then approved edit",
-			prompt: "Use read_file on src/greet.txt, then use edit_file to replace Hello with Hi in it. Reply done.",
+			prompt: words([
+				"Use read_file on src/greet.txt,",
+				"then use edit_file to replace Hello with Hi in it.",
+				"Reply done.",
+			]),
 			files: [{ path: "src/greet.txt", content: "Hello, world!\nGoodbye.\n" }],
 			checks: [
 				Used({ tool: "read_file", detail: "src/greet.txt" }),
@@ -120,7 +138,10 @@ Tasks :: [].{
 		{
 			name: "run_command",
 			description: "run a project command with approval",
-			prompt: "Use run_command to run this command: python sum.py. Reply with only its output.",
+			prompt: words([
+				"Use run_command to run this command: python sum.py.",
+				"Reply with only its output.",
+			]),
 			files: [{ path: "sum.py", content: "print(40 + 2)\n" }],
 			checks: [
 				Used({ tool: "run_command", detail: "python sum.py" }),
@@ -159,12 +180,31 @@ Tasks :: [].{
 		{
 			name: "fix_and_test",
 			description: "multi-step read, edit, then run a check",
-			prompt: "The add function in calc.py is wrong: add(2, 3) should return 5, but it returns -1. Use read_file to read calc.py, use edit_file to fix the bug, then use run_command to run python check.py. Reply with PASS if the check passes.",
+			prompt: words([
+				"The add function in calc.py is wrong: add(2, 3) should return 5,",
+				"but it returns -1.",
+				"Use read_file to read calc.py, use edit_file to fix the bug,",
+				"then use run_command to run python check.py.",
+				"Reply with PASS if the check passes.",
+			]),
 			files: [
 				{ path: "calc.py", content: "def add(a, b):\n    return a - b\n" },
 				{
 					path: "check.py",
-					content: "from calc import add\n\nresult = add(2, 3)\nif result != 5:\n    print(f\"FAIL: add(2, 3) = {result}\")\n    raise SystemExit(1)\n\nprint(\"PASS\")\n",
+					content: Str.join_with(
+						[
+							"from calc import add",
+							"",
+							"result = add(2, 3)",
+							"if result != 5:",
+							"    print(f\"FAIL: add(2, 3) = {result}\")",
+							"    raise SystemExit(1)",
+							"",
+							"print(\"PASS\")",
+							"",
+						],
+						"\n",
+					),
 				},
 			],
 			checks: [
@@ -218,6 +258,10 @@ Tasks :: [].{
 		$paths
 	}
 }
+
+## A prompt written over several lines.
+words : List(Str) -> Str
+words = |parts| Str.join_with(parts, " ")
 
 check_paths : Tasks.Check -> List(Str)
 check_paths = |check|

@@ -70,6 +70,7 @@ a prompt. File checks run against the fixture workspace before it is deleted.
 - `bench/Runner.roc` — temporary project, `Cmd` pipes, marker loop, file states
 - `bench/Parse.roc` — marker search, terminal cleanup, tool lines, answer, usage
 - `bench/Check.roc` — evaluates each task's checks and formats errors
+- `bench/Report.roc` — what is printed about each task and the whole suite
 - `bench/Tasks.roc` — the 11 tasks, fixtures, prompts and checks
 - `bench/Args.roc` — command-line parsing
 - `bench/Models.roc` — finds the loaded model on the server

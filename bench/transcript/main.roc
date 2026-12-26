@@ -210,7 +210,8 @@ until! = |stage, server, goal, moment| {
 				if goal == End {
 					return Ok({ server: $server, text: Str.from_utf8_lossy($bytes) })
 				} else {
-					return Err(Failed("nido ended early: ${moment}.\n${Str.from_utf8_lossy($bytes)}"))
+					output = Str.from_utf8_lossy($bytes)
+					return Err(Failed("nido ended early: ${moment}.\n${output}"))
 				}
 			# Nothing new yet.
 			Err(_) => {}

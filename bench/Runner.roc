@@ -187,28 +187,14 @@ run_turn! = |child, prompt, timeout_ms, approval| {
 			Chunk(bytes) => {
 				$pending = $pending.concat(bytes)
 				match Parse.find_marker($pending) {
-					Ok(found) => {
-						$transcript = $transcript.concat(found.before)
-						$pending = found.after
-						match found.kind {
-							Prompt => {
-								return {
-									transcript_bytes: $transcript,
-									actions: $actions,
-									timed_out: False,
-									error: Err(None),
-								}
-							}
+					Ok({ kind, before, after }) => {
+						$transcript = $transcript.concat(before)
+						$pending = after
+						match kind {
+							Prompt => return turn($transcript, $actions, Done)
 							Approve => {
 								$transcript = $transcript.concat("allow? ".to_utf8())
-								preview = Parse.clean(found.before)
-								approved = approval != "n"
-								match Parse.parse_preview_action(preview, approved) {
-									Ok(action) if approved => {
-										$actions = $actions.append(action)
-									}
-									_ => {}
-								}
+								$actions = $actions.concat(approved(before, approval))
 								write_line!(child, approval)
 							}
 							Why => {
@@ -221,23 +207,36 @@ run_turn! = |child, prompt, timeout_ms, approval| {
 				}
 			}
 			Quiet => {}
-			Ended(message) => {
-				return {
-					transcript_bytes: $transcript.concat($pending),
-					actions: $actions,
-					timed_out: False,
-					error: Ok(message),
-				}
-			}
+			Ended(message) =>
+				return turn($transcript.concat($pending), $actions, Died(message))
 		}
 		if Monotonic.elapsed!(started).to_millis() >= timeout_ms {
-			return {
-				transcript_bytes: $transcript.concat($pending),
-				actions: $actions,
-				timed_out: True,
-				error: Ok("turn timed out after ${seconds_text(timeout_ms)}"),
-			}
+			return turn($transcript.concat($pending), $actions, TimedOut(timeout_ms))
 		}
+	}
+}
+
+## A turn that is over, and how it ended.
+turn : List(U8), List(Parse.Action), [Done, Died(Str), TimedOut(U64)] -> Turn
+turn = |transcript_bytes, actions, ending|
+	match ending {
+		Done => { transcript_bytes, actions, timed_out: False, error: Err(None) }
+		Died(message) => { transcript_bytes, actions, timed_out: False, error: Ok(message) }
+		TimedOut(limit_ms) => {
+			error = Ok("turn timed out after ${seconds_text(limit_ms)}")
+			{ transcript_bytes, actions, timed_out: True, error }
+		}
+	}
+
+## The action previewed above `allow?`, if the answer lets it run.
+approved : List(U8), Str -> List(Parse.Action)
+approved = |preview, approval| {
+	if approval == "n" {
+		return []
+	}
+	match Parse.parse_preview_action(Parse.clean(preview), True) {
+		Ok(action) => [action]
+		Err(_) => []
 	}
 }
 

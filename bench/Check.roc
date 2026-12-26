@@ -65,93 +65,60 @@ check_error : Tasks.Check, Check.Run -> Try({}, Str)
 check_error = |check, run|
 	match check {
 		Used({ tool, detail }) =>
-			if used(run.actions, tool, detail) {
-				Ok({})
-			} else {
-				Err("did not run or get approval for ${tool} on ${detail}")
-			}
+			verify(
+				used(run.actions, tool, detail),
+				"did not run or get approval for ${tool} on ${detail}",
+			)
 		AnyUsed(options) => {
-			found =
-				options.keep_if(
-					|option| used(run.actions, option.tool, option.detail),
-				)
-			if found.is_empty() {
-				choices = options.map(|o| "${o.tool} on ${o.detail}")
-				Err("did not use any of: ${Str.join_with(choices, ", ")}")
-			} else {
-				Ok({})
-			}
+			choices = options.map(|o| "${o.tool} on ${o.detail}")
+			verify(
+				options.any(|o| used(run.actions, o.tool, o.detail)),
+				"did not use any of: ${Str.join_with(choices, ", ")}",
+			)
 		}
-		NoTools =>
-			if run.actions.is_empty() {
-				Ok({})
-			} else {
-				names = run.actions.map(|action| action.tool)
-				Err("used tools unexpectedly: ${Str.join_with(names, ", ")}")
-			}
-		File({ path, content }) =>
-			match state_of(run.files, path) {
-				Err(Missing) => Err("${path} is missing")
-				Ok(actual) =>
-					if actual == content {
-						Ok({})
-					} else {
-						Err(
-							"${path} has wrong content: ${Str.inspect(actual)}, expected ${Str.inspect(content)}",
-						)
-					}
-			}
-		FileTrimmed({ path, content }) =>
-			match state_of(run.files, path) {
-				Err(Missing) => Err("${path} is missing")
-				Ok(actual) =>
-					if actual.trim_end() == content {
-						Ok({})
-					} else {
-						Err(
-							"${path} has wrong content: ${Str.inspect(actual)}, expected ${Str.inspect(content)}",
-						)
-					}
-			}
-		FileContains({ path, text }) =>
-			match state_of(run.files, path) {
-				Err(Missing) => Err("${path} is missing")
-				Ok(actual) =>
-					if actual.contains(text) {
-						Ok({})
-					} else {
-						Err("${path} does not contain ${Str.inspect(text)}")
-					}
-			}
-		Present(path) =>
-			match state_of(run.files, path) {
-				Ok(_) => Ok({})
-				Err(Missing) => Err("${path} is missing")
-			}
-		Missing(path) =>
-			match state_of(run.files, path) {
-				Ok(_) => Err("${path} still exists")
-				Err(Missing) => Ok({})
-			}
-		AnswerHas(needle) =>
-			if run.answer.contains(needle) {
-				Ok({})
-			} else {
-				Err("answer did not contain ${needle} (answer=${Str.inspect(run.answer)})")
-			}
-		AnswerHasIgnoreCase(needle) =>
-			if run.answer.with_ascii_lowercased().contains(needle.with_ascii_lowercased()) {
-				Ok({})
-			} else {
-				Err("answer did not contain ${needle} (answer=${Str.inspect(run.answer)})")
-			}
+		NoTools => {
+			names = run.actions.map(|action| action.tool)
+			verify(names.is_empty(), "used tools unexpectedly: ${Str.join_with(names, ", ")}")
+		}
+		File({ path, content }) => {
+			actual = content_of(run, path)?
+			verify(actual == content, wrong_content(path, actual, content))
+		}
+		FileTrimmed({ path, content }) => {
+			actual = content_of(run, path)?
+			verify(actual.trim_end() == content, wrong_content(path, actual, content))
+		}
+		FileContains({ path, text }) => {
+			actual = content_of(run, path)?
+			verify(actual.contains(text), "${path} does not contain ${Str.inspect(text)}")
+		}
+		Present(path) => content_of(run, path).map_ok(|_| {})
+		Missing(path) => verify(content_of(run, path).is_err(), "${path} still exists")
+		AnswerHas(needle) => verify(run.answer.contains(needle), no_answer(run, needle))
+		AnswerHasIgnoreCase(needle) => {
+			answer = run.answer.with_ascii_lowercased()
+			verify(answer.contains(needle.with_ascii_lowercased()), no_answer(run, needle))
+		}
 		TranscriptHas(needle) =>
-			if run.transcript.contains(needle) {
-				Ok({})
-			} else {
-				Err("transcript did not contain ${Str.inspect(needle)}")
-			}
+			verify(
+				run.transcript.contains(needle),
+				"transcript did not contain ${Str.inspect(needle)}",
+			)
 	}
+
+verify : Bool, Str -> Try({}, Str)
+verify = |holds, error| if (holds) Ok({}) else Err(error)
+
+content_of : Check.Run, Str -> Try(Str, Str)
+content_of = |run, path| state_of(run.files, path).map_err(|_| "${path} is missing")
+
+wrong_content : Str, Str, Str -> Str
+wrong_content = |path, actual, expected|
+	"${path} has wrong content: ${Str.inspect(actual)}, expected ${Str.inspect(expected)}"
+
+no_answer : Check.Run, Str -> Str
+no_answer = |run, needle|
+	"answer did not contain ${needle} (answer=${Str.inspect(run.answer)})"
 
 # Tests
 

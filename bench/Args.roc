@@ -18,125 +18,47 @@ Args :: [].{
 
 	## Parse arguments; an unknown flag or missing/invalid value is `BadArg`.
 	parse : List(Str) -> Try(Options, [BadArg(Str)])
-	parse = |args| {
-		var $options = defaults
-		var $error = Err(BadArg(""))
-		var $ok = True
-		var $i = 0.U64
-		while $i < args.len() and $ok {
-			arg = args.get($i) ?? ""
-			if arg == "--list" {
-				$options = { ..$options, list: True }
-				$i = $i + 1
-			} else if arg == "--keep" {
-				$options = { ..$options, keep: True }
-				$i = $i + 1
-			} else if arg == "--verbose" {
-				$options = { ..$options, verbose: True }
-				$i = $i + 1
-			} else if arg == "--binary" {
-				match value_at(args, $i) {
-					Ok(value) => {
-						$options = { ..$options, binary: value }
-						$i = $i + 2
-					}
-					Err(Missing) => {
-						$error = Err(BadArg("--binary needs a path"))
-						$ok = False
-					}
-				}
-			} else if arg == "--url" {
-				match value_at(args, $i) {
-					Ok(value) => {
-						$options = { ..$options, url: value }
-						$i = $i + 2
-					}
-					Err(Missing) => {
-						$error = Err(BadArg("--url needs a value"))
-						$ok = False
-					}
-				}
-			} else if arg == "--model" {
-				match value_at(args, $i) {
-					Ok(value) => {
-						$options = { ..$options, model: value }
-						$i = $i + 2
-					}
-					Err(Missing) => {
-						$error = Err(BadArg("--model needs an id"))
-						$ok = False
-					}
-				}
-			} else if arg == "--only" {
-				match value_at(args, $i) {
-					Ok(value) => {
-						$options = { ..$options, only: csv(value) }
-						$i = $i + 2
-					}
-					Err(Missing) => {
-						$error = Err(BadArg("--only needs task names"))
-						$ok = False
-					}
-				}
-			} else if arg == "--timeout" {
-				match value_at(args, $i) {
-					Ok(value) =>
-						match U64.from_str(value) {
-							Ok(seconds) if seconds > 0 => {
-								$options = { ..$options, timeout_s: seconds }
-								$i = $i + 2
-							}
-							_ => {
-								$error = Err(BadArg("--timeout needs whole seconds"))
-								$ok = False
-							}
-						}
-					Err(Missing) => {
-						$error = Err(BadArg("--timeout needs whole seconds"))
-						$ok = False
-					}
-				}
-			} else if arg == "--startup-timeout" {
-				match value_at(args, $i) {
-					Ok(value) =>
-						match U64.from_str(value) {
-							Ok(seconds) if seconds > 0 => {
-								$options = { ..$options, startup_s: seconds }
-								$i = $i + 2
-							}
-							_ => {
-								$error = Err(BadArg("--startup-timeout needs whole seconds"))
-								$ok = False
-							}
-						}
-					Err(Missing) => {
-						$error = Err(BadArg("--startup-timeout needs whole seconds"))
-						$ok = False
-					}
-				}
-			} else if arg == "--approval" {
-				match value_at(args, $i) {
-					Ok(value) if value == "y" or value == "a" or value == "n" => {
-						$options = { ..$options, approval: value }
-						$i = $i + 2
-					}
-					_ => {
-						$error = Err(BadArg("--approval must be y, a or n"))
-						$ok = False
-					}
-				}
-			} else {
-				$error = Err(BadArg(arg))
-				$ok = False
-			}
-		}
-		if $ok {
-			Ok($options)
-		} else {
-			$error
-		}
-	}
+	parse = |args| parse_from(defaults, args)
 }
+
+parse_from : Args.Options, List(Str) -> Try(Args.Options, [BadArg(Str)])
+parse_from = |options, args|
+	match args {
+		[] => Ok(options)
+		["--list", .. as rest] => parse_from({ ..options, list: True }, rest)
+		["--keep", .. as rest] => parse_from({ ..options, keep: True }, rest)
+		["--verbose", .. as rest] => parse_from({ ..options, verbose: True }, rest)
+		["--binary", binary, .. as rest] => parse_from({ ..options, binary }, rest)
+		["--url", url, .. as rest] => parse_from({ ..options, url }, rest)
+		["--model", model, .. as rest] => parse_from({ ..options, model }, rest)
+		["--only", names, .. as rest] => parse_from({ ..options, only: csv(names) }, rest)
+		["--timeout", value, .. as rest] =>
+			match U64.from_str(value) {
+				Ok(timeout_s) if timeout_s > 0 => parse_from({ ..options, timeout_s }, rest)
+				_ => Err(BadArg(needs("--timeout")))
+			}
+		["--startup-timeout", value, .. as rest] =>
+			match U64.from_str(value) {
+				Ok(startup_s) if startup_s > 0 => parse_from({ ..options, startup_s }, rest)
+				_ => Err(BadArg(needs("--startup-timeout")))
+			}
+		["--approval", approval, .. as rest] if ["y", "a", "n"].contains(approval) =>
+			parse_from({ ..options, approval }, rest)
+		[arg, ..] => Err(BadArg(needs(arg)))
+	}
+
+## What a flag with a missing or invalid value needs; an unknown one stays as it is.
+needs : Str -> Str
+needs = |arg|
+	match arg {
+		"--binary" => "--binary needs a path"
+		"--url" => "--url needs a value"
+		"--model" => "--model needs an id"
+		"--only" => "--only needs task names"
+		"--timeout" | "--startup-timeout" => "${arg} needs whole seconds"
+		"--approval" => "--approval must be y, a or n"
+		_ => arg
+	}
 
 defaults : Args.Options
 defaults = {
@@ -151,14 +73,6 @@ defaults = {
 	verbose: False,
 	list: False,
 }
-
-value_at : List(Str), U64 -> Try(Str, [Missing])
-value_at = |args, index|
-	if index + 1 < args.len() {
-		Ok(args.get(index + 1) ?? "")
-	} else {
-		Err(Missing)
-	}
 
 csv : Str -> List(Str)
 csv = |text|
@@ -179,10 +93,10 @@ expect Args.parse(["--timeout", "30", "--approval", "a"]) == Ok({ ..defaults, ti
 expect Args.parse(["--model", "m", "--url", "http://x/v1", "--keep", "--verbose"])
 	== Ok({ ..defaults, model: "m", url: "http://x/v1", keep: True, verbose: True })
 
-expect Args.parse(["--timeout", "0"]).is_err()
+expect Args.parse(["--timeout", "0"]) == Err(BadArg("--timeout needs whole seconds"))
 
-expect Args.parse(["--approval", "x"]).is_err()
+expect Args.parse(["--approval", "x"]) == Err(BadArg("--approval must be y, a or n"))
 
-expect Args.parse(["--only"]).is_err()
+expect Args.parse(["--only"]) == Err(BadArg("--only needs task names"))
 
 expect Args.parse(["nope"]) == Err(BadArg("nope"))
