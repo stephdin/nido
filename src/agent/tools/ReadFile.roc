@@ -25,29 +25,23 @@ ReadFile :: [].{
 		verb: "read",
 		doing: "reading",
 		default: Allow,
-		definition: Json.to_str({
-			type: "function",
-			function: {
-				name,
-				description: Tool.sentences([
-					"Read a text file from the project.",
-					"Use a path relative to the project root, like src/main.roc.",
-					"start_line and end_line select lines, 1-based and inclusive.",
-					"Output is unnumbered, at most 300 lines per call; continue with start_line.",
-					"A line over 2000 characters ends with ... (line truncated to 2000 chars).",
-					"That marker is not file text; use run_command for the full line.",
-				]),
-				parameters: {
-					type: "object",
-					properties: {
-						path: Tool.file_path,
-						start_line: Tool.integer("First line to read, 1-based. Defaults to 1."),
-						end_line: Tool.integer("Last line to read, inclusive. Defaults to end."),
-					},
-					required: ["path"],
-				},
+		definition: Tool.define(
+			name,
+			[
+				"Read a text file from the project.",
+				"Use a path relative to the project root, like src/main.roc.",
+				"start_line and end_line select lines, 1-based and inclusive.",
+				"Output is unnumbered, at most 300 lines per call; continue with start_line.",
+				"A line over 2000 characters ends with ... (line truncated to 2000 chars).",
+				"That marker is not file text; use run_command for the full line.",
+			],
+			{
+				path: Tool.file_path,
+				start_line: Tool.integer("First line to read, 1-based. Defaults to 1."),
+				end_line: Tool.integer("Last line to read, inclusive. Defaults to end."),
 			},
-		}),
+			["path"],
+		),
 	}
 
 	## The file and line range to read, or the message for the model.

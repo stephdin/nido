@@ -17,28 +17,12 @@ Server :: [].{
 		models : List(Models.Model),
 	}
 
-	## Why `connect!` failed: like `Llm.ListErr`, but only `waits` providers retry.
-	ConnectErr : [
-		Unreachable(Str),
-		TransportErr(Str),
-		BadStatus(U16, Str),
-		InvalidJson(Str),
-		Interrupted,
-	]
-
 	## Why `select!` failed: like `Llm.ListErr`, or the model didn't load.
-	SelectErr : [
-		LoadFailed(Str),
-		Unreachable(Str),
-		TransportErr(Str),
-		BadStatus(U16, Str),
-		InvalidJson(Str),
-		Interrupted,
-	]
+	SelectErr : Llm.Failure([InvalidJson(Str), LoadFailed(Str)])
 
 	## The server's models. While no server answers, check every second until
-	## one does or Ctrl+C.
-	connect! : Session.Ports, (WaitEvent => {}) => Try(List(Models.Model), ConnectErr)
+	## one does or Ctrl+C; `Unreachable` only comes from providers that don't wait.
+	connect! : Session.Ports, (WaitEvent => {}) => Try(List(Models.Model), Llm.ListErr)
 	connect! = |ports, on_event!| {
 		var $down_since = Err(Up)
 		while True {

@@ -140,23 +140,7 @@ Tools :: [].{
 			}
 			"delete_path" => {
 				checked = DeletePath.parse(call.arguments)?
-				target =
-					match (files.list_dir!)(checked.path) {
-						Ok(entries) =>
-							DeletePath.folder_target(
-								entries.keep_if(|e| !e.is_dir).len(),
-								entries.keep_if(|e| e.is_dir).len(),
-							)
-						Err(NotADirectory) =>
-							match (files.read_file!)(checked.path) {
-								Ok(text) => DeletePath.file_target(text)
-								Err(NotFound) => DeletePath.missing_target
-								Err(IsADirectory) => DeletePath.missing_target
-								Err(Other(_)) => DeletePath.file_target("")
-							}
-						Err(NotFound) => DeletePath.missing_target
-						Err(Other(message)) => DeletePath.unreadable_target(message)
-					}
+				target = delete_target!(files, checked.path)
 				DeletePath.prepare(checked, target).map_ok(|deletion| DeletePath(deletion))
 			}
 			"move_path" => {
@@ -179,79 +163,38 @@ Tools :: [].{
 		match action {
 			ReadFile(read) => {
 				outcome = (files.read_file!)(read.path)
-				read_path =
-					match outcome {
-						Ok(_) => Ok(read.path)
-						Err(_) => Err(NotRead)
-					}
 				Ok({
-					result: ReadFile.result(read, outcome),
-					note: ReadFile.note(read, outcome),
-					read: read_path,
+					..done(ReadFile.result(read, outcome), ReadFile.note(read, outcome)),
+					read: outcome.map_ok(|_| read.path).map_err(|_| NotRead),
 				})
 			}
 			ListDir(listing) => {
 				outcome = (files.list_dir!)(listing.path)
-				Ok({
-					result: ListDir.result(listing, outcome),
-					note: ListDir.note(outcome),
-					read: Err(NotRead),
-				})
+				Ok(done(ListDir.result(listing, outcome), ListDir.note(outcome)))
 			}
 			Grep(query) => {
-				outcome =
-					match (files.walk!)(query.path) {
-						Err(NotFound) => Err(NotFound)
-						Err(Other(message)) => Err(Other(message))
-						Ok(paths) => {
-							var $state = Grep.start(query)
-							for path in Grep.select(query, paths) {
-								$state = Grep.add($state, path, (files.read_file!)(path))
-							}
-							Ok($state)
-						}
-					}
-				Ok({
-					result: Grep.result(query, outcome),
-					note: Grep.note(query, outcome),
-					read: Err(NotRead),
-				})
+				outcome = search!(files, query)
+				Ok(done(Grep.result(query, outcome), Grep.note(query, outcome)))
 			}
 			FindPath(query) => {
 				outcome = (files.walk!)(".")
-				Ok({
-					result: FindPath.result(query, outcome),
-					note: FindPath.note(query, outcome),
-					read: Err(NotRead),
-				})
+				Ok(done(FindPath.result(query, outcome), FindPath.note(query, outcome)))
 			}
 			WriteFile(write) => {
 				outcome = (files.write_file!)(write.path, WriteFile.text(write))
-				Ok({
-					result: WriteFile.result(write, outcome),
-					note: WriteFile.note(write, outcome),
-					read: Err(NotRead),
-				})
+				Ok(done(WriteFile.result(write, outcome), WriteFile.note(write, outcome)))
 			}
 			EditFile(edit) => {
 				outcome = (files.write_file!)(edit.path, edit.text)
-				Ok({
-					result: EditFile.result(edit, outcome),
-					note: EditFile.note(edit, outcome),
-					read: Err(NotRead),
-				})
+				Ok(done(EditFile.result(edit, outcome), EditFile.note(edit, outcome)))
 			}
 			DeletePath(deletion) => {
 				outcome = (files.delete!)(deletion.path)
-				result = DeletePath.result(deletion, outcome)
-				note = DeletePath.note(deletion, outcome)
-				Ok({ result, note, read: Err(NotRead) })
+				Ok(done(DeletePath.result(deletion, outcome), DeletePath.note(deletion, outcome)))
 			}
 			MovePath(move) => {
 				outcome = (files.move!)(move.from, move.to)
-				result = MovePath.result(move, outcome)
-				note = MovePath.note(move, outcome)
-				Ok({ result, note, read: Err(NotRead) })
+				Ok(done(MovePath.result(move, outcome), MovePath.note(move, outcome)))
 			}
 			RunCommand(command) => {
 				on_progress! = |progress| on_command!(Progress(progress))
@@ -260,7 +203,7 @@ Tools :: [].{
 				result = RunCommand.result(outcome)
 				match outcome {
 					Err(Stopped(_)) => Err(Stopped(result))
-					_ => Ok({ result, note: "", read: Err(NotRead) })
+					_ => Ok(done(result, ""))
 				}
 			}
 		}
@@ -316,6 +259,39 @@ Tools :: [].{
 		{ tool: call.name, detail }
 	}
 }
+
+## What a delete would remove, looked up before asking.
+delete_target! = |files, path|
+	match (files.list_dir!)(path) {
+		Ok(entries) =>
+			DeletePath.folder_target(
+				entries.keep_if(|e| !e.is_dir).len(),
+				entries.keep_if(|e| e.is_dir).len(),
+			)
+		Err(NotADirectory) =>
+			match (files.read_file!)(path) {
+				Ok(text) => DeletePath.file_target(text)
+				Err(NotFound) => DeletePath.missing_target
+				Err(IsADirectory) => DeletePath.missing_target
+				Err(Other(_)) => DeletePath.file_target("")
+			}
+		Err(NotFound) => DeletePath.missing_target
+		Err(Other(message)) => DeletePath.unreadable_target(message)
+	}
+
+## Every match in the files the query selects.
+search! = |files, query| {
+	paths = (files.walk!)(query.path)?
+	var $state = Grep.start(query)
+	for path in Grep.select(query, paths) {
+		$state = Grep.add($state, path, (files.read_file!)(path))
+	}
+	Ok($state)
+}
+
+## A performed action that read no file; only `read_file` fills in `read`.
+done : Str, Str -> Tools.Done
+done = |result, note| { result, note, read: Err(NotRead) }
 
 ## Refuse a change to a file the model hasn't read in this conversation.
 read_before_change : List(Str), Str -> Try({}, Str)

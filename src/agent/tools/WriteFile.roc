@@ -30,26 +30,20 @@ WriteFile :: [].{
 		verb: "write",
 		doing: "writing",
 		default: Ask,
-		definition: Json.to_str({
-			type: "function",
-			function: {
-				name,
-				description: Tool.sentences([
-					"Create a file, or replace a whole file.",
-					"Give the complete content.",
-					"Use edit_file to change part of a file.",
-					"Use a path relative to the project root, like src/main.roc.",
-				]),
-				parameters: {
-					type: "object",
-					properties: {
-						path: Tool.file_path,
-						content: Tool.string("The complete content of the file."),
-					},
-					required: ["path", "content"],
-				},
+		definition: Tool.define(
+			name,
+			[
+				"Create a file, or replace a whole file.",
+				"Give the complete content.",
+				"Use edit_file to change part of a file.",
+				"Use a path relative to the project root, like src/main.roc.",
+			],
+			{
+				path: Tool.file_path,
+				content: Tool.string("The complete content of the file."),
 			},
-		}),
+			["path", "content"],
+		),
 	}
 
 	## The path and content to write, or the message for the model.

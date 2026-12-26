@@ -257,7 +257,8 @@ page is for the reader.
 ## Adding a tool
 
 A tool is its own module in `agent/tools/` (`tool : Tool.Spec`, `parse`,
-`result`, `note`, all pure) with an entry in `Tools.all`; the config key,
+`result`, `note`, all pure) with an entry in `Tools.all`. `Tool.define` writes
+the JSON definition the model gets. The config key,
 `/tools`, the definitions and the verbs follow from that. Then it gets a case
 in `Tools.Action`, a branch each in `Tools.prepare!`, `Tools.perform!` and
 `Tools.spec` (and in `ToolView` for `doing` and `preview`), and its port

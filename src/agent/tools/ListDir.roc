@@ -27,26 +27,20 @@ ListDir :: [].{
 		verb: "list",
 		doing: "listing",
 		default: Allow,
-		definition: Json.to_str({
-			type: "function",
-			function: {
-				name,
-				description: Tool.sentences([
-					"List the files and folders in a project directory.",
-					"Use . for the project root.",
-					"Folders come first, then files, each alphabetical.",
-					"Listings over 200 entries are paged; use offset to see more.",
-				]),
-				parameters: {
-					type: "object",
-					properties: {
-						path: dir_path,
-						offset: Tool.integer("Entry to start at, 0-based. Defaults to 0."),
-					},
-					required: ["path"],
-				},
+		definition: Tool.define(
+			name,
+			[
+				"List the files and folders in a project directory.",
+				"Use . for the project root.",
+				"Folders come first, then files, each alphabetical.",
+				"Listings over 200 entries are paged; use offset to see more.",
+			],
+			{
+				path: dir_path,
+				offset: Tool.integer("Entry to start at, 0-based. Defaults to 0."),
 			},
-		}),
+			["path"],
+		),
 	}
 
 	## The directory to list (`.` if none is given) and where to start, or the

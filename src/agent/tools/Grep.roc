@@ -38,30 +38,24 @@ Grep :: [].{
 		verb: "search",
 		doing: "searching",
 		default: Allow,
-		definition: Json.to_str({
-			type: "function",
-			function: {
-				name,
-				description: Tool.sentences([
-					"Find literal text in files under a project path.",
-					"Use a path relative to the project root, like . or src.",
-					"pattern is case-sensitive literal text, not a regular expression.",
-					"include is an optional glob over paths, like *.roc or src/**/*.roc.",
-					"One result per matching line: path:line: text.",
-					"At most 50 matches per call; use offset to see more.",
-				]),
-				parameters: {
-					type: "object",
-					properties: {
-						pattern: Tool.string("Exact text to find."),
-						path: Tool.string("File or folder to search. Defaults to ."),
-						include: Tool.string("Optional path glob, like *.roc or src/**/*.roc."),
-						offset: Tool.integer("First match to show, 0-based. Defaults to 0."),
-					},
-					required: ["pattern"],
-				},
+		definition: Tool.define(
+			name,
+			[
+				"Find literal text in files under a project path.",
+				"Use a path relative to the project root, like . or src.",
+				"pattern is case-sensitive literal text, not a regular expression.",
+				"include is an optional glob over paths, like *.roc or src/**/*.roc.",
+				"One result per matching line: path:line: text.",
+				"At most 50 matches per call; use offset to see more.",
+			],
+			{
+				pattern: Tool.string("Exact text to find."),
+				path: Tool.string("File or folder to search. Defaults to ."),
+				include: Tool.string("Optional path glob, like *.roc or src/**/*.roc."),
+				offset: Tool.integer("First match to show, 0-based. Defaults to 0."),
 			},
-		}),
+			["pattern"],
+		),
 	}
 
 	## The search arguments, or the message for the model.

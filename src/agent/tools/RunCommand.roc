@@ -32,21 +32,15 @@ RunCommand :: [].{
 		verb: "run",
 		doing: "running",
 		default: Ask,
-		definition: Json.to_str({
-			type: "function",
-			function: {
-				name,
-				description: Tool.sentences([
-					"Run a shell command in the project folder and get its output and exit code.",
-					"Run commands that finish; don't start servers or watchers.",
-				]),
-				parameters: {
-					type: "object",
-					properties: { command: Tool.string("The command line to run.") },
-					required: ["command"],
-				},
-			},
-		}),
+		definition: Tool.define(
+			name,
+			[
+				"Run a shell command in the project folder and get its output and exit code.",
+				"Run commands that finish; don't start servers or watchers.",
+			],
+			{ command: Tool.string("The command line to run.") },
+			["command"],
+		),
 	}
 
 	## The command to run, or the message for the model.

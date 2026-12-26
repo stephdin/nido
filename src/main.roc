@@ -25,36 +25,15 @@ main! = |_args| {
 	Signal.catch!([Interrupt]) ?? {}
 
 	Print.clear!()
-	loaded = match ConfigFile.load!() {
-		Ok(value) => value
-		Err(err) => {
-			Print.error_line!(ErrorView.error(err))
-			return Err(Exit(1))
-		}
-	}
-
-	config = loaded.settings
-	env =
-		match EnvFile.load!() {
-			Ok(map) => map
-			Err(err) => {
-				Print.error_line!(ErrorView.error(err))
-				return Err(Exit(1))
-			}
-		}
-	headers =
-		match Provider.auth_headers(config.provider, config.api_key_env, env) {
+	loaded =
+		match load!() {
 			Ok(found) => found
-			Err(MissingKey(name)) => {
-				Print.error_line!(ErrorView.error(MissingKey(name)))
+			Err(message) => {
+				Print.error_line!(message)
 				return Err(Exit(1))
 			}
 		}
-	endpoint = {
-		url: config.url,
-		provider: config.provider,
-		client: HttpTransport.client(headers),
-	}
+	{ config, env, endpoint, fresh } = loaded
 	ports = {
 		endpoint,
 		client_for: HttpTransport.client,
@@ -71,8 +50,21 @@ main! = |_args| {
 	options = {
 		preferred: config.model,
 		permissions: config.permissions,
-		fresh: loaded.fresh,
+		fresh,
 		store_problem: opened.problem,
 	}
 	Repl.run!(world, ready, options)
+}
+
+## What `nido.conf` and `.env` say, and the endpoint they lead to. `Err` is the
+## message for the user.
+load! = || {
+	{ settings, fresh } = ConfigFile.load!() ? |err| ErrorView.error(err)
+	env = EnvFile.load!() ? |err| ErrorView.error(err)
+	{ provider, url, api_key_env, .. } = settings
+	headers =
+		Provider.auth_headers(provider, api_key_env, env) ? |MissingKey(name)|
+			ErrorView.error(MissingKey(name))
+	endpoint = { url, provider, client: HttpTransport.client(headers) }
+	Ok({ config: settings, env, endpoint, fresh })
 }

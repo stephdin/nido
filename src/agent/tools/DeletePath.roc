@@ -40,22 +40,16 @@ DeletePath :: [].{
 		verb: "delete",
 		doing: "deleting",
 		default: Ask,
-		definition: Json.to_str({
-			type: "function",
-			function: {
-				name,
-				description: Tool.sentences([
-					"Delete a file, or a folder and everything under it.",
-					"Use a path relative to the project root, like src/old.roc.",
-					"Paths in .git and nido.conf can't be deleted.",
-				]),
-				parameters: {
-					type: "object",
-					properties: { path: Tool.file_path },
-					required: ["path"],
-				},
-			},
-		}),
+		definition: Tool.define(
+			name,
+			[
+				"Delete a file, or a folder and everything under it.",
+				"Use a path relative to the project root, like src/old.roc.",
+				"Paths in .git and nido.conf can't be deleted.",
+			],
+			{ path: Tool.file_path },
+			["path"],
+		),
 	}
 
 	## The path to delete, or the message for the model.

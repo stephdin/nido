@@ -47,28 +47,22 @@ EditFile :: [].{
 		verb: "edit",
 		doing: "editing",
 		default: Ask,
-		definition: Json.to_str({
-			type: "function",
-			function: {
-				name,
-				description: Tool.sentences([
-					"Replace text in a file.",
-					"Copy old_text exactly from read_file, including indentation.",
-					"old_text must occur once.",
-					"Add surrounding lines to make it unique, or set replace_all.",
-				]),
-				parameters: {
-					type: "object",
-					properties: {
-						path: Tool.file_path,
-						old_text: Tool.string("The exact text to replace."),
-						new_text: Tool.string("The text to put in its place."),
-						replace_all: Tool.boolean("Replace every occurrence, not just one."),
-					},
-					required: ["path", "old_text", "new_text"],
-				},
+		definition: Tool.define(
+			name,
+			[
+				"Replace text in a file.",
+				"Copy old_text exactly from read_file, including indentation.",
+				"old_text must occur once.",
+				"Add surrounding lines to make it unique, or set replace_all.",
+			],
+			{
+				path: Tool.file_path,
+				old_text: Tool.string("The exact text to replace."),
+				new_text: Tool.string("The text to put in its place."),
+				replace_all: Tool.boolean("Replace every occurrence, not just one."),
 			},
-		}),
+			["path", "old_text", "new_text"],
+		),
 	}
 
 	## The checked arguments, or the message for the model.

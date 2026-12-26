@@ -32,17 +32,21 @@ Llm :: [].{
 		Broken(Chat.Reply, [Failed(Str), InvalidJson(Str), BadUtf8, ServerErr(Str)]),
 	]
 
-	## Why `list_models!` failed. `Unreachable` carries the base URL.
-	ListErr : [
+	## What can go wrong with any plain request; each call adds its own.
+	## `Unreachable` carries the base URL.
+	Failure(others) : [
 		Unreachable(Str),
 		TransportErr(Str),
 		BadStatus(U16, Str),
-		InvalidJson(Str),
 		Interrupted,
+		..others,
 	]
 
+	## Why `list_models!` failed.
+	ListErr : Failure([InvalidJson(Str)])
+
 	## Why `load_model!` failed.
-	LoadErr : [Unreachable(Str), TransportErr(Str), BadStatus(U16, Str), Interrupted]
+	LoadErr : Failure([])
 
 	## What `stream!` calls for each event: with a state, the reply so far and the
 	## event before it is added; it returns the next state.
@@ -54,77 +58,34 @@ Llm :: [].{
 		chunks =
 			match (endpoint.client.stream!)(Chat.request(endpoint.provider, endpoint.url, input)) {
 				Ok(Streaming(body)) => body
-				Ok(Rejected({ status, body })) => {
-					return Err(BadStatus(status, body))
-				}
-				Err(Failed(msg)) => {
-					return Err(TransportErr(msg))
-				}
-				Err(Interrupted) => {
-					return Ok({ reply: Chat.empty, timings: Err(NoTimings), interrupted: True })
-				}
+				Ok(Rejected({ status, body })) => return Err(BadStatus(status, body))
+				Err(Failed(msg)) => return Err(TransportErr(msg))
+				Err(Interrupted) => return Ok(interrupted(start(state)))
 			}
 
 		var $rest = []
-		var $state = state
-		var $reply = Chat.empty
-		var $timings = Err(NoTimings)
+		var $now = start(state)
 		for! item in chunks {
 			bytes =
 				match item {
 					Ok(b) => b
-					Err(Interrupted) => {
-						return Ok({ reply: $reply, timings: $timings, interrupted: True })
-					}
-					Err(Failed(msg)) => {
-						return Err(Broken($reply, Failed(msg)))
-					}
+					Err(Interrupted) => return Ok(interrupted($now))
+					Err(Failed(msg)) => return Err(Broken($now.reply, Failed(msg)))
 				}
-			fed =
-				match Sse.feed($rest, bytes) {
-					Ok(f) => f
-					Err(err) => {
-						return Err(Broken($reply, err))
-					}
-				}
+			fed = Sse.feed($rest, bytes) ? |err| Broken($now.reply, err)
 			$rest = fed.rest
-
 			for event in fed.events {
-				parsed =
-					match Chat.parse_event(event) {
-						Ok(e) => e
-						Err(err) => {
-							return Err(Broken($reply, err))
-						}
-					}
-				$state = on_event!($state, $reply, parsed)
-				$reply = Chat.apply($reply, parsed.delta)
-				if parsed.timings.is_ok() {
-					$timings = parsed.timings
-				}
+				$now = step!($now, event, on_event!)?
 			}
 		}
 
 		# A stream may end without a final blank line or newline.
-		last =
-			match Sse.finish($rest) {
-				Ok(events) => events
-				Err(err) => return Err(Broken($reply, err))
-			}
+		last = Sse.finish($rest) ? |err| Broken($now.reply, err)
 		for event in last {
-			parsed =
-				match Chat.parse_event(event) {
-					Ok(e) => e
-					Err(err) => return Err(Broken($reply, err))
-				}
-			$state = on_event!($state, $reply, parsed)
-			$reply = Chat.apply($reply, parsed.delta)
-			if parsed.timings.is_ok() {
-				$timings = parsed.timings
-			}
+			$now = step!($now, event, on_event!)?
 		}
 
-		Ok({ reply: $reply, timings: $timings, interrupted: False })
+		Ok({ reply: $now.reply, timings: $now.timings, interrupted: False })
 	}
 
 	## Ask the server to load a model. It answers at once; see `Models.parse_load_response`.
@@ -141,6 +102,31 @@ Llm :: [].{
 		models = Models.parse_response(response)?
 		Ok(models)
 	}
+}
+
+## A stream so far: the caller's state, the reply and the latest timings.
+Progress(state) : {
+	state : state,
+	reply : Chat.Reply,
+	timings : Try(Chat.Timings, [NoTimings]),
+}
+
+start : state -> Progress(state)
+start = |state| { state, reply: Chat.empty, timings: Err(NoTimings) }
+
+## What a stream cut off by Ctrl+C leaves.
+interrupted : Progress(state) -> Llm.Completed
+interrupted = |{ reply, timings, .. }| { reply, timings, interrupted: True }
+
+## One event: the caller sees it with the reply before it, then it is added.
+step! : Progress(state), Str, Llm.OnEvent(state) => Try(Progress(state), Llm.StreamErr)
+step! = |{ state, reply, timings }, event, on_event!| {
+	parsed = Chat.parse_event(event) ? |err| Broken(reply, err)
+	Ok({
+		state: on_event!(state, reply, parsed),
+		reply: Chat.apply(reply, parsed.delta),
+		timings: if (parsed.timings.is_ok()) parsed.timings else timings,
+	})
 }
 
 ## `send!` with the errors as `Llm` reports them.

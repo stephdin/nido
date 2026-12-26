@@ -30,9 +30,22 @@ Tool :: [].{
 	permission_words : List((Str, Permission))
 	permission_words = [Allow, Ask, Deny].map(|value| (permission_word(value), value))
 
-	## A description for the model, written one rule per sentence.
+	## A text for the model, written one rule per sentence.
 	sentences : List(Str) -> Str
 	sentences = |rules| Str.join_with(rules, " ")
+
+	## A tool's definition as the JSON the model gets: the description, one rule
+	## per sentence, and a record of parameters with the names of the required ones.
+	define : Str, List(Str), properties, List(Str) -> Str where [properties.Json.Encodable([])]
+	define = |tool_name, rules, properties, required|
+		Json.to_str({
+			type: "function",
+			function: {
+				name: tool_name,
+				description: sentences(rules),
+				parameters: { type: "object", properties, required },
+			},
+		})
 
 	## A text parameter.
 	string : Str -> { type : Str, description : Str }
@@ -155,6 +168,8 @@ expect Tool.pattern_in("{\"pattern\":\"foo\"}") == Ok("foo")
 expect Tool.move_in("{\"from\":\"a\",\"to\":\"b\"}") == Ok({ from: "a", to: "b" })
 
 expect Tool.move_in("not json").is_err()
+
+expect Tool.define("greet", ["Say hello.", "Once."], { who: Tool.string("A name.") }, ["who"]) == "{\"function\":{\"description\":\"Say hello. Once.\",\"name\":\"greet\",\"parameters\":{\"properties\":{\"who\":{\"description\":\"A name.\",\"type\":\"string\"}},\"required\":[\"who\"],\"type\":\"object\"}},\"type\":\"function\"}"
 
 expect Tool.integer("How many.") == { type: "integer", description: "How many." }
 

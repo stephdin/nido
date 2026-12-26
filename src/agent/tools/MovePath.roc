@@ -25,26 +25,20 @@ MovePath :: [].{
 		verb: "move",
 		doing: "moving",
 		default: Ask,
-		definition: Json.to_str({
-			type: "function",
-			function: {
-				name,
-				description: Tool.sentences([
-					"Move or rename a file or folder.",
-					"Give from and to paths relative to the project root, like src/a.roc.",
-					"to must not exist yet; missing folders in to are created.",
-					"A folder can't move inside itself.",
-				]),
-				parameters: {
-					type: "object",
-					properties: {
-						from: Tool.file_path,
-						to: Tool.file_path,
-					},
-					required: ["from", "to"],
-				},
+		definition: Tool.define(
+			name,
+			[
+				"Move or rename a file or folder.",
+				"Give from and to paths relative to the project root, like src/a.roc.",
+				"to must not exist yet; missing folders in to are created.",
+				"A folder can't move inside itself.",
+			],
+			{
+				from: Tool.file_path,
+				to: Tool.file_path,
 			},
-		}),
+			["from", "to"],
+		),
 	}
 
 	## The paths to move, or the message for the model.

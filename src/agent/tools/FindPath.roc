@@ -25,27 +25,21 @@ FindPath :: [].{
 		verb: "find",
 		doing: "finding",
 		default: Allow,
-		definition: Json.to_str({
-			type: "function",
-			function: {
-				name,
-				description: Tool.sentences([
-					"Find project files whose paths match a glob pattern.",
-					"Patterns are relative to the project root, like **/*.roc or src/*.roc.",
-					"** matches any folders, * one name, and ? one character.",
-					"Returns file paths only; use list_dir for folders.",
-					"At most 50 paths per call; use offset to see more.",
-				]),
-				parameters: {
-					type: "object",
-					properties: {
-						pattern: Tool.string("Glob pattern, like **/*.roc or src/*.roc."),
-						offset: Tool.integer("First match to show, 0-based. Defaults to 0."),
-					},
-					required: ["pattern"],
-				},
+		definition: Tool.define(
+			name,
+			[
+				"Find project files whose paths match a glob pattern.",
+				"Patterns are relative to the project root, like **/*.roc or src/*.roc.",
+				"** matches any folders, * one name, and ? one character.",
+				"Returns file paths only; use list_dir for folders.",
+				"At most 50 paths per call; use offset to see more.",
+			],
+			{
+				pattern: Tool.string("Glob pattern, like **/*.roc or src/*.roc."),
+				offset: Tool.integer("First match to show, 0-based. Defaults to 0."),
 			},
-		}),
+			["pattern"],
+		),
 	}
 
 	## The glob and offset, or the message for the model.

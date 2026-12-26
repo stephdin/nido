@@ -57,35 +57,18 @@ schema =
 pragmas : Str
 pragmas = "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;"
 
-## A Ctrl+C is acknowledged here, like in the other adapters.
-acknowledge! = || {
-	_ = Signal.poll!()
-}
-
 open_db! : () => Try(Sqlite.Db, [StoreErr(Str)])
 open_db! = || {
 	db =
 		match Sqlite.open!(Path.utf8(TranscriptStore.path), {}) {
 			Ok(opened) => opened
-			Err(Interrupted) => {
-				acknowledge!()
-				return Err(StoreErr("interrupted"))
-			}
-			Err(SqliteErr(err)) => return Err(StoreErr(err.to_str()))
+			Err(err) => return Err(failed!(err))
 		}
-
 	version =
-		match db.query_one!("PRAGMA user_version", Sqlite.Decoder.i64(0)) {
+		match find!(db, "PRAGMA user_version", Sqlite.Decoder.i64(0)) {
 			Ok(n) => n
-			Err(Interrupted) => {
-				acknowledge!()
-				return Err(StoreErr("interrupted"))
-			}
-			Err(SqliteErr(err)) => return Err(StoreErr(err.to_str()))
-			Err(Closed) => return Err(StoreErr("the database was closed"))
-			Err(NoRows) => 0
-			Err(TooManyRows) => return Err(StoreErr("user_version returned too many rows"))
-			Err(BadRow(_)) => return Err(StoreErr("user_version is not a number"))
+			Err(Missing) => 0
+			Err(StoreErr(reason)) => return Err(StoreErr(reason))
 		}
 
 	if version > schema_version {
@@ -108,30 +91,40 @@ open_db! = || {
 	Ok(db)
 }
 
-## Run a script, turning SQLite failures into `StoreErr`.
+## Any error from `Sqlite` as a `StoreErr` with a reason for the user. A Ctrl+C
+## is acknowledged here, like in the other adapters.
+failed! = |err|
+	match err {
+		Interrupted => {
+			_ = Signal.poll!()
+			StoreErr("interrupted")
+		}
+		SqliteErr(reason) => StoreErr(sqlite_text(reason))
+		Closed => StoreErr("the database was closed")
+		NoRows => StoreErr("no row came back")
+		TooManyRows => StoreErr("more than one row came back")
+		BadRow(_) => StoreErr("a stored row could not be decoded")
+		StoreErr(reason) => StoreErr(reason)
+	}
+
+## `failed!` is unannotated, so a method on its payload needs an annotated helper.
+sqlite_text : Sqlite.Err -> Str
+sqlite_text = |err| err.to_str()
+
+## Run a script of several statements.
 script! : Sqlite.Db, Str => Try({}, [StoreErr(Str)])
 script! = |db, sql|
 	match db.execute_script!(sql) {
 		Ok({}) => Ok({})
-		Err(Interrupted) => {
-			acknowledge!()
-			Err(StoreErr("interrupted"))
-		}
-		Err(SqliteErr(err)) => Err(StoreErr(err.to_str()))
-		Err(Closed) => Err(StoreErr("the database was closed"))
+		Err(err) => Err(failed!(err))
 	}
 
-## Run one statement, turning SQLite failures into `StoreErr`.
+## Run one statement.
 run! : Sqlite.Db, Sqlite.Query => Try({}, [StoreErr(Str)])
 run! = |db, query|
 	match db.execute!(query) {
 		Ok({}) => Ok({})
-		Err(Interrupted) => {
-			acknowledge!()
-			Err(StoreErr("interrupted"))
-		}
-		Err(SqliteErr(err)) => Err(StoreErr(err.to_str()))
-		Err(Closed) => Err(StoreErr("the database was closed"))
+		Err(err) => Err(failed!(err))
 	}
 
 ## Run a query that must return one row.
@@ -139,15 +132,7 @@ one! : Sqlite.Db, Sqlite.Query, Sqlite.Decoder(a, err) => Try(a, [StoreErr(Str)]
 one! = |db, query, decoder|
 	match db.query_one!(query, decoder) {
 		Ok(value) => Ok(value)
-		Err(Interrupted) => {
-			acknowledge!()
-			Err(StoreErr("interrupted"))
-		}
-		Err(SqliteErr(err)) => Err(StoreErr(err.to_str()))
-		Err(Closed) => Err(StoreErr("the database was closed"))
-		Err(NoRows) => Err(StoreErr("no row came back"))
-		Err(TooManyRows) => Err(StoreErr("more than one row came back"))
-		Err(BadRow(_)) => Err(StoreErr("a stored row could not be decoded"))
+		Err(err) => Err(failed!(err))
 	}
 
 ## Run a query that may return no row; no row is `Missing`.
@@ -155,15 +140,8 @@ find! : Sqlite.Db, Sqlite.Query, Sqlite.Decoder(a, err) => Try(a, [StoreErr(Str)
 find! = |db, query, decoder|
 	match db.query_one!(query, decoder) {
 		Ok(value) => Ok(value)
-		Err(Interrupted) => {
-			acknowledge!()
-			Err(StoreErr("interrupted"))
-		}
-		Err(SqliteErr(err)) => Err(StoreErr(err.to_str()))
-		Err(Closed) => Err(StoreErr("the database was closed"))
 		Err(NoRows) => Err(Missing)
-		Err(TooManyRows) => Err(StoreErr("more than one row came back"))
-		Err(BadRow(_)) => Err(StoreErr("a stored row could not be decoded"))
+		Err(err) => Err(failed!(err))
 	}
 
 ## Run a query and decode every row.
@@ -171,13 +149,7 @@ rows! : Sqlite.Db, Sqlite.Query, Sqlite.Decoder(a, err) => Try(List(a), [StoreEr
 rows! = |db, query, decoder|
 	match db.query_all!(query, decoder) {
 		Ok(values) => Ok(values)
-		Err(Interrupted) => {
-			acknowledge!()
-			Err(StoreErr("interrupted"))
-		}
-		Err(SqliteErr(err)) => Err(StoreErr(err.to_str()))
-		Err(Closed) => Err(StoreErr("the database was closed"))
-		Err(BadRow(_)) => Err(StoreErr("a stored row could not be decoded"))
+		Err(err) => Err(failed!(err))
 	}
 
 SessionRow : {
@@ -235,109 +207,90 @@ summary_decoder =
 ## `save!` writes the session row and replaces its messages in one transaction.
 save! : Sqlite.Db, Transcript.Saved => Try(U64, [StoreErr(Str)])
 save! = |db, saved| {
-	encoded = Transcript.encode(saved.conversation)
-	title = Transcript.title(saved.conversation.messages)
-	now = saved.now_ms.to_i64_try() ?? 0
-	match db.transaction!(
-		|| {
-			id =
-				match saved.id {
-					Ok(existing) => {
-						existing_i64 = existing.to_i64_try() ?? 0
-						sql =
-							Str.join_with(
-								[
-									"UPDATE sessions SET title = ?, updated_ms = ?, model = ?,",
-									"folder = ?, session_id = ?, provider = ?, permissions = ?,",
-									"allowed = ?, read = ?, instructions = ? WHERE id = ?",
-								],
-								" ",
-							)
-						run!(
-							db,
-							Sqlite.Query.new(
-								sql,
-								[
-									String(title),
-									Integer(now),
-									String(encoded.model),
-									String(saved.folder),
-									String(encoded.session_id),
-									String(encoded.provider),
-									String(encoded.permissions),
-									String(encoded.allowed),
-									String(encoded.read),
-									String(encoded.instructions),
-									Integer(existing_i64),
-								],
-							),
-						)?
-						existing
-					}
-					Err(Unsaved) => {
-						sql =
-							Str.join_with(
-								[
-									"INSERT INTO sessions (title, created_ms, updated_ms, started,",
-									"model, folder, session_id, provider, permissions, allowed,",
-									"read, instructions) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,",
-									"?, ?) RETURNING id",
-								],
-								" ",
-							)
-						one!(
-							db,
-							Sqlite.Query.new(
-								sql,
-								[
-									String(title),
-									Integer(now),
-									Integer(now),
-									String(saved.conversation.started),
-									String(encoded.model),
-									String(saved.folder),
-									String(encoded.session_id),
-									String(encoded.provider),
-									String(encoded.permissions),
-									String(encoded.allowed),
-									String(encoded.read),
-									String(encoded.instructions),
-								],
-							),
-							Sqlite.Decoder.i64("id"),
-						)?.to_u64_try() ?? 0
-					}
+	write! = || {
+		id =
+			match saved.id {
+				Ok(existing) => {
+					run!(db, update(integer(existing), columns(saved)))?
+					existing
 				}
-			id_i64 = id.to_i64_try() ?? 0
-			run!(db, "DELETE FROM messages WHERE session_id = ${Integer(id_i64)}")?
-			var $seq = 0.U64
-			for message in saved.conversation.messages {
-				run!(
-					db,
-					Sqlite.Query.new(
-						"INSERT INTO messages (session_id, seq, message) VALUES (?, ?, ?)",
-						[
-							Integer(id_i64),
-							Integer($seq.to_i64_try() ?? 0),
-							String(Chat.message_json(message)),
-						],
-					),
-				)?
-				$seq = $seq + 1
+				Err(Unsaved) => {
+					query = insert(columns(saved).concat(first_columns(saved)))
+					one!(db, query, Sqlite.Decoder.i64("id"))?.to_u64_try() ?? 0
+				}
 			}
-			Ok(id)
-		},
-	) {
+		write_messages!(db, integer(id), saved.conversation.messages)?
+		Ok(id)
+	}
+	match db.transaction!(write!) {
 		Ok(id) => Ok(id)
-		Err(Interrupted) => {
-			acknowledge!()
-			Err(StoreErr("interrupted"))
-		}
-		Err(SqliteErr(err)) => Err(StoreErr(err.to_str()))
-		Err(Closed) => Err(StoreErr("the database was closed"))
-		Err(StoreErr(message)) => Err(StoreErr(message))
+		Err(err) => Err(failed!(err))
 	}
 }
+
+## A column of `sessions` and what to write there.
+Column : (Str, Sqlite.Value)
+
+## What every save writes.
+columns : Transcript.Saved -> List(Column)
+columns = |saved| {
+	encoded = Transcript.encode(saved.conversation)
+	[
+		("title", String(Transcript.title(saved.conversation.messages))),
+		("updated_ms", integer(saved.now_ms)),
+		("folder", String(saved.folder)),
+		("model", String(encoded.model)),
+		("session_id", String(encoded.session_id)),
+		("provider", String(encoded.provider)),
+		("permissions", String(encoded.permissions)),
+		("allowed", String(encoded.allowed)),
+		("read", String(encoded.read)),
+		("instructions", String(encoded.instructions)),
+	]
+}
+
+## What only the first save writes.
+first_columns : Transcript.Saved -> List(Column)
+first_columns = |saved| [
+	("created_ms", integer(saved.now_ms)),
+	("started", String(saved.conversation.started)),
+]
+
+update : Sqlite.Value, List(Column) -> Sqlite.Query
+update = |id, cells| {
+	names = Str.join_with(cells.map(|(name, _)| "${name} = ?"), ", ")
+	values = cells.map(|(_, value)| value)
+	Sqlite.Query.new("UPDATE sessions SET ${names} WHERE id = ?", values.append(id))
+}
+
+## The new row's id comes back.
+insert : List(Column) -> Sqlite.Query
+insert = |cells| {
+	names = Str.join_with(cells.map(|(name, _)| name), ", ")
+	marks = Str.join_with(cells.map(|_| "?"), ", ")
+	values = cells.map(|(_, value)| value)
+	Sqlite.Query.new("INSERT INTO sessions (${names}) VALUES (${marks}) RETURNING id", values)
+}
+
+## Replace a session's messages. Here `session_id` is the number of its row, not
+## the provider's `ses_…` text the column of that name in `sessions` holds.
+write_messages! : Sqlite.Db, Sqlite.Value, List(Chat.Message) => Try({}, [StoreErr(Str)])
+write_messages! = |db, session_number, messages| {
+	run!(db, "DELETE FROM messages WHERE session_id = ${session_number}")?
+	var $seq = 0.U64
+	for message in messages {
+		text = String(Chat.message_json(message))
+		values = [session_number, integer($seq), text]
+		sql = "INSERT INTO messages (session_id, seq, message) VALUES (?, ?, ?)"
+		run!(db, Sqlite.Query.new(sql, values))?
+		$seq = $seq + 1
+	}
+	Ok({})
+}
+
+## SQLite's integers are signed.
+integer : U64 -> Sqlite.Value
+integer = |n| Integer(n.to_i64_try() ?? 0)
 
 ## `load!` reads one session and its messages in order.
 load! : Sqlite.Db, U64 => Try(Transcript.Stored, [StoreErr(Str), Missing])
@@ -353,29 +306,10 @@ load! = |db, id| {
 		)
 	row = find!(
 		db,
-		Sqlite.Query.new(sql, [Integer(id.to_i64_try() ?? 0)]),
+		Sqlite.Query.new(sql, [integer(id)]),
 		session_decoder,
 	)?
-	messages_json = rows!(
-		db,
-		Sqlite.Query.new(
-			"SELECT message FROM messages WHERE session_id = ? ORDER BY seq",
-			[Integer(row.id)],
-		),
-		Sqlite.Decoder.str("message"),
-	)?
-	var $messages = []
-	for text in messages_json {
-		message =
-			match Chat.parse_message(text) {
-				Ok(parsed) => parsed
-				Err(InvalidJson(problem)) =>
-					return Err(StoreErr("Could not read a stored message: ${problem}"))
-				Err(BadMessage(problem)) =>
-					return Err(StoreErr("Could not read a stored message: ${problem}"))
-			}
-		$messages = $messages.append(message)
-	}
+	messages = read_messages!(db, Integer(row.id))?
 	conversation =
 		match Transcript.decode({
 			session_id: row.session_id,
@@ -386,7 +320,7 @@ load! = |db, id| {
 			allowed: row.allowed,
 			read: row.read,
 			instructions: row.instructions,
-			messages: $messages,
+			messages,
 		}) {
 			Ok(decoded) => decoded
 			Err(BadData(message)) =>
@@ -399,6 +333,27 @@ load! = |db, id| {
 		created_ms: row.created_ms.to_u64_try() ?? 0,
 		updated_ms: row.updated_ms.to_u64_try() ?? 0,
 	})
+}
+
+## A session's messages in order.
+read_messages! : Sqlite.Db, Sqlite.Value => Try(List(Chat.Message), [StoreErr(Str)])
+read_messages! = |db, session_number| {
+	texts = rows!(
+		db,
+		"SELECT message FROM messages WHERE session_id = ${session_number} ORDER BY seq",
+		Sqlite.Decoder.str("message"),
+	)?
+	var $messages = []
+	for text in texts {
+		message =
+			match Chat.parse_message(text) {
+				Ok(parsed) => parsed
+				Err(InvalidJson(problem)) | Err(BadMessage(problem)) =>
+					return Err(StoreErr("Could not read a stored message: ${problem}"))
+			}
+		$messages = $messages.append(message)
+	}
+	Ok($messages)
 }
 
 ## `recent!` lists the newest sessions, with their message counts.
@@ -416,7 +371,7 @@ recent! = |db, limit| {
 		)
 	rows = rows!(
 		db,
-		Sqlite.Query.new(sql, [Integer(limit.to_i64_try() ?? 0)]),
+		Sqlite.Query.new(sql, [integer(limit)]),
 		summary_decoder,
 	)?
 	Ok(
