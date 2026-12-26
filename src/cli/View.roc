@@ -1,4 +1,5 @@
 import ./Ansi
+import ./Input
 import ../agent/Prompt
 import ../agent/Server
 import ../agent/Session
@@ -460,19 +461,10 @@ View :: [].{
 	## The commands and keys, names aligned.
 	help : Str
 	help = {
-		row = |name, text| "  ${accent(pad_right(name, 10))}${Ansi.dim(text)}"
-		[
-			row("/new", "start a new conversation"),
-			row("/model", "pick a model"),
-			row("/provider", "switch the provider and model"),
-			row("/setup", "change the settings"),
-			row("/tools", "choose what the model may do"),
-			row("/context", "show what the model is given"),
-			row("/resume", "resume a saved session (or /resume <id>)"),
-			row("/help", "list commands and keys"),
-			row("/exit", "quit"),
-			row("Ctrl+C/D", "stop an answer, or quit at the prompt"),
-		]
+		row = |word, does| "  ${accent(pad_right(word, 10))}${Ansi.dim(does)}"
+		Input.commands
+			.map(|{ word, does, .. }| row(word, does))
+			.append(row("Ctrl+C/D", "stop an answer, or quit at the prompt"))
 			|> Str.join_with("\n")
 	}
 

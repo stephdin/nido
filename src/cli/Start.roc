@@ -1,8 +1,8 @@
 import ./Picker
 import ./Print
-import ./Setup
 import ./State
 import ./View
+import ./commands/ConfigureSetup
 import ../agent/Server
 import ../agent/Session
 import ../config/Config
@@ -23,9 +23,9 @@ Start :: [].{
 	## The first state. Ctrl+C while waiting for the server opens the setup and
 	## tries again. `Quit` is Ctrl+C or Ctrl+D elsewhere; `Failed`: the error is
 	## printed.
-	run! : State.World, Setup.Ready, Options => Try(State.State, [Quit, Failed])
+	run! : State.World, ConfigureSetup.Ready, Options => Try(State.State, [Quit, Failed])
 	run! = |world, given, { preferred, permissions, fresh, store_problem }| {
-		var $ready = if (fresh) Setup.first!(world, given)? else given
+		var $ready = if (fresh) ConfigureSetup.first!(world, given)? else given
 		while True {
 			match connect!($ready.ports, world.config, preferred) {
 				Ok(active) => {
@@ -47,7 +47,7 @@ Start :: [].{
 				Err(Quit) => return Err(Quit)
 				Err(Failed) => return Err(Failed)
 				Err(Settings) => {
-					$ready = Setup.first!(world, $ready)?
+					$ready = ConfigureSetup.first!(world, $ready)?
 				}
 			}
 		}

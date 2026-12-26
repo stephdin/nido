@@ -72,20 +72,23 @@ src/
     Config.roc          nido.conf as types: Display, Setup, Settings, Save (the port), Error, template
     Env.roc             .env as a name/value map: parse, lookup, put, set, Save (the port), Error
   cli/                  the terminal interface
-    Repl.roc            the `› ` loop and its commands
+    Repl.roc            the `› ` loop: read a line, run its command or ask the model
     State.roc           what a run remembers: World, State, Open, Default, and every way they change
     Start.roc           from launch to the first state: setup if needed, connect, model, title
-    Setup.roc           /setup, /provider (and the first start) and /tools
+    Pick.roc            questions with an answer to type: a numbered list, or a line
     Picker.roc          the model picker
     Resume.roc          the `/resume` picker
     Approve.roc         Session.Ports.approve!: the preview and `allow?`
     Read.roc            one line after a prompt; a Ctrl+C is acknowledged here
     Print.roc           text out: the only writes to stdout and stderr in cli/
-    Input.roc           what the user typed: server_url, choice, answer, command
+    Input.roc           the command table, and what the user typed: a command, a choice, a URL
     View.roc            text around the chat: start-up, picker, commands, errors
     ChatView.roc        text while the model answers: the stream and the usage line
     ToolView.roc        text for tool calls, previews and command output
     Ansi.roc            escape codes
+    commands/           what the user can do, one module per slash command, in the order of /help
+      StartSession  SwitchModel  SwitchProvider  ConfigureSetup (and the first start)
+      ChooseTools  ShowContext  ResumeSession
   adapters/             effects only
     HttpTransport.roc   client: a Transport.Client that adds static headers
     EnvFile.roc         load! and save: the process environment over .env, Env.Save
@@ -138,6 +141,7 @@ One word per idea, in code, comments and docs.
 | `Outcome`         | what an adapter returns for a tool                                             | `tools/*`                                  |
 | `result` / `note` | text for the model / a few words for the user; together `Done`                 | `tools/*`, `Tools`                         |
 | `Event`           | something shown while it happens                                               | `Session`, `Server`, `Tools`, `llm/Chat`   |
+| `Command`         | what the user can do, as a tool is what the model can do                       | `cli/Input`, `cli/commands/`               |
 | `Provider`        | a named server profile: URLs, auth, capabilities, session field                | `llm/Provider`                             |
 | `State`           | everything that can change while nido runs, each fact once                     | `cli/State`                                |
 | `World`           | what a run keeps unchanged: where settings, keys and conversations are saved   | `cli/State`                                |
@@ -260,6 +264,15 @@ drive letters (`ProjectPath.check`), and `Tools.Files` refuses symlinks or
 junctions that resolve outside it. Tools that change files also use
 `ProjectPath.check_writable`; the root `.env` is as off-limits as `nido.conf`, and
 walks skip any `.env`.
+
+## Adding a command
+
+A command is its own module in `cli/commands/`, named verb first. It exports
+`run!`, which takes the state (and the `World`, if it saves) and returns the
+next one; cancelled or failed, it says why and returns the state it got. Then it
+gets a tag in `Input.Command`, a row in `Input.commands`, which both the parser
+and `/help` read, and a branch in `Repl.run!`. If it changes what a run
+remembers, name that change in `State`.
 
 ## Decisions
 

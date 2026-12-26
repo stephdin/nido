@@ -75,27 +75,55 @@ Input :: [].{
 		Help,
 		Quit,
 	]
+
+	## A command as `/help` lists it.
+	Row : {
+		word : Str,
+		does : Str,
+		command : Command,
+	}
+
+	## The commands in the order of `/help`: the word typed, what it does for
+	## `/help`, and its tag. A command missing here can't be typed.
+	commands : List(Row)
+	commands = [
+		{ word: "/new", does: "start a new conversation", command: New },
+		{ word: "/model", does: "pick a model", command: Model },
+		{ word: "/provider", does: "switch the provider and model", command: Provider },
+		{ word: "/setup", does: "change the settings", command: Setup },
+		{ word: "/tools", does: "choose what the model may do", command: Tools },
+		{ word: "/context", does: "show what the model is given", command: Context },
+		{
+			word: "/resume",
+			does: "resume a saved session (or /resume <id>)",
+			command: Resume(Err(Unnumbered)),
+		},
+		{ word: "/help", does: "list commands and keys", command: Help },
+		{ word: "/exit", does: "quit", command: Quit },
+	]
+
+	## The command a line is, by the table; `/resume` may have a number after it.
 	command : Str -> Command
-	command = |line|
-		match line.trim() {
-			"" => Empty
-			"/exit" => Quit
-			"/help" => Help
-			"/model" => Model
-			"/provider" => Provider
-			"/setup" => Setup
-			"/new" => New
-			"/tools" => Tools
-			"/context" => Context
-			"/resume" => Resume(Err(Unnumbered))
-			other if other.starts_with("/resume ") =>
-				match U64.from_str(other.drop_prefix("/resume ").trim()) {
-					Ok(n) if n >= 1 => Resume(Ok(n))
-					_ => Unknown(other)
-				}
-			other if other.starts_with("/") and !other.contains(" ") => Unknown(other)
-			other => Message(other)
+	command = |line| {
+		text = line.trim()
+		match commands.keep_if(|row| row.word == text).first() {
+			Ok(row) => return row.command
+			Err(_) => {}
 		}
+
+		if text.is_empty() {
+			Empty
+		} else if text.starts_with("/resume ") {
+			match U64.from_str(text.drop_prefix("/resume ").trim()) {
+				Ok(n) if n >= 1 => Resume(Ok(n))
+				_ => Unknown(text)
+			}
+		} else if text.starts_with("/") and !text.contains(" ") {
+			Unknown(text)
+		} else {
+			Message(text)
+		}
+	}
 }
 
 # Tests
@@ -137,6 +165,9 @@ expect Input.answer("") == Invalid
 expect Input.answer("a") == Always
 
 expect Input.answer("x") == Invalid
+
+# Each word gives its own command.
+expect Input.commands.all(|row| Input.command(row.word) == row.command)
 
 expect Input.command("") == Empty
 
