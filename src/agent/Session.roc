@@ -136,10 +136,10 @@ Session :: [].{
 		}
 	}
 
-	## `ports` with an endpoint for `provider` at `url`, using `headers` for auth.
-	endpoint_for : Ports, Provider.Profile, Str, List((Str, Str)) -> Ports
-	endpoint_for = |ports, provider, url, headers| {
-		{ ..ports, endpoint: { url, provider, client: (ports.client_for)(headers) } }
+	## `ports` with an endpoint that talks to `target`.
+	endpoint_for : Ports, Provider.Target -> Ports
+	endpoint_for = |ports, { profile, url, headers }| {
+		{ ..ports, endpoint: { url, provider: profile, client: (ports.client_for)(headers) } }
 	}
 
 	## The conversation with other permissions, from the next request on: a new

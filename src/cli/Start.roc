@@ -29,6 +29,7 @@ Start :: [].{
 				}
 			}
 
+		var $models = models
 		var $next = Server.start(models, preferred)
 		var $picked = False
 		while True {
@@ -41,7 +42,7 @@ Start :: [].{
 							Print.text!(View.nido)
 						}
 						$picked = True
-						match Picker.pick!(ports, Err(None)) {
+						match Picker.pick!(ports.endpoint, $models, Err(None)) {
 							Ok(m) => m
 							Err(Failed) => return Err(Failed)
 							Err(Quit) | Err(Cancelled) => return Err(Quit)
@@ -64,6 +65,15 @@ Start :: [].{
 					Print.error_line!(View.error(LoadFailed(name)))
 					$picked = True
 					$next = Err(Pick)
+					# The failed load changed the statuses.
+					$models =
+						match Server.models!(ports) {
+							Ok(list) => list
+							Err(err) => {
+								Print.error!(View.error_for(ports.endpoint.provider, err))
+								return Err(Failed)
+							}
+						}
 				}
 				Err(err) => {
 					Print.clear_line!()

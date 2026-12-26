@@ -185,7 +185,7 @@ Provider :: [].{
 		override : Try(Str, [Unset]),
 	}
 
-	## Where a config word would talk: the profile, the URL and its auth headers.
+	## Where a provider would talk: the profile, the URL and its auth headers.
 	Target : {
 		profile : Profile,
 		url : Str,
@@ -202,23 +202,15 @@ Provider :: [].{
 			Err(Unset)
 		}
 
-	## Where a config word would talk, given the configured default and the env.
-	## The configured provider keeps its URL and key override; any other preset takes
-	## its built-in URL and default variable. `Err(Unknown)` is a word no preset
-	## names, `Err(MissingKey)` the env variable of a required key not set.
-	target : Configured, Str, List((Str, Str)) -> Try(Target, [Unknown, MissingKey(Str)])
-	target = |configured, word, env|
-		match from_word(word) {
-			Err(Unknown) => Err(Unknown)
-			Ok(profile) => {
-				override = override_for(configured, profile)
-				url = url_for(profile, configured.profile, configured.url)
-				match auth_headers(profile, override, env) {
-					Ok(headers) => Ok({ profile, url, headers })
-					Err(MissingKey(name)) => Err(MissingKey(name))
-				}
-			}
-		}
+	## Where `profile` would talk, given the configured default and the env. The
+	## configured provider keeps its URL and key override; any other preset takes
+	## its built-in URL and default variable. `Err(MissingKey)` names the env
+	## variable of a required key that is not set.
+	target : Configured, Profile, List((Str, Str)) -> Try(Target, AuthErr)
+	target = |configured, profile, env| {
+		headers = auth_headers(profile, override_for(configured, profile), env)?
+		Ok({ profile, url: url_for(profile, configured.profile, configured.url), headers })
+	}
 
 	## The URL a provider talks to: the configured URL when it is the configured
 	## provider, else the preset's built-in URL.
@@ -369,6 +361,28 @@ expect Provider.url_for(Provider.opencode_go, Provider.llama_cpp, "http://127.0.
 expect Provider.url_for(Provider.llama_cpp, Provider.llama_cpp, "http://192.168.2.153:9931/v1") == "http://192.168.2.153:9931/v1"
 
 expect Provider.url_for(Provider.opencode_zen, Provider.opencode_zen, "https://proxy.example/v1") == "https://proxy.example/v1"
+
+# A target: the configured provider keeps its URL and key variable, another preset
+# takes its own, and a required key must be set.
+proxied : Provider.Configured
+proxied = {
+	profile: Provider.opencode_zen,
+	url: "https://proxy.example/v1",
+	override: Ok("CUSTOM_KEY"),
+}
+
+both_keys : List((Str, Str))
+both_keys = [("CUSTOM_KEY", "sk-1"), ("OPENCODE_API_KEY", "sk-2")]
+
+expect Provider.target(proxied, Provider.opencode_zen, both_keys) == Ok({ profile: Provider.opencode_zen, url: "https://proxy.example/v1", headers: [("Authorization", "Bearer sk-1")] })
+
+expect Provider.target(proxied, Provider.opencode_go, both_keys) == Ok({ profile: Provider.opencode_go, url: Provider.opencode_go.default_url, headers: [("Authorization", "Bearer sk-2")] })
+
+expect Provider.target(proxied, Provider.llama_cpp, []) == Ok({ profile: Provider.llama_cpp, url: Provider.llama_cpp.default_url, headers: [] })
+
+expect Provider.target(proxied, Provider.opencode_zen, []) == Err(MissingKey("CUSTOM_KEY"))
+
+expect Provider.target(proxied, Provider.opencode_go, []) == Err(MissingKey("OPENCODE_API_KEY"))
 
 expect Provider.label_of("opencode-go") == "OpenCode Go"
 

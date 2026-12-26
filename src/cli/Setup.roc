@@ -164,18 +164,24 @@ Setup :: [].{
 			}
 			Settled => {}
 		}
-		headers =
-			match Provider.auth_headers(chosen, override, $vars) {
+		target =
+			match Provider.target(configured, chosen, $vars) {
 				Ok(found) => found
 				Err(MissingKey(name)) => {
 					Print.block!(View.error(MissingKey(name)))
 					return Err(Unchanged)
 				}
 			}
-		url = Provider.url_for(chosen, configured.profile, configured.url)
-		ports = Session.endpoint_for(active.ports, chosen, url, headers)
+		{ ports, models } =
+			match Server.reach!(active.ports, target) {
+				Ok(reached) => reached
+				Err(err) => {
+					Print.error!(View.error_for(chosen, err))
+					return Err(Unchanged)
+				}
+			}
 		model =
-			match Picker.pick!(ports, Err(None)) {
+			match Picker.pick!(ports.endpoint, models, Err(None)) {
 				Ok(m) => m
 				Err(Failed) => return Err(Unchanged)
 				Err(Cancelled) | Err(Quit) => {
@@ -191,7 +197,7 @@ Setup :: [].{
 				saved =
 					(writes.config.provider!)({
 						provider: chosen.name,
-						url,
+						url: target.url,
 						model: selected.model.id,
 					})
 				match saved {
@@ -203,7 +209,7 @@ Setup :: [].{
 				saved_env = save_key!(writes.env, $pending, $vars)
 				Print.line!(
 					View.provider_switched(
-						Provider.destination(chosen, url),
+						Provider.destination(chosen, target.url),
 						selected.model.name,
 					),
 				)
@@ -286,7 +292,6 @@ ask! = |ports, configured, display, env| {
 			LlamaCpp => True
 			OpenCode => False
 		}
-	var $url = Provider.url_for(provider, configured.profile, configured.url)
 	var $vars = env
 	var $pending = Err(None)
 	match Provider.key_needed(provider, override, $vars) {
@@ -297,6 +302,15 @@ ask! = |ports, configured, display, env| {
 		}
 		Settled => {}
 	}
+	target =
+		match Provider.target(configured, provider, $vars) {
+			Ok(found) => found
+			Err(MissingKey(name)) => {
+				Print.error!(View.error(MissingKey(name)))
+				return Err(Cancelled)
+			}
+		}
+	var $url = target.url
 	while True {
 		url =
 			if asks_url {
@@ -306,16 +320,7 @@ ask! = |ports, configured, display, env| {
 			} else {
 				$url
 			}
-		headers =
-			match Provider.auth_headers(provider, override, $vars) {
-				Ok(found) => found
-				Err(MissingKey(name)) => {
-					Print.clear_line!()
-					Print.error_line!(View.error(MissingKey(name)))
-					return Err(Cancelled)
-				}
-			}
-		checked = { ..ports, endpoint: { url, provider, client: (ports.client_for)(headers) } }
+		checked = Session.endpoint_for(ports, { ..target, url })
 		# A blank line, then the status line, which `connected` replaces.
 		Print.newline!()
 		Print.text!(View.checking(url))
@@ -423,7 +428,7 @@ move! = |answered, active, provider_changed| {
 		match Server.start(answered.models, Ok(current.id)) {
 			Ok(m) => m
 			Err(Pick) =>
-				match Picker.pick!(answered.ports, Err(None)) {
+				match Picker.pick!(answered.ports.endpoint, answered.models, Err(None)) {
 					Ok(m) => m
 					Err(_) => return Err(Cancelled)
 				}

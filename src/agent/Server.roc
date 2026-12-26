@@ -11,6 +11,12 @@ Server :: [].{
 	## `ServerUp`) or for a model (`Loading`). The numbers are seconds waited.
 	WaitEvent : [ServerDown(Str, Provider.Profile), StillDown(U64), ServerUp, Loading(Str, U64)]
 
+	## An endpoint that answered: the ports that talk to it and its models.
+	Reached : {
+		ports : Session.Ports,
+		models : List(Models.Model),
+	}
+
 	## Why `connect!` failed: like `Llm.ListErr`, but only `waits` providers retry.
 	ConnectErr : [
 		Unreachable(Str),
@@ -114,7 +120,15 @@ Server :: [].{
 		}
 	}
 
-	## The server's models, asked once.
+	## `target`'s models, asked once: no waiting for a server that is down.
+	reach! : Session.Ports, Provider.Target => Try(Reached, Llm.ListErr)
+	reach! = |ports, target| {
+		there = Session.endpoint_for(ports, target)
+		models = models!(there)?
+		Ok({ ports: there, models })
+	}
+
+	## The active endpoint's models, asked once.
 	models! : Session.Ports => Try(List(Models.Model), Llm.ListErr)
 	models! = |ports| Llm.list_models!(ports.endpoint).map_ok(Models.chat_only)
 }

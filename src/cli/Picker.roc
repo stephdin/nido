@@ -2,23 +2,27 @@ import ./Input
 import ./Print
 import ./Read
 import ./View
-import ../agent/Server
-import ../agent/Session
+import ../llm/Llm
 import ../llm/Models
 
 ## The model picker: the numbered list, then a number at the `model › ` prompt.
 Picker :: [].{
 
-	## `Cancelled`: Enter while there is a current model. `Quit`: Ctrl+C or
-	## Ctrl+D. `Failed`: no list to show; the error is printed.
-	pick! : Session.Ports, Try(Models.Model, [None]) => Try(Models.Model, [Cancelled, Quit, Failed])
-	pick! = |ports, current| {
-		models =
-			match Server.models!(ports) {
-				Ok([]) => return failed!(ports.endpoint.provider, NoModels(ports.endpoint.url))
-				Ok(list) => list
-				Err(err) => return failed!(ports.endpoint.provider, err)
-			}
+	## The model in use, if any.
+	Current : Try(Models.Model, [None])
+
+	## Why no model was picked.
+	PickErr : [Cancelled, Quit, Failed]
+
+	## One of `models`, which the caller just asked `endpoint` for. `Cancelled`:
+	## Enter while there is a current model. `Quit`: Ctrl+C or Ctrl+D. `Failed`:
+	## the list is empty; the error is printed.
+	pick! : Llm.Endpoint, List(Models.Model), Current => Try(Models.Model, PickErr)
+	pick! = |endpoint, models, current| {
+		if models.is_empty() {
+			Print.error!(View.error_for(endpoint.provider, NoModels(endpoint.url)))
+			return Err(Failed)
+		}
 
 		Print.line!(View.picker(models, current))
 		while True {
@@ -36,9 +40,4 @@ Picker :: [].{
 			}
 		}
 	}
-}
-
-failed! = |provider, err| {
-	Print.error!(View.error_for(provider, err))
-	Err(Failed)
 }

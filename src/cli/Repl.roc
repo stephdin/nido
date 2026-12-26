@@ -413,27 +413,17 @@ new_session! = |active, default, env| {
 		return Ok(active)
 	}
 	target =
-		match Provider.target(default.configured, default.configured.profile.name, env) {
+		match Provider.target(default.configured, default.configured.profile, env) {
 			Ok(found) => found
-			Err(Unknown) => {
-				Print.block!(View.configured_unreachable)
-				return Err(None)
-			}
 			Err(MissingKey(name)) => {
 				Print.block!(View.error(MissingKey(name)))
 				Print.block!(View.configured_unreachable)
 				return Err(None)
 			}
 		}
-	ports = Session.endpoint_for(
-		active.ports,
-		target.profile,
-		target.url,
-		target.headers,
-	)
-	models =
-		match Server.models!(ports) {
-			Ok(found) => found
+	{ ports, models } =
+		match Server.reach!(active.ports, target) {
+			Ok(reached) => reached
 			Err(err) => {
 				Print.block!(View.error_for(target.profile, err))
 				Print.block!(View.configured_unreachable)
@@ -444,7 +434,7 @@ new_session! = |active, default, env| {
 		match Server.start(models, default.preferred) {
 			Ok(found) => found
 			Err(Pick) =>
-				match Picker.pick!(ports, Err(None)) {
+				match Picker.pick!(ports.endpoint, models, Err(None)) {
 					Ok(found) => found
 					Err(_) => return Err(None)
 				}
@@ -555,6 +545,7 @@ resume! = |active, store, id, permissions, env, default| {
 				return Ok(kept(active, loaded.id, conversation, permissions))
 			}
 		}
+	# Named before the key is checked, so the line shows even when it is missing.
 	url = Provider.url_for(profile, default.configured.profile, default.configured.url)
 	Print.block!(
 		View.resumed_endpoint(
@@ -562,28 +553,27 @@ resume! = |active, store, id, permissions, env, default| {
 			conversation.model,
 		),
 	)
-	override = Provider.override_for(default.configured, profile)
-	headers =
-		match Provider.auth_headers(profile, override, env) {
+	target =
+		match Provider.target(default.configured, profile, env) {
 			Ok(found) => found
 			Err(MissingKey(name)) => {
 				Print.block!(View.error(MissingKey(name)))
 				return Ok(kept(active, loaded.id, conversation, permissions))
 			}
 		}
-	ports = Session.endpoint_for(active.ports, profile, url, headers)
-	model =
-		match Server.models!(ports) {
-			Ok(list) =>
-				match Models.find(list, conversation.model) {
-					Ok(found) => found
-					Err(Missing) => {
-						Print.block!(View.model_gone(conversation.model))
-						return Ok(kept(active, loaded.id, conversation, permissions))
-					}
-				}
+	{ ports, models } =
+		match Server.reach!(active.ports, target) {
+			Ok(reached) => reached
 			Err(err) => {
 				Print.block!(View.error_for(profile, err))
+				return Ok(kept(active, loaded.id, conversation, permissions))
+			}
+		}
+	model =
+		match Models.find(models, conversation.model) {
+			Ok(found) => found
+			Err(Missing) => {
+				Print.block!(View.model_gone(conversation.model))
 				return Ok(kept(active, loaded.id, conversation, permissions))
 			}
 		}
@@ -658,8 +648,17 @@ ask! = |active, display, conversation, prompt| {
 ## whether anything changed.
 switch! = |active, conversation, here, save, folder| {
 	unchanged = { active, conversation, changed: False }
+	endpoint = active.ports.endpoint
+	models =
+		match Server.models!(active.ports) {
+			Ok(list) => list
+			Err(err) => {
+				Print.error!(View.error_for(endpoint.provider, err))
+				return unchanged
+			}
+		}
 	model =
-		match Picker.pick!(active.ports, Ok(active.model)) {
+		match Picker.pick!(endpoint, models, Ok(active.model)) {
 			Ok(m) => m
 			Err(Failed) => return unchanged
 			Err(Cancelled) => {
@@ -704,7 +703,7 @@ switch! = |active, conversation, here, save, folder| {
 		}
 		Err(err) => {
 			Print.clear_line!()
-			Print.error_line!(View.error_for(active.ports.endpoint.provider, err))
+			Print.error_line!(View.error_for(endpoint.provider, err))
 			unchanged
 		}
 	}

@@ -49,7 +49,7 @@ src/
     Agent.roc           the tool loop: Ports, Turn, Ending, run!
     Session.roc         the API for user interfaces: Ports, Conversation, session_id, ask!, AskEvent
     Transcript.roc      the saved shape of a conversation: Store, rows, title, relative time, session id
-    Server.roc          connect!, select! (load and wait), WaitEvent
+    Server.roc          connect! (wait for it), reach! (ask once), select! (load), WaitEvent
     Prompt.roc          the system prompt: its rules, context and AGENTS.md
     Tools.roc           all tools, Permissions, Action, Approval, the Files and Shell ports
     Tool.roc            what every tool is and shares: Spec, Permission and its words, parameters
