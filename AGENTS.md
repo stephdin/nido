@@ -23,4 +23,4 @@ A change is done when `task fmt`, `task check` and `task test` pass, new pure lo
 ## Reference
 
 - [docs/llama-cpp.md](docs/llama-cpp.md): the llama.cpp server API nido depends on.
-- [docs/features.md](docs/features.md): what nido can do, and what is still missing or planned.
+- [docs/roadmap.md](docs/roadmap.md): what is missing or planned, and what is not.

@@ -111,9 +111,9 @@ ConfigureSetup :: [].{
 
 	## Asks for a required key the env lacks. `configured` keeps its URL and key
 	## variable; another preset takes the built-in URL and default variable.
-	## `Printed`: the key is still missing, and the error was printed.
+	## `Failed`: the key is still missing, and the error was printed.
 	key! :
-		Provider.Configured, Provider.Profile, Env.Map => Try(Keyed, [Cancelled, Printed])
+		Provider.Configured, Provider.Profile, Env.Map => Try(Keyed, [Cancelled, Failed])
 	key! = |configured, provider, env| {
 		api_key_env = Provider.override_for(configured, provider)
 		(known, pending_key) =
@@ -128,7 +128,7 @@ ConfigureSetup :: [].{
 			Ok(target) => Ok({ target, env: known, pending_key, api_key_env })
 			Err(MissingKey(name)) => {
 				Print.error!(ErrorView.error(MissingKey(name)))
-				Err(Printed)
+				Err(Failed)
 			}
 		}
 	}

@@ -30,7 +30,7 @@ tasks:
       - task: lint
 
   lint:
-    desc: Check the house rules a machine can check
+    desc: Check the house rules a machine can check, in src, lint and bench
     cmds:
       - roc {{.LINT}}
 

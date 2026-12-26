@@ -22,7 +22,7 @@ SwitchProvider :: [].{
 		Print.line!(View.provider_title)
 		match choose!(state) {
 			Ok(choice) => switch!(world, state, choice)
-			Err(Printed) => state
+			Err(Unchanged) | Err(Failed) => state
 			Err(Cancelled) => {
 				Print.newline!()
 				Print.block!(View.provider_unchanged)
@@ -41,15 +41,15 @@ Choice : {
 
 ## Pick a preset, ask for a key the env lacks, then pick a model there. The active
 ## provider is only picked again when the conversation is `Away` (a failed resume).
-## `Printed`: there is nothing to switch to, and the reason was printed.
-choose! : State.State => Try(Choice, [Cancelled, Printed])
+## `Unchanged`: it is active already. `Failed`: the error was printed.
+choose! : State.State => Try(Choice, [Cancelled, Unchanged, Failed])
 choose! = |state| {
 	current = state.active.ports
 	provider =
 		Pick.option!(ListView.provider_options, current.endpoint.provider, ListView.setup_prompt)?
 	if provider.name == current.endpoint.provider.name and state.open.place == Here {
 		Print.block!(View.already_using(provider.label))
-		return Err(Printed)
+		return Err(Unchanged)
 	}
 	keyed = ConfigureSetup.key!(state.default.configured, provider, state.env)?
 	{ ports, models } =
@@ -57,12 +57,12 @@ choose! = |state| {
 			Ok(reached) => reached
 			Err(err) => {
 				Print.error!(ErrorView.error_for(provider, err))
-				return Err(Printed)
+				return Err(Failed)
 			}
 		}
 	match Pick.model!(ports.endpoint, models, Err(None)) {
 		Ok(model) => Ok({ keyed, ports, model })
-		Err(Failed) => Err(Printed)
+		Err(Failed) => Err(Failed)
 		Err(Cancelled) | Err(Left) => Err(Cancelled)
 	}
 }

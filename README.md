@@ -47,13 +47,29 @@ path/to/nido/dist/nido
 
 On first start nido asks for the provider (`llama.cpp`, `OpenCode Zen` or `OpenCode Go`), the server URL for `llama.cpp`, and a required OpenCode API key, then writes `nido.conf` and `.env`. Type `/help` for commands; `/provider` switches provider and model without restarting.
 
-## more
+## how it is built
 
-Streamed answers and reasoning, file and command tools with approval, per-tool permissions, a model picker, `/provider` switching between llama.cpp and OpenCode, `/setup`.
+A nest of rings: the inner ones are pure, the outer ones touch the terminal and the disk.
+
+```text
+╭─ main.roc ─────────────────────────────────────╮
+│   cli/  the terminal    adapters/  the system  │
+│ ╭─ config/ ──────────────────────────────────╮ │
+│ │   nido.conf as types                       │ │
+│ │ ╭─ agent/ ───────────────────────────────╮ │ │
+│ │ │   the loop · the tools · the session   │ │ │
+│ │ │ ╭─ llm/ ─────────────────────────────╮ │ │ │
+│ │ │ │   chat · models · sse · transport  │ │ │ │
+│ │ │ ╰────────────────────────────────────╯ │ │ │
+│ │ ╰────────────────────────────────────────╯ │ │
+│ ╰────────────────────────────────────────────╯ │
+╰────────────────────────────────────────────────╯
+  each ring sees only the rings inside it
+```
 
 - [what nido does](docs/behavior.md)
-- [features and what's still planned](docs/features.md)
-- [how it is built](docs/architecture.md)
+- [how it is built, and why](docs/architecture.md)
+- [what is missing](docs/roadmap.md)
 - [Roc 0.1.0 notes](docs/roc-0.1.md)
 - [the end-to-end benchmark](bench/README.md)
 

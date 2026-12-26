@@ -35,6 +35,31 @@ Lint :: [].{
 		$problems
 	}
 
+	## Where the module tree in architecture.md and the files differ.
+	tree : Str, List(Str) -> List(Problem)
+	tree = |doc, files| {
+		listed = tree_entries(doc)
+		gone =
+			listed
+				.keep_if(|entry| !files.contains(entry.path))
+				.map(
+					|{ path, line }| {
+						message = "The module tree lists ${path}, which doesn't exist."
+						{ path: "docs/architecture.md", line, message }
+					},
+				)
+		missing =
+			files
+				.keep_if(|path| !listed.any(|entry| entry.path == path))
+				.map(
+					|path| {
+						message = "Add this file to the module tree in docs/architecture.md."
+						{ path, line: 1, message }
+					},
+				)
+		gone.concat(missing)
+	}
+
 	## `src/agent/Agent.roc:12: …`, the way editors link it.
 	format : Problem -> Str
 	format = |p| "${p.path}:${p.line.to_str()}: ${p.message}"
@@ -70,6 +95,37 @@ module_doc = |path, text| {
 		$above = line
 	}
 	[]
+}
+
+## The `.roc` files in the code block under `## The modules`: a folder ends in
+## `/`, and each level is two spaces deeper.
+tree_entries : Str -> List({ path : Str, line : U64 })
+tree_entries = |doc| {
+	var $entries = []
+	var $folders = []
+	var $n = 0.U64
+	var $place = Before
+	for raw in Str.split_on(doc, "\n") {
+		$n = $n + 1
+		line = raw.trim_end()
+		text = line.trim_start()
+		if text.starts_with("## ") {
+			$place = if (text == "## The modules") Section else Before
+		} else if text.starts_with("```") {
+			$place = if ($place == Section) Tree else Before
+		} else if $place == Tree {
+			level = (line.count_utf8_bytes() - text.count_utf8_bytes()) // 2
+			name = Str.split_on(text, " ").first() ?? ""
+			$folders = $folders.take_first(level)
+			if name.ends_with("/") {
+				$folders = $folders.append(name.drop_suffix("/"))
+			} else if name.ends_with(".roc") {
+				path = Str.join_with($folders.append(name), "/")
+				$entries = $entries.append({ path, line: $n })
+			}
+		}
+	}
+	$entries
 }
 
 max_lines : U64
@@ -395,6 +451,14 @@ expect long("a.roc", "# Tests\n${function(51)}") == []
 expect body_lines(["\ta", "", "\tb", "", "next = 1"], 0) == 3
 
 expect function_name("\tx = y.map(|z| z)") == Err(None)
+
+modules = "# Doc\n```\nold/\n  X.roc\n```\n## The modules\n\n```\nsrc/\n  main.roc    the app\n  llm/        a library\n    Sse.roc   events\n  cli/\n    Repl.roc\n```\n"
+
+expect tree_entries(modules).map(|entry| entry.path) == ["src/main.roc", "src/llm/Sse.roc", "src/cli/Repl.roc"]
+
+expect Lint.tree(modules, ["src/main.roc", "src/llm/Sse.roc", "src/cli/Repl.roc"]) == []
+
+expect Lint.tree(modules, ["src/main.roc", "src/llm/Sse.roc", "src/llm/Chat.roc"]) == [{ path: "docs/architecture.md", line: 14, message: "The module tree lists src/cli/Repl.roc, which doesn't exist." }, { path: "src/llm/Chat.roc", line: 1, message: "Add this file to the module tree in docs/architecture.md." }]
 
 # main.roc is an app, without a block.
 expect module_doc("src/main.roc", "app [main!] {}") == []

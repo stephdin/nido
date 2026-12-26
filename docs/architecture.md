@@ -7,7 +7,7 @@ string. Read this before adding a module, a type or a message.
 
 ```
 ╭─ main.roc ─────────────────────────────────────╮
-│   cli/  the terminal    adapters/  the world   │
+│   cli/  the terminal    adapters/  the system  │
 │ ╭─ config/ ──────────────────────────────────╮ │
 │ │   nido.conf as types                       │ │
 │ │ ╭─ agent/ ───────────────────────────────╮ │ │
@@ -26,12 +26,36 @@ string. Read this before adding a module, a type or a message.
   runs, `Session` holds a conversation, `Server` connects and loads.
 - **`config/`** is `nido.conf` as text and as types.
 - **`cli/`** drives the core and prints what happens.
-- **`adapters/`** touch the world: each exports a finished port, built with
+- **`adapters/`** touch the disk, the network and the shell: each exports a finished port, built with
   basic-cli.
 - **`main.roc`** plugs the adapters into the ports and starts the REPL.
 
 The three inner rings are pure: no `pf.*`, no I/O except through ports.
 `cli/` and `adapters/` share the outer ring and never see each other.
+
+## The way of a line
+
+What happens to a line the user types. The rings say who may see whom; this says who
+calls whom.
+
+```
+  you type                                                nido prints
+     │                                                         ▲
+     ▼                                                         │
+╭─ Read ─╮   ╭─ Input ─╮   ╭─ Repl ───╮   ╭─ commands/ ──╮   ╭─ views/ ─╮
+│  line  │──▶│ command │──▶│ dispatch │──▶│ State ⇒ State│──▶│   text   │
+╰────────╯   ╰─────────╯   ╰────┬─────╯   ╰──────┬───────╯   ╰──────────╯
+                                │ a message      │                 ▲
+                                ▼                ▼                 │
+                          ╭─ Session ─╮     ╭─ Server ─╮           │
+                          │  a turn   │     │ a model  │           │
+                          ╰─────┬─────╯     ╰────┬─────╯           │
+                                ╰──── events ────┴─────────────────╯
+```
+
+A command decides nothing by itself but the order: ask, call the core, say what came of
+it, return the next `State`. `cli/commands/` and `agent/tools/` mirror each other: what
+the user can do, and what the model can do.
 
 ## The modules
 
@@ -81,8 +105,13 @@ src/
     Print.roc           text out: the only writes to stdout and stderr in cli/
     Input.roc           the command table, and what the user typed: a command, a choice, a URL
     commands/           what the user can do, one module per slash command, in the order of /help
-      StartSession  SwitchModel  SwitchProvider  ConfigureSetup (and the first start)
-      ChooseTools  ShowContext  ResumeSession
+      StartSession.roc    /new
+      SwitchModel.roc     /model
+      SwitchProvider.roc  /provider
+      ConfigureSetup.roc  /setup, and the first start
+      ChooseTools.roc     /tools
+      ShowContext.roc     /context
+      ResumeSession.roc   /resume
     views/              every word nido prints, as pure text
       ChatView.roc      while the model answers: the stream and the usage line
       ToolView.roc      tool calls, previews and command output
@@ -106,6 +135,8 @@ lint/                   the house rules a machine can check: `task lint`
   Lint.roc              the checks, pure
 ```
 
+`bench/` has its own [README](../bench/README.md).
+
 ## Ports and boundaries
 
 - A **port** is a record of effects, declared by the inner module that owns
@@ -118,7 +149,8 @@ lint/                   the house rules a machine can check: `task lint`
   field each (`endpoint` bundles the URL, provider profile and client);
   `Config.Save`, `Env.Save` and `Transcript.Store` are passed beside it.
 - `cli/` talks to the core only through `Session` and `Server` (plus `llm/`
-  and `agent/` types for display) and decides nothing: progress comes as
+  and `agent/` types for display). It decides only the order: which port to call
+  and when to print. A rule lives in the core, pure and tested. Progress comes as
   `Session.AskEvent` and `Server.WaitEvent`.
 - What a run remembers is in one `State`, never in a loose `var` of the loop. A
   command takes it and returns the next one, or the same when nothing changed.
@@ -152,9 +184,13 @@ One word per idea, in code, comments and docs.
 | `Open`            | the open conversation, its session number and its place                        | `cli/State`                                |
 | `Here` / `Away`   | the open conversation is on the active endpoint / a resume could not reach its own, so nothing is sent | `cli/State`        |
 | `Active`          | the endpoint and model in use                                                  | `Session`                                  |
+| `Profile`         | the fields of one provider; `Provider.all` has the three                       | `llm/Provider`                             |
+| `Configured`      | the provider, URL and key variable in `nido.conf`, against the `Active` ones    | `llm/Provider`                             |
+| `Target`          | a provider ready to connect to: its URL and headers, the key included          | `llm/Provider`                             |
 | `Default`         | the provider, URL, key variable and model in `nido.conf`; `/new` goes back to it | `cli/State`                              |
 | `Endpoint`        | where requests go: URL, provider, client                                        | `Llm`                                      |
 | `Env`             | the name/value map loaded from the process and `.env`                          | `config/Env`                               |
+| session number    | the row of a saved conversation, what `/resume` shows                          | `State.Open.saved`                         |
 | `session id`      | nido's stable `ses_` id for one conversation, sent as the provider's session field | `Session`                               |
 | `Port`            | a record of effects declared inside                                            | owning module                              |
 | Adapter           | the implementation of a port                                                   | `adapters/`                                |
@@ -226,6 +262,7 @@ Each word is a layer:
 - `Cancelled`: a dialog was left as it was.
 - `Quit`: the program ends.
 - `Failed`: the error was printed; nothing changes.
+- `Unchanged`: nothing was picked, and the reason was printed.
 
 A Ctrl+C is acknowledged (`Signal.poll!()`) right where `Interrupted` is
 noticed, nowhere else.
@@ -240,6 +277,15 @@ noticed, nowhere else.
 5. `# Tests` in the order of the definitions they test, test helpers included
 
 - Export only what other modules use, and the types in those signatures.
+- A module is one noun. When its functions serve several, it is a drawer.
+- Same things look the same: tools export the same names in the same order, commands
+  export `run!`. Commands keep the order of `/help` everywhere.
+- A function decides, does or says; one that needs all three only orders them. A rule,
+  or an agreement two values must keep, is a pure function with `expect`s.
+- One state, one type: values that must agree are one value, and a `Bool` never repeats
+  what other fields imply.
+- The happy path stays at the left edge, a blank line follows a guard, and names are
+  written out unless they live for three lines.
 - `##` documents the definition below it, in one or two lines that say what the
   name doesn't. `#` is a note inside a body, only for a surprise or an
   invariant a reader could not guess, never narrating the next line.
@@ -254,7 +300,8 @@ noticed, nowhere else.
 - Pure functions are tested with `expect`. An `expect` can't call an effectful
   function, not even with a fake port.
 
-`task lint` (part of `task check`) checks what a machine can: the rings and
+`task lint` (part of `task check`) checks what a machine can, in `src/`, `lint/` and
+`bench/`: that the tree above and the files name the same modules, the rings and
 pure imports, that only `Print` writes in `cli/`, that `ErrorView`'s words go to
 stderr, line width, function length, one-line record types, the module's `##`
 doc and retired words like "round". The rest of this page is for the reader.
@@ -307,7 +354,22 @@ remembers, name that change in `State`.
   session fields and capabilities, and llama.cpp's extras (loading, progress,
   timings, context size) stay gated by its profile. Other engines (vLLM,
   Ollama, LM Studio, ...) may come later as presets.
+- **Parse tolerantly, send by capability.** Decoding accepts any mix of fields from any
+  server. Only what nido sends or does (progress, usage, loading, waiting, the session
+  id) depends on the profile, and always on a field, never on the provider's name.
+- **A conversation never moves silently.** Provider and model belong to it. Changing them
+  is explicit and names the host it is sent to, since the whole history goes there;
+  nothing falls back to another server.
+- **Keep the start of a request stable.** Servers cache a matching prefix, so the system
+  prompt is built once per conversation, the tools keep their order and the history is
+  only appended to. No current time or request id goes in. Resuming keeps the stored
+  prompt and session id for the same reason; `/tools` and `/new` start over on purpose.
+- **Never retry a generation.** It may cost money. Only the model list is asked again.
+- **Zen and Go are two presets.** They share a key, but have their own URLs and models.
+  A hosted server that doesn't answer is a wrong URL or key, so only llama.cpp is waited
+  for.
 - **Sessions in SQLite.** Each conversation is saved to `sessions.db` in the
-  project root through `Transcript.Store`; SQLite stays in the adapter.
-- **Not planned:** MCP, subagents, skills. Each is a project of its own; the
-  core agent comes first.
+  project root through `Transcript.Store`; SQLite stays in the adapter. A save is one
+  transaction that writes the row and replaces its messages, so a changed system prompt
+  or an interrupted turn needs no bookkeeping. A database from a newer nido is refused.
+- **What is not planned** is in [roadmap.md](roadmap.md).

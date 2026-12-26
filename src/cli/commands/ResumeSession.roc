@@ -115,14 +115,14 @@ reopen! = |state, loaded| {
 	)
 	match return_to!(state, conversation) {
 		Ok(active) => State.resumed(state, active, stored)
-		Err(Printed) => State.away(state, stored)
+		Err(Failed) => State.away(state, stored)
 	}
 }
 
 ## The provider and model a conversation was saved on, asked once; names the
-## destination host. `Printed`: no preset has the provider's name, the key is
+## destination host. `Failed`: no preset has the provider's name, the key is
 ## missing, the server does not answer or the model is gone.
-return_to! : State.State, Session.Conversation => Try(Session.Active, [Printed])
+return_to! : State.State, Session.Conversation => Try(Session.Active, [Failed])
 return_to! = |state, conversation| {
 	configured = state.default.configured
 	profile =
@@ -151,10 +151,10 @@ return_to! = |state, conversation| {
 	}
 }
 
-failed! : Str => Try(_, [Printed])
+failed! : Str => Try(_, [Failed])
 failed! = |error| {
 	Print.error!(error)
-	Err(Printed)
+	Err(Failed)
 }
 
 # Tests

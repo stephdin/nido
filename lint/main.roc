@@ -8,8 +8,9 @@ import ./Lint
 
 ## Check nido's Roc files against the house rules: `task lint`.
 main! = |_args| {
-	files = roc_files!("src")?.concat(roc_files!("lint")?)
-	var $problems = []
+	modules = roc_files!("src")?.concat(roc_files!("lint")?)
+	files = modules.concat(roc_files!("bench")?)
+	var $problems = Lint.tree(Path.read_utf8!(Path.utf8("docs/architecture.md"))?, modules)
 	for path in files {
 		text = Path.read_utf8!(Path.utf8(path))?
 		$problems = $problems.concat(Lint.check(path, text))
