@@ -52,18 +52,15 @@ main! = |_args| {
 				return Err(Exit(1))
 			}
 		}
-	# `client_for` builds clients for a URL and its auth headers.
-	client_for = |url, request_headers|
-		HttpTransport.client({ base_url: url, headers: request_headers })
 	endpoint = {
 		url: config.url,
 		provider: config.provider,
-		client: client_for(config.url, headers),
+		client: HttpTransport.client(headers),
 	}
 	save = { config: ConfigFile.save, env: EnvFile.save }
 	ports = {
 		endpoint,
-		client_for,
+		client_for: HttpTransport.client,
 		files: Files.port,
 		shell: Shell.detect!(),
 		clock: Clock.port,

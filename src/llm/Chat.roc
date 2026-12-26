@@ -163,14 +163,14 @@ Chat :: [].{
 			}
 		timings =
 			match parsed.timings {
-				Ok(Ok(t)) =>
+				Ok(Ok(sent)) =>
 					Ok({
-						cached: t.cache_n,
+						cached: sent.cache_n,
 						cache_write: Err(Unknown),
-						prompt: t.prompt_n,
-						prompt_ms: Ok(t.prompt_ms),
-						generated: t.predicted_n,
-						generated_ms: Ok(t.predicted_ms),
+						prompt: sent.prompt_n,
+						prompt_ms: Ok(sent.prompt_ms),
+						generated: sent.predicted_n,
+						generated_ms: Ok(sent.predicted_ms),
 						cache_discount: Err(Unknown),
 						cost: Err(Unknown),
 						list_cost: Err(Unknown),
@@ -352,10 +352,10 @@ value_or = |field, default|
 delta_from_choice : ChoiceJson -> Delta
 delta_from_choice = |choice|
 	match choice.delta {
-		Ok(Ok(d)) => {
-			content: value_or(d.content, ""),
-			reasoning: reasoning_of(d),
-			tool_calls: value_or(d.tool_calls, []).map(from_fragment),
+		Ok(Ok(delta)) => {
+			content: value_or(delta.content, ""),
+			reasoning: reasoning_of(delta),
+			tool_calls: value_or(delta.tool_calls, []).map(from_fragment),
 		}
 		_ => { content: "", reasoning: "", tool_calls: [] }
 	}
@@ -438,11 +438,11 @@ field_try_f64 = |field|
 	}
 
 from_fragment : FragmentJson -> Fragment
-from_fragment = |f| {
-	function = value_or(f.function, { name: Err(Missing), arguments: Err(Missing) })
+from_fragment = |fragment| {
+	function = value_or(fragment.function, { name: Err(Missing), arguments: Err(Missing) })
 	{
-		index: f.index,
-		id: value_or(f.id, ""),
+		index: fragment.index,
+		id: value_or(fragment.id, ""),
 		name: value_or(function.name, ""),
 		arguments: value_or(function.arguments, ""),
 	}

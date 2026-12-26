@@ -91,22 +91,22 @@ Tools :: [].{
 	defaults = all.map(|tool| { tool: tool.name, permission: tool.default })
 
 	## The permission for a tool by the name the model calls it. A tool missing
-	## from `p` has its default; an unknown tool asks.
+	## from `permissions` has its default; an unknown tool asks.
 	permission : Permissions, Str -> Tool.Permission
-	permission = |p, tool_name|
-		match p.keep_if(|entry| entry.tool == tool_name).first() {
+	permission = |permissions, tool_name|
+		match permissions.keep_if(|entry| entry.tool == tool_name).first() {
 			Ok(entry) => entry.permission
 			Err(_) => find(tool_name).map_ok(|tool| tool.default) ?? Ask
 		}
 
 	## The tools the model is offered: every tool not denied, in `all` order.
 	offered : Permissions -> List(Tool.Spec)
-	offered = |p| all.keep_if(|tool| permission(p, tool.name) != Deny)
+	offered = |permissions| all.keep_if(|tool| permission(permissions, tool.name) != Deny)
 
 	## The definitions of the tools not denied, as a JSON array for the request.
 	definitions : Permissions -> Str
-	definitions = |p| {
-		defs = offered(p).map(|tool| tool.definition)
+	definitions = |permissions| {
+		defs = offered(permissions).map(|tool| tool.definition)
 		"[${Str.join_with(defs, ",")}]"
 	}
 
@@ -223,19 +223,19 @@ Tools :: [].{
 					read: Err(NotRead),
 				})
 			}
-			WriteFile(w) => {
-				outcome = (files.write_file!)(w.path, WriteFile.text(w))
+			WriteFile(write) => {
+				outcome = (files.write_file!)(write.path, WriteFile.text(write))
 				Ok({
-					result: WriteFile.result(w, outcome),
-					note: WriteFile.note(w, outcome),
+					result: WriteFile.result(write, outcome),
+					note: WriteFile.note(write, outcome),
 					read: Err(NotRead),
 				})
 			}
-			EditFile(e) => {
-				outcome = (files.write_file!)(e.path, e.text)
+			EditFile(edit) => {
+				outcome = (files.write_file!)(edit.path, edit.text)
 				Ok({
-					result: EditFile.result(e, outcome),
-					note: EditFile.note(e, outcome),
+					result: EditFile.result(edit, outcome),
+					note: EditFile.note(edit, outcome),
 					read: Err(NotRead),
 				})
 			}

@@ -12,11 +12,11 @@ import ../llm/Transport
 Session :: [].{
 
 	## The ports a session uses, one per adapter. `endpoint` is where requests go;
-	## `client_for` makes a client for a server URL and its auth headers; `approve!`
+	## `client_for` makes a client from the auth headers it sends; `approve!`
 	## asks the user about a change (`Stop`: Ctrl+C).
 	Ports : {
 		endpoint : Llm.Endpoint,
-		client_for : Str, List((Str, Str)) -> Transport.Client,
+		client_for : List((Str, Str)) -> Transport.Client,
 		files : Tools.Files,
 		shell : Tools.Shell,
 		clock : Clock,
@@ -139,7 +139,7 @@ Session :: [].{
 	## `ports` with an endpoint for `provider` at `url`, using `headers` for auth.
 	endpoint_for : Ports, Provider.Profile, Str, List((Str, Str)) -> Ports
 	endpoint_for = |ports, provider, url, headers| {
-		{ ..ports, endpoint: { url, provider, client: (ports.client_for)(url, headers) } }
+		{ ..ports, endpoint: { url, provider, client: (ports.client_for)(headers) } }
 	}
 
 	## The conversation with other permissions, from the next request on: a new
@@ -300,7 +300,7 @@ usage = |steps, ms| {
 	var $total = Err(NoTimings)
 	for step in steps {
 		match step {
-			Ok(t) => {
+			Ok(step_timings) => {
 				so_far = $total ?? {
 					generated: 0,
 					generated_ms: Err(Unknown),
@@ -314,15 +314,15 @@ usage = |steps, ms| {
 					ms,
 				}
 				$total = Ok({
-					generated: so_far.generated + t.generated,
-					generated_ms: add(so_far.generated_ms, t.generated_ms),
-					prompt: so_far.prompt + t.prompt,
-					cached: so_far.cached + t.cached,
-					prompt_ms: add(so_far.prompt_ms, t.prompt_ms),
-					context: t.cached + t.prompt + t.generated,
-					cost: add(so_far.cost, t.cost),
-					list_cost: add(so_far.list_cost, t.list_cost),
-					cache_discount: add(so_far.cache_discount, t.cache_discount),
+					generated: so_far.generated + step_timings.generated,
+					generated_ms: add(so_far.generated_ms, step_timings.generated_ms),
+					prompt: so_far.prompt + step_timings.prompt,
+					cached: so_far.cached + step_timings.cached,
+					prompt_ms: add(so_far.prompt_ms, step_timings.prompt_ms),
+					context: step_timings.cached + step_timings.prompt + step_timings.generated,
+					cost: add(so_far.cost, step_timings.cost),
+					list_cost: add(so_far.list_cost, step_timings.list_cost),
+					cache_discount: add(so_far.cache_discount, step_timings.cache_discount),
 					ms,
 				})
 			}

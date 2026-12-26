@@ -123,18 +123,18 @@ Provider :: [].{
 			_ => profile.key_env
 		}
 
-	## The env var whose required key is missing from `env`, or `None` when the
-	## provider needs no key or already has one. Optional keys never prompt.
-	missing_key : Profile, Try(Str, [Unset]), List((Str, Str)) -> Try(Str, [None])
-	missing_key = |profile, override, env| {
+	## `Needed` names the env var whose required key is missing from `env`;
+	## `Settled`: the provider needs no key or has one. Optional keys never prompt.
+	key_needed : Profile, Try(Str, [Unset]), List((Str, Str)) -> [Needed(Str), Settled]
+	key_needed = |profile, override, env| {
 		name =
 			match key_env_name(profile, override) {
 				Ok(env_name) => env_name
-				Err(None) => return Err(None)
+				Err(None) => return Settled
 			}
 		match profile.auth.mode {
-			Required => if (env_value(env, name).is_empty()) Ok(name) else Err(None)
-			_ => Err(None)
+			Required => if (env_value(env, name).is_empty()) Needed(name) else Settled
+			_ => Settled
 		}
 	}
 
@@ -176,9 +176,10 @@ Provider :: [].{
 		Str.split_on(rest, "/").first() ?? rest
 	}
 
-	## What nido talks to now: the provider profile, its URL and the key variable
-	## override (`Unset` uses the provider's default variable).
-	Loaded : {
+	## The default in `nido.conf`: the provider profile, its URL and the key
+	## variable override (`Unset` uses the provider's default variable). Not always
+	## the endpoint in use: `/resume` can move away from it.
+	Configured : {
 		profile : Profile,
 		url : Str,
 		override : Try(Str, [Unset]),
@@ -191,27 +192,27 @@ Provider :: [].{
 		headers : List((Str, Str)),
 	}
 
-	## The key variable override a switch to `profile` uses: the current override
-	## when it is the same provider, else `Unset` (the presets' default variable).
-	override_for : Loaded, Profile -> Try(Str, [Unset])
-	override_for = |now, profile|
-		if profile.name == now.profile.name {
-			now.override
+	## The key variable override a switch to `profile` uses: the configured override
+	## when it is the configured provider, else `Unset` (the presets' default variable).
+	override_for : Configured, Profile -> Try(Str, [Unset])
+	override_for = |configured, profile|
+		if profile.name == configured.profile.name {
+			configured.override
 		} else {
 			Err(Unset)
 		}
 
-	## Where a config word would talk, given what nido talks to now and the env.
-	## The active provider keeps its URL and key override; any other preset takes
+	## Where a config word would talk, given the configured default and the env.
+	## The configured provider keeps its URL and key override; any other preset takes
 	## its built-in URL and default variable. `Err(Unknown)` is a word no preset
 	## names, `Err(MissingKey)` the env variable of a required key not set.
-	target : Loaded, Str, List((Str, Str)) -> Try(Target, [Unknown, MissingKey(Str)])
-	target = |now, word, env|
+	target : Configured, Str, List((Str, Str)) -> Try(Target, [Unknown, MissingKey(Str)])
+	target = |configured, word, env|
 		match from_word(word) {
 			Err(Unknown) => Err(Unknown)
 			Ok(profile) => {
-				override = override_for(now, profile)
-				url = url_for(profile, now.profile, now.url)
+				override = override_for(configured, profile)
+				url = url_for(profile, configured.profile, configured.url)
 				match auth_headers(profile, override, env) {
 					Ok(headers) => Ok({ profile, url, headers })
 					Err(MissingKey(name)) => Err(MissingKey(name))
@@ -329,13 +330,13 @@ expect Provider.auth_headers(Provider.llama_cpp, Ok("LLAMA_KEY"), env_has("LLAMA
 
 expect Provider.auth_headers(Provider.llama_cpp, Ok("LLAMA_KEY"), []) == Ok([])
 
-expect Provider.missing_key(Provider.opencode_zen, Err(Unset), []) == Ok("OPENCODE_API_KEY")
+expect Provider.key_needed(Provider.opencode_zen, Err(Unset), []) == Needed("OPENCODE_API_KEY")
 
-expect Provider.missing_key(Provider.opencode_zen, Err(Unset), env_has("OPENCODE_API_KEY", "sk-1")) == Err(None)
+expect Provider.key_needed(Provider.opencode_zen, Err(Unset), env_has("OPENCODE_API_KEY", "sk-1")) == Settled
 
-expect Provider.missing_key(Provider.opencode_go, Ok("CUSTOM_KEY"), []) == Ok("CUSTOM_KEY")
+expect Provider.key_needed(Provider.opencode_go, Ok("CUSTOM_KEY"), []) == Needed("CUSTOM_KEY")
 
-expect Provider.missing_key(Provider.llama_cpp, Ok("LLAMA_KEY"), []) == Err(None)
+expect Provider.key_needed(Provider.llama_cpp, Ok("LLAMA_KEY"), []) == Settled
 
 expect Provider.auth_headers(Provider.opencode_zen, Err(Unset), []) == Err(MissingKey("OPENCODE_API_KEY"))
 

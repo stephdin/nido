@@ -151,9 +151,9 @@ Config :: [].{
 
 	## The file with the answers of `/tools` set, the same way.
 	with_permissions : Str, Tools.Permissions -> Str
-	with_permissions = |text, p| {
+	with_permissions = |text, permissions| {
 		var $text = text
-		for { tool, permission } in p {
+		for { tool, permission } in permissions {
 			word = word_for(permission_words, permission)
 			$text = KeyValue.set($text, permission_key(tool), word)
 		}

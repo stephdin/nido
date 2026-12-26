@@ -38,7 +38,7 @@ Repl :: [].{
 	## `/model` and `/setup` keep it level with the file, `/resume` leaves it
 	## alone.
 	Default : {
-		loaded : Provider.Loaded,
+		configured : Provider.Configured,
 		preferred : Try(Str, [Unset]),
 	}
 
@@ -133,7 +133,7 @@ Repl :: [].{
 					}
 				}
 				Provider => {
-					match Setup.provider!($active, writes, $env, $default.loaded) {
+					match Setup.provider!($active, writes, $env, $default.configured) {
 						Ok(switched) => {
 							$active = switched.active
 							$env = switched.env
@@ -161,7 +161,7 @@ Repl :: [].{
 						writes,
 						env: $env,
 						display: $display,
-						now: $default.loaded,
+						configured: $default.configured,
 					}) {
 						Ok(changed) => {
 							moved = endpoint_changed($active, changed.active)
@@ -383,7 +383,7 @@ on_endpoint = |provider, model, conversation|
 default_of : Session.Active, Config.KeyEnv -> Repl.Default
 default_of = |active, api_key_env| {
 	{
-		loaded: {
+		configured: {
 			profile: active.ports.endpoint.provider,
 			url: active.ports.endpoint.url,
 			override: api_key_env,
@@ -399,14 +399,14 @@ default_of = |active, api_key_env| {
 ## endpoint stays and `nido.conf` is not rewritten.
 new_session! = |active, default, env| {
 	same =
-		active.ports.endpoint.provider.name == default.loaded.profile.name
-			and active.ports.endpoint.url == default.loaded.url
+		active.ports.endpoint.provider.name == default.configured.profile.name
+			and active.ports.endpoint.url == default.configured.url
 			and default.preferred == Ok(active.model.id)
 	if same {
 		return Ok(active)
 	}
 	target =
-		match Provider.target(default.loaded, default.loaded.profile.name, env) {
+		match Provider.target(default.configured, default.configured.profile.name, env) {
 			Ok(found) => found
 			Err(Unknown) => {
 				Stdout.write!(View.block(View.configured_unreachable)) ?? {}
@@ -550,7 +550,7 @@ resume! = |active, store, id, permissions, env, default| {
 				return Ok(kept(active, loaded.id, conversation, permissions))
 			}
 		}
-	url = Provider.url_for(profile, default.loaded.profile, default.loaded.url)
+	url = Provider.url_for(profile, default.configured.profile, default.configured.url)
 	Stdout.write!(
 		View.block(
 			View.resumed_endpoint(
@@ -559,7 +559,7 @@ resume! = |active, store, id, permissions, env, default| {
 			),
 		),
 	) ?? {}
-	override = Provider.override_for(default.loaded, profile)
+	override = Provider.override_for(default.configured, profile)
 	headers =
 		match Provider.auth_headers(profile, override, env) {
 			Ok(found) => found

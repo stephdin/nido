@@ -41,13 +41,13 @@ Setup :: [].{
 	}
 
 	## `/setup`'s inputs: the session, where answers save, the loaded env, the
-	## display to default from and the configured provider's loaded settings.
+	## display to default from and the configured default.
 	ChangeInput : {
 		active : Session.Active,
 		writes : Save,
 		env : Env.Map,
 		display : Config.Display,
-		now : Provider.Loaded,
+		configured : Provider.Configured,
 	}
 
 	## What to use after `/provider`: the endpoint and model picked, the env with
@@ -62,9 +62,13 @@ Setup :: [].{
 	first! : Session.Ports, Save, Env.Map, Config.KeyEnv, Config.Display => Try(Ready, [Quit])
 	first! = |ports, writes, env, api_key_env, display| {
 		Stdout.line!(View.setup_title) ?? {}
-		now = { profile: ports.endpoint.provider, url: ports.endpoint.url, override: api_key_env }
+		configured = {
+			profile: ports.endpoint.provider,
+			url: ports.endpoint.url,
+			override: api_key_env,
+		}
 		answered =
-			match ask!(ports, now, display, env) {
+			match ask!(ports, configured, display, env) {
 				Ok(a) => a
 				Err(Cancelled) => return Err(Quit)
 			}
@@ -82,12 +86,12 @@ Setup :: [].{
 	## `/setup` in a session. On a new provider or server the current model stays
 	## if it is listed there; else the user picks one. Messages are printed here.
 	change! : ChangeInput => Try(Changed, [Cancelled])
-	change! = |{ active, writes, env, display, now }| {
+	change! = |{ active, writes, env, display, configured }| {
 		Stdout.line!("\n${View.setup_title}") ?? {}
 		answered =
-			match ask!(active.ports, now, display, env) {
+			match ask!(active.ports, configured, display, env) {
 				Ok(a) => a
-				Err(Cancelled) => return canceled!()
+				Err(Cancelled) => return cancelled!()
 			}
 		provider_changed = answered.settings.provider.name != active.ports.endpoint.provider.name
 		url_changed = answered.settings.url != active.ports.endpoint.url
@@ -97,7 +101,7 @@ Setup :: [].{
 			} else {
 				match move!(answered, active, provider_changed) {
 					Ok(moved) => moved
-					Err(Cancelled) => return canceled!()
+					Err(Cancelled) => return cancelled!()
 				}
 			}
 		(writes.config.model!)(next.model.id) ?? {}
@@ -116,8 +120,8 @@ Setup :: [].{
 	## key variable; another preset takes its built-in URL and default variable.
 	## Applies and saves only after a model is chosen; `Unchanged` means nothing
 	## changed and the reason was printed.
-	provider! : Session.Active, Save, Env.Map, Provider.Loaded => Try(Switched, [Unchanged])
-	provider! = |active, writes, env, now| {
+	provider! : Session.Active, Save, Env.Map, Provider.Configured => Try(Switched, [Unchanged])
+	provider! = |active, writes, env, configured| {
 		Stdout.line!("\n${View.provider_title}") ?? {}
 		chosen =
 			match option!(
@@ -135,11 +139,11 @@ Setup :: [].{
 			Stdout.write!(View.block(View.already_using(chosen.label))) ?? {}
 			return Err(Unchanged)
 		}
-		override = Provider.override_for(now, chosen)
+		override = Provider.override_for(configured, chosen)
 		var $vars = env
 		var $pending = Err(None)
-		match Provider.missing_key(chosen, override, $vars) {
-			Ok(name) => {
+		match Provider.key_needed(chosen, override, $vars) {
+			Needed(name) => {
 				key =
 					match prompt_key!(chosen, name) {
 						Ok(found) => found
@@ -151,7 +155,7 @@ Setup :: [].{
 				$vars = Env.put($vars, name, key)
 				$pending = Ok({ name, value: key })
 			}
-			Err(None) => {}
+			Settled => {}
 		}
 		headers =
 			match Provider.auth_headers(chosen, override, $vars) {
@@ -161,7 +165,7 @@ Setup :: [].{
 					return Err(Unchanged)
 				}
 			}
-		url = Provider.url_for(chosen, now.profile, now.url)
+		url = Provider.url_for(chosen, configured.profile, configured.url)
 		ports = Session.endpoint_for(active.ports, chosen, url, headers)
 		model =
 			match Picker.pick!(ports, Err(None)) {
@@ -259,30 +263,29 @@ Answered : {
 }
 
 ## The questions. `llama.cpp` asks for its server URL (Enter keeps the configured
-## one); OpenCode presets use their built-in URL. `now` is the configured
+## one); OpenCode presets use their built-in URL. `configured` is the
 ## provider, URL and key variable: the configured provider keeps them, another
 ## preset takes the built-in URL and default variable. Ctrl+C while waiting asks
 ## for the URL again on llama.cpp, and cancels setup for OpenCode.
-ask! : Session.Ports, Provider.Loaded, Config.Display, Env.Map => Try(Answered, [Cancelled])
-ask! = |ports, now, display, env| {
+ask! : Session.Ports, Provider.Configured, Config.Display, Env.Map => Try(Answered, [Cancelled])
+ask! = |ports, configured, display, env| {
 	provider = option!(View.provider_options, ports.endpoint.provider, View.setup_prompt)?
-	override = Provider.override_for(now, provider)
+	override = Provider.override_for(configured, provider)
 	asks_url =
 		match provider.kind {
 			LlamaCpp => True
 			OpenCode => False
 		}
-	var $url = Provider.url_for(provider, now.profile, now.url)
+	var $url = Provider.url_for(provider, configured.profile, configured.url)
 	var $vars = env
 	var $pending = Err(None)
-	missing = Provider.missing_key(provider, override, $vars)
-	match missing {
-		Ok(name) => {
+	match Provider.key_needed(provider, override, $vars) {
+		Needed(name) => {
 			key = prompt_key!(provider, name)?
 			$vars = Env.put($vars, name, key)
 			$pending = Ok({ name, value: key })
 		}
-		Err(None) => {}
+		Settled => {}
 	}
 	while True {
 		url =
@@ -302,7 +305,7 @@ ask! = |ports, now, display, env| {
 					return Err(Cancelled)
 				}
 			}
-		checked = { ..ports, endpoint: { url, provider, client: (ports.client_for)(url, headers) } }
+		checked = { ..ports, endpoint: { url, provider, client: (ports.client_for)(headers) } }
 		# A blank line, then the status line, which `connected` replaces.
 		Stdout.write!("\n${View.checking(url)}") ?? {}
 		match Server.connect!(checked, |e| Stdout.write!(View.setup_wait_event(e)) ?? {}) {
@@ -450,7 +453,7 @@ save! = |save, settings|
 	}
 
 ## Ctrl+C leaves the cursor after a prompt or a status line.
-canceled! = || {
+cancelled! = || {
 	Stdout.write!("\n${View.block(View.settings_unchanged)}") ?? {}
 	Err(Cancelled)
 }

@@ -78,23 +78,23 @@ WriteFile :: [].{
 	## The text to write: the content with the line endings of the file it
 	## replaces. New files get `\n`.
 	text : Write -> Str
-	text = |w| line_endings(w.content, w.existing)
+	text = |write| line_endings(write.content, write.existing)
 
 	## The text the model gets back.
 	result : Write, Outcome -> Str
-	result = |w, outcome|
-		match (outcome, w.existing) {
-			(Ok({}), New) => "Created ${w.path} (${Tool.lines(w.lines)})."
-			(Ok({}), Replaces(_)) => "Wrote ${w.path} (${Tool.lines(w.lines)})."
-			(Err(Other(message)), _) => "Could not write ${w.path}: ${message}."
+	result = |write, outcome|
+		match (outcome, write.existing) {
+			(Ok({}), New) => "Created ${write.path} (${Tool.lines(write.lines)})."
+			(Ok({}), Replaces(_)) => "Wrote ${write.path} (${Tool.lines(write.lines)})."
+			(Err(Other(message)), _) => "Could not write ${write.path}: ${message}."
 		}
 
 	## A few words for the user about how it went, like `created · 12 lines`.
 	note : Write, Outcome -> Str
-	note = |w, outcome|
-		match (outcome, w.existing) {
-			(Ok({}), New) => "created · ${Tool.lines(w.lines)}"
-			(Ok({}), Replaces(_)) => "replaced · ${Tool.lines(w.lines)}"
+	note = |write, outcome|
+		match (outcome, write.existing) {
+			(Ok({}), New) => "created · ${Tool.lines(write.lines)}"
+			(Ok({}), Replaces(_)) => "replaced · ${Tool.lines(write.lines)}"
 			(Err(Other(message)), _) => "could not write: ${message}"
 		}
 }

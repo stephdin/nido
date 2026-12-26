@@ -3,7 +3,7 @@
 Tool :: [].{
 
 	## A tool as nido offers it. `purpose` and the verbs are for the user:
-	## `› read a.roc` before it runs, `› reading a.roc` while it runs unasked.
+	## `▸ read a.roc` before it runs, `▸ reading a.roc` while it runs unasked.
 	## `default` is its permission when `nido.conf` doesn't set one.
 	Spec : {
 		name : Str,
@@ -94,12 +94,12 @@ Tool :: [].{
 		var $result = Same
 		var $done = False
 		while $i < limit and !$done {
-			l = left.get($i) ?? 0
-			r = right.get($i) ?? 0
-			if l < r {
+			left_byte = left.get($i) ?? 0
+			right_byte = right.get($i) ?? 0
+			if left_byte < right_byte {
 				$result = Before
 				$done = True
-			} else if l > r {
+			} else if left_byte > right_byte {
 				$result = After
 				$done = True
 			}

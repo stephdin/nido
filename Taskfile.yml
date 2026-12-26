@@ -6,6 +6,7 @@ vars:
   BENCH: bench/main.roc
   TRANSCRIPT: bench/transcript/main.roc
   BIN: dist/nido{{exeExt}}
+  DEV_BIN: dist/nido-dev{{exeExt}}
 
 tasks:
   default:
@@ -49,8 +50,9 @@ tasks:
 
   transcript:
     desc: Compare what nido prints with the recorded transcript (--record rewrites it)
-    deps: [build]
     cmds:
+      - mkdir -p dist
+      - roc build {{.APP}} --opt=dev --output={{.DEV_BIN}}
       - roc {{.TRANSCRIPT}} {{.CLI_ARGS}}
 
   fmt:

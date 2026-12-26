@@ -82,7 +82,7 @@ src/
     ToolView.roc        text for tool calls, previews and command output
     Ansi.roc            escape codes
   adapters/             effects only
-    HttpTransport.roc   client: a Transport.Client with static headers for a base URL
+    HttpTransport.roc   client: a Transport.Client that adds static headers
     EnvFile.roc         load! and save: the process environment over .env, Env.Save
     Files.roc           port: Tools.Files, with walk!, delete! and move!
     Shell.roc           detect!: Tools.Shell; bounded head and tail output

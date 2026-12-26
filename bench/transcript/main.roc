@@ -16,7 +16,7 @@ import ./FakeServer
 import ./Recording
 import ./Scenes
 
-## Plays the scenes against the built nido and a fake server, and compares what
+## Plays the scenes against a dev build of nido and a fake server, and compares what
 ## it prints with `expected.txt`: `task transcript`. `--record` rewrites it.
 main! = |argv| {
 	record = argv.map(|arg| OsStr.to_str_try(arg) ?? "").contains("--record")
@@ -75,12 +75,12 @@ play_all! : () => Try(Str, [Failed(Str)])
 play_all! = || {
 	cwd = Env.cwd!() ? |_| Failed("The current folder is not available.")
 	name = match System.target!().os() {
-		Windows(_) => "nido.exe"
-		_ => "nido"
+		Windows(_) => "nido-dev.exe"
+		_ => "nido-dev"
 	}
 	binary = Path.join(Path.join(cwd, "dist"), name)
 	if !(Path.is_file!(binary) ?? False) {
-		return Err(Failed("nido is not built. Run `task build` first."))
+		return Err(Failed("nido is not built. Run `task transcript`."))
 	}
 	listener =
 		Tcp.listen!("127.0.0.1", 0, Duration.seconds(5))

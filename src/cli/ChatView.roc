@@ -13,10 +13,10 @@ ChatView :: [].{
 	event = |thinking, e|
 		match e {
 			Requested => waiting
-			Streamed(before, ev, thought) =>
+			Streamed(before, chunk, thought) =>
 				match thinking {
-					Full => streamed(before, ev.delta, ev.progress)
-					Collapsed => collapsed(before, ev, thought)
+					Full => streamed(before, chunk.delta, chunk.progress)
+					Collapsed => collapsed(before, chunk, thought)
 				}
 			Replied(reply) =>
 				match thinking {
@@ -39,31 +39,31 @@ ChatView :: [].{
 	usage = |result, context_size|
 		match result {
 			Err(NoTimings) => ""
-			Ok(u) => {
-				total_in = u.prompt + u.cached
+			Ok(used) => {
+				total_in = used.prompt + used.cached
 				read =
 					if total_in == 0 {
 						[]
 					} else {
-						cached = if (u.cached == 0) "" else " (${tokens(u.cached)} cached)"
+						cached = if (used.cached == 0) "" else " (${tokens(used.cached)} cached)"
 						["${tokens(total_in)} in${cached}"]
 					}
-				generated = ["${tokens(u.generated)} out"]
+				generated = ["${tokens(used.generated)} out"]
 				rate =
-					match u.generated_ms {
-						Ok(ms) => speed(u.generated, ms).map_ok(|s| [s]) ?? []
+					match used.generated_ms {
+						Ok(ms) => speed(used.generated, ms).map_ok(|s| [s]) ?? []
 						Err(Unknown) => []
 					}
-				cost = cost_parts(u)
-				parts = read.concat(generated).concat(rate).concat([duration(u.ms)]).concat(cost)
+				cost = cost_parts(used)
+				parts = read.concat(generated).concat(rate).concat([duration(used.ms)]).concat(cost)
 				context =
 					match context_size {
 						Ok(size) if size > 0 => {
-							share = (u.context * 100 // size).to_str()
-							shown = bar(u.context, size, bar_width)
+							share = (used.context * 100 // size).to_str()
+							shown = bar(used.context, size, bar_width)
 							shown.concat(Ansi.dim(" ${share}% of ${tokens(size)}"))
 						}
-						_ => Ansi.dim(tokens(u.context))
+						_ => Ansi.dim(tokens(used.context))
 					}
 				prefix = "└─ ${Str.join_with(parts, " · ")} · ctx "
 				"\n${Ansi.dim(prefix)}${context}\n"
@@ -117,15 +117,15 @@ tool_status = |before, after| {
 ## Until the answer starts, the status line, then one line counting the
 ## reasoning. It turns into a summary when the answer starts or the step ends.
 collapsed : Chat.Reply, Chat.Event, Session.Thought -> Str
-collapsed = |before, ev, thought| {
-	after = Chat.apply(before, ev.delta)
+collapsed = |before, chunk, thought| {
+	after = Chat.apply(before, chunk.delta)
 	reasoned = has_text(after.reasoning)
 	# The last event of a step has the timings.
-	if !after.tool_calls.is_empty() and ev.timings.is_err() {
+	if !after.tool_calls.is_empty() and chunk.timings.is_err() {
 		# The reasoning shows only as a status line, which the tool call's replaces.
 		text =
 			if has_text(after.content) {
-				added(before.content, after.reasoning, ev.delta.content, |t| t)
+				added(before.content, after.reasoning, chunk.delta.content, |t| t)
 			} else {
 				""
 			}
@@ -138,12 +138,12 @@ collapsed = |before, ev, thought| {
 			} else {
 				""
 			}
-		summary.concat(added(before.content, after.reasoning, ev.delta.content, |t| t))
+		summary.concat(added(before.content, after.reasoning, chunk.delta.content, |t| t))
 	} else if reasoned {
-		verb = if (ev.timings.is_ok()) "thought" else "thinking"
+		verb = if (chunk.timings.is_ok()) "thought" else "thinking"
 		thought_line(verb, thought)
 	} else {
-		phase(ev.progress)
+		phase(chunk.progress)
 	}
 }
 
@@ -230,11 +230,11 @@ added = |old, other, piece, style| {
 
 ## The reported turn cost; a zero charged cost falls back to `list_cost` labelled `list`.
 cost_parts : Session.Usage -> List(Str)
-cost_parts = |u|
-	match u.cost {
+cost_parts = |used|
+	match used.cost {
 		Ok(charged) if charged != 0.0 => [money(charged)]
 		_ =>
-			match u.list_cost {
+			match used.list_cost {
 				Ok(list) => ["${money(list)} list"]
 				Err(Unknown) => []
 			}

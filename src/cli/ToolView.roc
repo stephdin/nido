@@ -72,20 +72,23 @@ ToolView :: [].{
 	preview : Tools.Action -> Str
 	preview = |action|
 		match action {
-			WriteFile(w) => {
+			WriteFile(write) => {
+				lines = Tool.lines(write.lines)
 				size =
-					match w.existing {
-						New => "new file, ${Tool.lines(w.lines)}"
-						Replaces(file) => "${Tool.lines(w.lines)}, replaces ${file.lines.to_str()}"
+					match write.existing {
+						New => "new file, ${lines}"
+						Replaces(file) => "${lines}, replaces ${file.lines.to_str()}"
 					}
-				header = tool_line("write", "${w.path}  ${Ansi.dim("(${size})")}")
-				Str.join_with([header].concat(numbered(w.content, w.lines)), "\n").concat("\n")
+				header = tool_line("write", "${write.path}  ${Ansi.dim("(${size})")}")
+				content = numbered(write.content, write.lines)
+				Str.join_with([header].concat(content), "\n").concat("\n")
 			}
-			EditFile(e) => {
-				places = if (e.count > 1) "  ${Ansi.dim("(${e.count.to_str()} places)")}" else ""
-				header = tool_line("edit", "${e.path}:${e.line.to_str()}${places}")
-				removed = marked(e.old_text, "-", Ansi.red)
-				added = marked(e.new_text, "+", Ansi.green)
+			EditFile(edit) => {
+				count = edit.count.to_str()
+				places = if (edit.count > 1) "  ${Ansi.dim("(${count} places)")}" else ""
+				header = tool_line("edit", "${edit.path}:${edit.line.to_str()}${places}")
+				removed = marked(edit.old_text, "-", Ansi.red)
+				added = marked(edit.new_text, "+", Ansi.green)
 				Str.join_with([header].concat(removed).concat(added), "\n").concat("\n")
 			}
 			DeletePath(deletion) => {

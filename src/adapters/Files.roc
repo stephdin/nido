@@ -14,10 +14,10 @@ path_of = |path| Path.utf8(Str.replace_each(path, "\\", "/"))
 ## Whether `path` is `root` or under it, after normalizing Windows paths.
 within : Str, Str, Bool -> Bool
 within = |root, path, windows| {
-	r = normalized(root, windows)
-	p = normalized(path, windows)
-	prefix = if (r.ends_with("/")) r else "${r}/"
-	p == r or p.starts_with(prefix)
+	base = normalized(root, windows)
+	target = normalized(path, windows)
+	prefix = if (base.ends_with("/")) base else "${base}/"
+	target == base or target.starts_with(prefix)
 }
 
 normalized = |text, windows| {

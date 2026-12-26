@@ -143,19 +143,19 @@ View :: [].{
 		number_width = models.len().to_str().count_utf8_bytes()
 		var $lines = [""]
 		var $n = 0.U64
-		for m in models {
+		for model in models {
 			$n = $n + 1
-			selected = current.map_ok(|c| c.id) == Ok(m.id)
+			selected = current.map_ok(|c| c.id) == Ok(model.id)
 			marker = if (selected) accent("▸") else " "
 			number = pad_left($n.to_str(), number_width)
 			number_shown = if (selected) Ansi.bold(number) else number
 			name =
-				match status_word(m.status) {
+				match status_word(model.status) {
 					Ok(word) => {
-						label = pad_right(m.name, name_width)
+						label = pad_right(model.name, name_width)
 						"${if (selected) Ansi.bold(label) else label}  ${Ansi.dim(word)}"
 					}
-					Err(Unloaded) => if (selected) Ansi.bold(m.name) else m.name
+					Err(Unloaded) => if (selected) Ansi.bold(model.name) else model.name
 				}
 			$lines = $lines.append("${marker} ${number_shown}  ${name}")
 		}
@@ -553,7 +553,7 @@ waiting_in_setup = |seconds| waiting(seconds, "Ctrl+C to change the URL")
 waiting_for_server : U64 -> Str
 waiting_for_server = |seconds| waiting(seconds, "Ctrl+C to change settings")
 
-## `◌ waiting for the server… 12s (Ctrl+C to quit)`.
+## `◌ waiting for the server… 12s (Ctrl+C to change settings)`.
 waiting : U64, Str -> Str
 waiting = |seconds, keys|
 	"${View.going("waiting for the server…")}${Ansi.dim(" ${seconds.to_str()}s (${keys})")}"

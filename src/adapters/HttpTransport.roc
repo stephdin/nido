@@ -13,9 +13,9 @@ StreamErr : [Failed(Str), Interrupted]
 ## `Transport.Client`, with basic-cli's Http.
 HttpTransport :: [].{
 
-	## A client for the server at `base_url`, adding `headers` to every request.
-	client : { base_url : Str, headers : Headers } -> Transport.Client
-	client = |{ base_url: _, headers }| {
+	## A client that adds `headers` to every request; each request brings its URL.
+	client : Headers -> Transport.Client
+	client = |headers| {
 		send!: |req| send!(req, headers),
 		stream!: |req| stream!(req, headers),
 	}

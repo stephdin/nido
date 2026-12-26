@@ -76,11 +76,11 @@ a prompt. File checks run against the fixture workspace before it is deleted.
 
 ## The transcript
 
-`task transcript` guards what nido prints. It types a fixed script into the
-built binary (every slash command, a few messages, a server that fails) and
-compares the output, colors included, with `bench/transcript/expected.txt`. It
-takes about ten seconds after the build and needs no model: a small fake
-llama.cpp server on a free port answers.
+`task transcript` guards what nido prints. It compiles a dev build
+(`dist/nido-dev`), types a fixed script into it (every slash command, a few
+messages, a server that fails) and compares the output, colors included, with
+`bench/transcript/expected.txt`. It takes about fifteen seconds and needs no
+model: a small fake llama.cpp server on a free port answers.
 
 When a string changes on purpose, record it again with
 `task transcript -- --record` and read the diff.

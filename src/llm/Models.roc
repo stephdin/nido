@@ -105,12 +105,12 @@ root = |base_url| base_url.drop_suffix("/").drop_suffix("/v1")
 
 ## `Entry` as nido uses it, named by its first alias, else its id.
 model_of : Entry -> Models.Model
-model_of = |m| {
-	id: m.id,
-	name: name_of(m.aliases, m.id),
-	status: status_of(m.status),
-	context_size: context_size(m.meta, m.context_length, m.limit),
-	chat: chat_of(m.type),
+model_of = |entry| {
+	id: entry.id,
+	name: name_of(entry.aliases, entry.id),
+	status: status_of(entry.status),
+	context_size: context_size(entry.meta, entry.context_length, entry.limit),
+	chat: chat_of(entry.type),
 }
 
 ## Try llama.cpp's entry shape first, then the looser OpenCode Go one.
@@ -129,12 +129,12 @@ parse_entries = |body| {
 }
 
 loose_model_of : LooseEntry -> Models.Model
-loose_model_of = |m| {
-	id: m.id,
-	name: name_of(m.aliases, m.id),
+loose_model_of = |entry| {
+	id: entry.id,
+	name: name_of(entry.aliases, entry.id),
 	status: Unsupported,
-	context_size: context_size(m.meta, m.context_length, m.limit),
-	chat: chat_of(m.type),
+	context_size: context_size(entry.meta, entry.context_length, entry.limit),
+	chat: chat_of(entry.type),
 }
 
 name_of : Field(List(Str)), Str -> Str

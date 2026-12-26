@@ -138,19 +138,19 @@ EditFile :: [].{
 
 	## The text the model gets back.
 	result : Edit, WriteFile.Outcome -> Str
-	result = |e, outcome|
+	result = |edit, outcome|
 		match outcome {
-			Ok({}) if e.count == 1 => "Edited ${e.path}."
-			Ok({}) => "Edited ${e.path}: replaced ${e.count.to_str()} places."
-			Err(Other(message)) => "Could not write ${e.path}: ${message}."
+			Ok({}) if edit.count == 1 => "Edited ${edit.path}."
+			Ok({}) => "Edited ${edit.path}: replaced ${edit.count.to_str()} places."
+			Err(Other(message)) => "Could not write ${edit.path}: ${message}."
 		}
 
 	## A few words for the user about how it went, like `edited · 5 places`.
 	note : Edit, WriteFile.Outcome -> Str
-	note = |e, outcome|
+	note = |edit, outcome|
 		match outcome {
-			Ok({}) if e.count == 1 => "edited"
-			Ok({}) => "edited · ${e.count.to_str()} places"
+			Ok({}) if edit.count == 1 => "edited"
+			Ok({}) => "edited · ${edit.count.to_str()} places"
 			Err(Other(message)) => "could not write: ${message}"
 		}
 }
