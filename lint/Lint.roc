@@ -22,7 +22,11 @@ Lint :: [].{
 				$tests = True
 			}
 			layout = if ($tests) [] else too_wide(line).concat(crowded(line))
-			house = rings(path, line).concat(prints(path, line)).concat(retired(line))
+			house =
+				rings(path, line)
+					.concat(prints(path, line))
+					.concat(errors(line))
+					.concat(retired(line))
 			for message in house.concat(layout) {
 				$problems = $problems.append({ path, line: $n, message })
 			}
@@ -203,6 +207,18 @@ prints = |path, line| {
 	}
 }
 
+## What `ErrorView` words goes to stderr, through `Print.error!` or `error_line!`.
+errors : Str -> List(Str)
+errors = |line| {
+	to_stdout =
+		["text", "line", "block"].any(|name| line.contains("Print.${name}!(ErrorView."))
+	if to_stdout {
+		["What failed goes to stderr: print it with Print.error! or Print.error_line!."]
+	} else {
+		[]
+	}
+}
+
 ## The ring a file in `src/` belongs to: its folder, or `main` for main.roc.
 ring : Str -> Str
 ring = |path|
@@ -355,6 +371,12 @@ expect prints("src/cli/Read.roc", "import pf.Stdin") == []
 expect prints("src/adapters/Files.roc", "import pf.Stdout") == []
 
 expect resolved("src/agent/tools/EditFile.roc", "../../llm/Chat") == "src/llm/Chat"
+
+expect errors("\tPrint.block!(${"ErrorView"}.error(err))") == ["What failed goes to stderr: print it with Print.error! or Print.error_line!."]
+
+expect errors("\tPrint.error!(ErrorView.error(err))") == []
+
+expect errors("\tPrint.block!(View.help)") == []
 
 expect resolved("src/main.roc", "./cli/Repl") == "src/cli/Repl"
 

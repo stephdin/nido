@@ -41,7 +41,7 @@ Start :: [].{
 					})
 					greet!(state)
 					match store_problem {
-						Ok(reason) => Print.block!(View.sessions_off(reason))
+						Ok(reason) => Print.error!(ErrorView.sessions_off(reason))
 						Err(None) => {}
 					}
 					return Ok(state)

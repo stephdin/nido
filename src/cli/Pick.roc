@@ -15,16 +15,16 @@ Pick :: [].{
 	## caller's to say.
 	Answer(a) : [Chosen(a), Empty, Left]
 
-	## Asks at `prompt` until `parse` accepts a line. `garbled` says what a line
-	## that isn't UTF-8 does: ask again, or leave the question.
-	ask! : Str, [AskAgain, Leave], (Str -> [Chosen(a), Empty, Invalid]) => Answer(a)
-	ask! = |prompt, garbled, parse| {
+	## Asks at `prompt` until `parse` accepts a line. One that isn't UTF-8 is as
+	## invalid as any other wrong answer.
+	ask! : Str, (Str -> [Chosen(a), Empty, Invalid]) => Answer(a)
+	ask! = |prompt, parse| {
 		while True {
 			answer =
 				match Read.line!(prompt) {
 					Typed(line) => parse(line)
-					Garbled if garbled == AskAgain => Invalid
-					Garbled | Interrupted | Closed => return Left
+					Garbled => Invalid
+					Interrupted | Closed => return Left
 				}
 			match answer {
 				Chosen(value) => return Chosen(value)
@@ -39,7 +39,7 @@ Pick :: [].{
 		labels = items.map(|(label, note, _)| (label, note))
 		chosen = items.keep_if(|(_, _, value)| value == current).map(|(label, _, _)| label)
 		Print.line!(ListView.options(question, labels, chosen.first() ?? ""))
-		match ask!(prompt, Leave, |line| Input.choice(items, line)) {
+		match ask!(prompt, |line| Input.choice(items, line)) {
 			Chosen((_, _, value)) => Ok(value)
 			Empty => Ok(current)
 			Left => Err(Cancelled)
@@ -62,7 +62,7 @@ Pick :: [].{
 
 		Print.line!(ListView.picker(models, current))
 		while True {
-			match ask!(ListView.pick_prompt, AskAgain, |line| Input.choice(models, line)) {
+			match ask!(ListView.pick_prompt, |line| Input.choice(models, line)) {
 				Chosen(model) => return Ok(model)
 				Empty if current.is_ok() => return Err(Cancelled)
 				Empty => {}

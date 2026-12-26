@@ -192,9 +192,10 @@ provider
   2  OpenCode Zen
   3  OpenCode Go
 ␛[2msetup␛[0m ␛[33m›␛[0m <garbled>
+␛[2mType one of the numbers above.␛[0m
+␛[2msetup␛[0m ␛[33m›␛[0m 
 
-
-␛[2mProvider unchanged.␛[0m
+␛[2mAlready using llama.cpp.␛[0m
 
 ␛[33m›␛[0m /provider
 
@@ -237,6 +238,11 @@ provider
 ␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1mllama.cpp␛[0m
   2  OpenCode Zen
   3  OpenCode Go
+␛[2msetup␛[0m ␛[33m›␛[0m <garbled>
+␛[2mType one of the numbers above.␛[0m
+␛[2msetup␛[0m ␛[33m›␛[0m 
+
+llama.cpp server URL ␛[2m(Enter keeps http://127.0.0.1:<port>/v1)␛[0m
 ␛[2msetup␛[0m ␛[33m›␛[0m <garbled>
 
 
@@ -294,25 +300,7 @@ list_dir  ␛[2mlist folders␛[0m
   2  ask    ␛[2masks you first␛[0m
   3  deny   ␛[2mturned off␛[0m
 ␛[2mtools␛[0m ␛[33m›␛[0m <garbled>
-
-
-␛[2mTools unchanged.␛[0m
-
-␛[33m›␛[0m /tools
-
-␛[1mnido␛[0m␛[2m · ␛[0m␛[2mtools␛[0m
-␛[2mWhat the model may do with each tool. Enter keeps the current value, Ctrl+C cancels.␛[0m
-
-read_file  ␛[2mread files␛[0m
-␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1mallow␛[0m  ␛[2mruns without asking␛[0m
-  2  ask    ␛[2masks you first␛[0m
-  3  deny   ␛[2mturned off␛[0m
-␛[2mtools␛[0m ␛[33m›␛[0m 
-
-list_dir  ␛[2mlist folders␛[0m
-␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1mallow␛[0m  ␛[2mruns without asking␛[0m
-  2  ask    ␛[2masks you first␛[0m
-  3  deny   ␛[2mturned off␛[0m
+␛[2mType one of the numbers above.␛[0m
 ␛[2mtools␛[0m ␛[33m›␛[0m 
 
 grep  ␛[2msearch file contents␛[0m

@@ -1,5 +1,5 @@
 import ./Print
-import ./views/View
+import ./views/ErrorView
 import ../agent/Session
 import ../agent/Tools
 import ../agent/Transcript
@@ -189,7 +189,7 @@ State :: [].{
 			Ok(id) => { ..after, open: { ..after.open, saved: Ok(id) } }
 			Err(StoreErr(message)) => {
 				if !after.store_warned {
-					Print.block!(View.sessions_save_failed(message))
+					Print.error!(ErrorView.sessions_save_failed(message))
 				}
 				{ ..after, store_warned: True }
 			}

@@ -3,7 +3,7 @@
 Scenes :: [].{
 
 	## One answer at a prompt, or a change to the fake server. `Garbled` is a
-	## line that isn't UTF-8: a setup question is cancelled, a picker asks again.
+	## line that isn't UTF-8: a numbered question asks again, a free one is cancelled.
 	Step : [Type(Str), Garbled, ServerFails, ServerRecovers]
 
 	## One run of nido, ended by Ctrl+D if the steps don't end it. `config`
@@ -57,19 +57,19 @@ commands = {
 		[Type("/model"), Type("2")],
 		[Type("/model"), Type("3")],
 		[Type("/model"), Garbled, Type("")],
-		# /provider: the active one, cancelled, cancelled at the key
+		# /provider: the active one, asked again, cancelled at the key
 		[Type("/provider"), Type("")],
-		[Type("/provider"), Garbled],
+		[Type("/provider"), Garbled, Type("")],
 		[Type("/provider"), Type("2"), Type(""), Garbled],
 		# /resume without sessions, then the first one
 		[Type("/resume"), Type("Hello")],
-		[Type("/setup"), Garbled],
+		# /setup: asked again, then cancelled at the URL
+		[Type("/setup"), Garbled, Type(""), Garbled],
 		[Type("/setup"), Type(""), Type(""), Type(""), Type("2")],
 		[Type("Hello again")],
-		# /tools: cancelled, then edit_file denied
+		# /tools: asked again, then edit_file denied
 		[Type("/tools"), Type(""), Garbled],
-		[Type("/tools")],
-		List.repeat(Type(""), 5),
+		List.repeat(Type(""), 4),
 		[Type("3")],
 		List.repeat(Type(""), 3),
 		[Type("/new"), Type("Second session")],

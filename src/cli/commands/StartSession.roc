@@ -26,8 +26,8 @@ StartSession :: [].{
 			match Provider.target(configured, configured.profile, state.env) {
 				Ok(found) => found
 				Err(MissingKey(name)) => {
-					Print.block!(ErrorView.error(MissingKey(name)))
-					Print.block!(View.configured_unreachable)
+					Print.error!(ErrorView.error(MissingKey(name)))
+					Print.error!(ErrorView.configured_unreachable)
 					return state
 				}
 			}
@@ -35,8 +35,8 @@ StartSession :: [].{
 			match Server.reach!(active.ports, target) {
 				Ok(reached) => reached
 				Err(err) => {
-					Print.block!(ErrorView.error_for(target.profile, err))
-					Print.block!(View.configured_unreachable)
+					Print.error!(ErrorView.error_for(target.profile, err))
+					Print.error!(ErrorView.configured_unreachable)
 					return state
 				}
 			}

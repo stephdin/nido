@@ -33,7 +33,7 @@ ResumeSession :: [].{
 				state
 			}
 			Err(StoreErr(message)) => {
-				Print.block!(View.sessions_read_failed(message))
+				Print.error!(ErrorView.sessions_read_failed(message))
 				state
 			}
 		}
@@ -48,7 +48,7 @@ pick! = |store, state| {
 		match (store.recent!)(limit) {
 			Ok(list) => list
 			Err(StoreErr(message)) => {
-				Print.block!(View.sessions_read_failed(message))
+				Print.error!(ErrorView.sessions_read_failed(message))
 				return Err(Unchanged)
 			}
 		}
@@ -59,7 +59,7 @@ pick! = |store, state| {
 	}
 
 	Print.line!(ListView.sessions_hint)
-	match Pick.ask!(ListView.sessions_prompt, AskAgain, |line| listed(summaries, line)) {
+	match Pick.ask!(ListView.sessions_prompt, |line| listed(summaries, line)) {
 		Chosen(id) => Ok(id)
 		Empty => {
 			Print.block!(View.session_unchanged)
@@ -120,7 +120,7 @@ reopen! = |state, loaded| {
 		match Provider.from_word(conversation.provider) {
 			Ok(found) => found
 			Err(Unknown) => {
-				Print.block!(View.saved_provider(conversation.provider))
+				Print.error!(ErrorView.saved_provider(conversation.provider))
 				return State.away(state, stored)
 			}
 		}
@@ -136,7 +136,7 @@ reopen! = |state, loaded| {
 		match Provider.target(configured, profile, state.env) {
 			Ok(found) => found
 			Err(MissingKey(name)) => {
-				Print.block!(ErrorView.error(MissingKey(name)))
+				Print.error!(ErrorView.error(MissingKey(name)))
 				return State.away(state, stored)
 			}
 		}
@@ -144,7 +144,7 @@ reopen! = |state, loaded| {
 		match Server.reach!(active.ports, target) {
 			Ok(reached) => reached
 			Err(err) => {
-				Print.block!(ErrorView.error_for(profile, err))
+				Print.error!(ErrorView.error_for(profile, err))
 				return State.away(state, stored)
 			}
 		}
@@ -152,7 +152,7 @@ reopen! = |state, loaded| {
 		match Models.find(models, conversation.model) {
 			Ok(found) => found
 			Err(Missing) => {
-				Print.block!(View.model_gone(conversation.model))
+				Print.error!(ErrorView.model_gone(conversation.model))
 				return State.away(state, stored)
 			}
 		}

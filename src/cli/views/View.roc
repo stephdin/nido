@@ -1,4 +1,5 @@
 import ./Ansi
+import ./ErrorView
 import ./Style
 import ../Input
 import ../../agent/Prompt
@@ -23,7 +24,7 @@ View :: [].{
 			ServerDown(url, provider) =>
 				[
 					Style.nido,
-					no_server_event(provider, url),
+					ErrorView.no_server(provider, url),
 					Ansi.dim(Provider.unreachable_hint(provider)),
 					waiting_for_server(0),
 				]
@@ -121,26 +122,11 @@ View :: [].{
 	resumed_endpoint = |dest, name|
 		Ansi.dim("Conversation resumed · ${dest.label} · ${name} · ${dest.host}")
 
-	## A resumed session whose saved provider no preset names any more.
-	saved_provider : Str -> Str
-	saved_provider = |word|
-		"This session was saved on ${word}, which is not a known provider. Use /provider to switch."
-
-	## A resumed session whose provider no longer lists its model.
-	model_gone : Str -> Str
-	model_gone = |name|
-		"The server no longer lists ${name}. Use /model to pick another."
-
 	## A message typed while the conversation's provider and model are not the
 	## active ones: nothing is sent until the user switches explicitly.
 	not_here : Str, Str -> Str
 	not_here = |label, name|
 		"This conversation is on ${label} · ${name}. Use /provider or /model to switch."
-
-	## `/new` when the configured default cannot be reached: the active endpoint stays.
-	configured_unreachable : Str
-	configured_unreachable =
-		Ansi.dim("Could not reach the configured provider. Still using the current one.")
 
 	## Enter, Ctrl+C or Ctrl+D at the sessions picker.
 	session_unchanged : Str
@@ -149,16 +135,6 @@ View :: [].{
 	## `/resume <id>` when that session is not saved.
 	session_missing : U64 -> Str
 	session_missing = |id| Ansi.dim("No saved session #${id.to_str()}.")
-
-	## Start-up warning when `sessions.db` cannot be used.
-	sessions_off : Str -> Str
-	sessions_off = |reason| Ansi.dim("Sessions are off: ${reason}")
-
-	sessions_save_failed : Str -> Str
-	sessions_save_failed = |reason| Ansi.dim("Sessions could not be saved: ${reason}")
-
-	sessions_read_failed : Str -> Str
-	sessions_read_failed = |reason| Ansi.dim("Sessions could not be read: ${reason}")
 
 	## The heading of `/provider`.
 	provider_title : Str
@@ -210,7 +186,7 @@ View :: [].{
 	setup_wait_event = |e|
 		match e {
 			ServerDown(url, provider) => {
-				down = no_server_event(provider, url)
+				down = ErrorView.no_server(provider, url)
 				"${Ansi.clear_line}${down}\n${waiting_in_setup(0)}"
 			}
 			StillDown(seconds) => "${Ansi.clear_line}${waiting_in_setup(seconds)}"
@@ -287,14 +263,6 @@ title_parts = |{ ports, model }| {
 	{ provider, model: model.name, folder: ports.project.folder }
 }
 
-no_server_event : Provider.Profile, Str -> Str
-no_server_event = |provider, url|
-	if provider.waits {
-		"No llama.cpp server at ${url}"
-	} else {
-		"No server at ${url}."
-	}
-
 keys_hint : Str
 keys_hint = "Enter keeps the current value, Ctrl+C cancels."
 
@@ -360,7 +328,7 @@ expect View.connecting("http://127.0.0.1:9931/v1") == "${Ansi.bold("nido")}${Sty
 
 expect
 	View.wait_event(ServerDown("http://x/v1", Provider.llama_cpp))
-		== "${Style.nido}\nNo llama.cpp server at http://x/v1\n${Ansi.dim("Start llama-server, or change url in nido.conf.")}\n${Style.going("waiting for the server…")}${Ansi.dim(" 0s (Ctrl+C to change settings)")}"
+		== "${Style.nido}\nNo llama.cpp server at http://x/v1.\n${Ansi.dim("Start llama-server, or change url in nido.conf.")}\n${Style.going("waiting for the server…")}${Ansi.dim(" 0s (Ctrl+C to change settings)")}"
 
 expect
 	View.wait_event(ServerDown("https://x/v1", Provider.opencode_zen))
@@ -416,8 +384,6 @@ expect View.resumed(12, "Fix the parser bug", 14) == "Resumed #12 · Fix the par
 expect View.resumed(9, "Other", 1) == "Resumed #9 · Other · 1 message."
 
 expect View.session_missing(12) == Ansi.dim("No saved session #12.")
-
-expect View.sessions_off("locked") == Ansi.dim("Sessions are off: locked")
 
 # Setup
 

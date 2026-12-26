@@ -80,7 +80,7 @@ FindPath :: [].{
 					Page.past_end("Found ${found} matching ${query.pattern}.", query.offset)
 				} else {
 					Page.show({
-						noun: "matches",
+						noun: "files",
 						lines: matched.drop_first(query.offset).take_first(max_paths),
 						offset: query.offset,
 						total,
@@ -151,7 +151,7 @@ expect {
 		$i = $i + 1
 	}
 	first = FindPath.result({ pattern: "*.roc", offset: 0 }, Ok($files))
-	first.ends_with("[Showing matches 1–50 of 60. Use offset: 50.]")
+	first.ends_with("[Showing files 1–50 of 60. Use offset: 50.]")
 }
 
 expect {

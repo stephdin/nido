@@ -1,6 +1,7 @@
+import ./Ansi
 import ../../llm/Provider
 
-## What nido says when something fails, for every error there is. Pure.
+## What nido says when something fails: all of it goes to stderr. Pure.
 ErrorView :: [].{
 
 	error = |err|
@@ -38,14 +39,45 @@ ErrorView :: [].{
 			Unreachable(url) => extra_unreachable(provider, url)
 			_ => error(err)
 		}
+
+	## No answer from the server, as an error and above the waiting line.
+	no_server : Provider.Profile, Str -> Str
+	no_server = |provider, url|
+		if provider.waits {
+			"No llama.cpp server at ${url}."
+		} else {
+			"No server at ${url}."
+		}
+
+	## A resumed session whose saved provider no preset names any more.
+	saved_provider : Str -> Str
+	saved_provider = |word|
+		"This session was saved on ${word}, which is not a known provider. Use /provider to switch."
+
+	## A resumed session whose provider no longer lists its model.
+	model_gone : Str -> Str
+	model_gone = |name|
+		"The server no longer lists ${name}. Use /model to pick another."
+
+	## `/new` when the configured default cannot be reached: the active endpoint stays.
+	configured_unreachable : Str
+	configured_unreachable =
+		Ansi.dim("Could not reach the configured provider. Still using the current one.")
+
+	## Start-up warning when `sessions.db` cannot be used.
+	sessions_off : Str -> Str
+	sessions_off = |reason| Ansi.dim("Sessions are off: ${reason}")
+
+	sessions_save_failed : Str -> Str
+	sessions_save_failed = |reason| Ansi.dim("Sessions could not be saved: ${reason}")
+
+	sessions_read_failed : Str -> Str
+	sessions_read_failed = |reason| Ansi.dim("Sessions could not be read: ${reason}")
 }
 
 extra_unreachable = |provider, url| {
-	if provider.waits {
-		"No llama.cpp server at ${url}."
-	} else {
-		"No server at ${url}.\n${Provider.unreachable_hint(provider)}"
-	}
+	found = ErrorView.no_server(provider, url)
+	if (provider.waits) found else "${found}\n${Provider.unreachable_hint(provider)}"
 }
 
 ## `yes or no`.
@@ -77,3 +109,5 @@ expect ErrorView.error(BadStatus(404.U16, "gone")) == "The server answered 404: 
 expect ErrorView.error_for(Provider.llama_cpp, Unreachable("http://x/v1")) == "No llama.cpp server at http://x/v1."
 
 expect ErrorView.error_for(Provider.opencode_zen, Unreachable("https://x/v1")) == "No server at https://x/v1.\nCheck url and api_key in nido.conf and .env."
+
+expect ErrorView.sessions_off("locked") == Ansi.dim("Sessions are off: locked")

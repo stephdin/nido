@@ -187,6 +187,9 @@ each one verbatim.
 - **Outcomes and errors**: a sentence saying what happened or what to do next:
   `Connected to http://…`, `Tools saved in nido.conf.`,
   `Start llama-server, or change url in nido.conf.`
+- What **failed** is worded in `ErrorView` and goes to stderr, through
+  `Print.error!` or `Print.error_line!`. A note about what the user typed
+  (`No saved session #12.`) is not a failure and goes to stdout.
 - **Tools** speak in verbs: read, list, write, edit, run.
 - Never an exclamation mark, never an apology, never personality for its own
   sake.
@@ -250,7 +253,8 @@ noticed, nowhere else.
   function, not even with a fake port.
 
 `task lint` (part of `task check`) checks what a machine can: the rings and
-pure imports, that only `Print` writes in `cli/`, line width, one-line record
+pure imports, that only `Print` writes in `cli/`, that `ErrorView`'s words go to
+stderr, line width, one-line record
 types, the module's `##` doc and retired words like "round". The rest of this
 page is for the reader.
 

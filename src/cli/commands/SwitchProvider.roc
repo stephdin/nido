@@ -64,7 +64,7 @@ SwitchProvider :: [].{
 			match Provider.target(configured, chosen, $vars) {
 				Ok(found) => found
 				Err(MissingKey(name)) => {
-					Print.block!(ErrorView.error(MissingKey(name)))
+					Print.error!(ErrorView.error(MissingKey(name)))
 					return state
 				}
 			}
