@@ -1,7 +1,5 @@
-import pf.Stderr
-import pf.Stdout
-import ./Ansi
 import ./Picker
+import ./Print
 import ./View
 import ../agent/Server
 import ../agent/Session
@@ -17,16 +15,16 @@ Start :: [].{
 	## for setup again when Ctrl+C cuts the server wait.
 	run! : Session.Ports, Config.Save, Try(Str, [Unset]) => Try(Session.Active, RunErr)
 	run! = |ports, save, preferred| {
-		Stdout.write!(View.connecting(ports.endpoint.url)) ?? {}
+		Print.text!(View.connecting(ports.endpoint.url))
 		models =
 			match Server.connect!(ports, on_wait!) {
 				Ok(list) => list
 				Err(Interrupted) => {
-					Stdout.write!(Ansi.clear_line) ?? {}
+					Print.clear_line!()
 					return Err(Settings)
 				}
 				Err(err) => {
-					Stdout.line!(View.nido) ?? {}
+					Print.line!(View.nido)
 					return failed!(ports.endpoint.provider, err)
 				}
 			}
@@ -40,7 +38,7 @@ Start :: [].{
 					Err(Pick) => {
 						# The first time, the name replaces the connecting line.
 						if !$picked {
-							Stdout.write!(View.nido) ?? {}
+							Print.text!(View.nido)
 						}
 						$picked = True
 						match Picker.pick!(ports, Err(None)) {
@@ -56,19 +54,19 @@ Start :: [].{
 					(save.model!)(active.model.id) ?? {}
 					# After a pick, the title starts on a clean screen.
 					if $picked {
-						Stdout.write!(Ansi.clear_screen) ?? {}
+						Print.clear!()
 					}
 					return Ok(active)
 				}
 				Err(Interrupted) => return Err(Quit)
 				Err(LoadFailed(name)) => {
-					Stdout.write!(Ansi.clear_line) ?? {}
-					Stderr.line!(View.error(LoadFailed(name))) ?? {}
+					Print.clear_line!()
+					Print.error_line!(View.error(LoadFailed(name)))
 					$picked = True
 					$next = Err(Pick)
 				}
 				Err(err) => {
-					Stdout.write!(Ansi.clear_line) ?? {}
+					Print.clear_line!()
 					return failed!(ports.endpoint.provider, err)
 				}
 			}
@@ -77,10 +75,10 @@ Start :: [].{
 
 	## Prints the status line for each `Server.WaitEvent`.
 	on_wait! : Server.WaitEvent => {}
-	on_wait! = |event| Stdout.write!(View.wait_event(event)) ?? {}
+	on_wait! = |event| Print.text!(View.wait_event(event))
 }
 
 failed! = |provider, err| {
-	Stderr.line!(View.error_for(provider, err)) ?? {}
+	Print.error_line!(View.error_for(provider, err))
 	Err(Failed)
 }

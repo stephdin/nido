@@ -1,6 +1,5 @@
-import pf.Stdout
-import ./Ansi
 import ./Input
+import ./Print
 import ./Read
 import ./ToolView
 import ../agent/Session
@@ -14,21 +13,21 @@ Approve :: [].{
 	## Ctrl+C or Ctrl+D: `Stop`, also at the reason.
 	ask! : Tools.Action => Tools.Approval
 	ask! = |action| {
-		Stdout.write!(ToolView.preview(action)) ?? {}
+		Print.text!(ToolView.preview(action))
 		while True {
 			answer =
 				match Read.line!(ToolView.approve_prompt) {
 					Typed(line) => {
-						Stdout.write!(Ansi.clear_above) ?? {}
+						Print.clear_above!()
 						Input.answer(line)
 					}
 					Garbled => {
-						Stdout.write!(Ansi.clear_above) ?? {}
+						Print.clear_above!()
 						Invalid
 					}
 					# Ctrl+C or Ctrl+D: leave the cursor after the question.
 					Interrupted | Closed => {
-						Stdout.line!("") ?? {}
+						Print.newline!()
 						return Stop
 					}
 				}
@@ -48,7 +47,7 @@ reason! = ||
 		Typed(line) => Deny(line.trim())
 		Garbled => Deny("")
 		Interrupted | Closed => {
-			Stdout.line!("") ?? {}
+			Print.newline!()
 			Stop
 		}
 	}

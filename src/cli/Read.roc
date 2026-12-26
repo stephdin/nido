@@ -1,6 +1,6 @@
 import pf.Signal
 import pf.Stdin
-import pf.Stdout
+import ./Print
 
 ## Reading one line after a prompt. A Ctrl+C is acknowledged right here, where
 ## it is noticed, so no caller has to.
@@ -13,7 +13,7 @@ Read :: [].{
 	## The line after `prompt` (printed first), without its newline.
 	line! : Str => Line
 	line! = |prompt| {
-		Stdout.write!(prompt) ?? {}
+		Print.text!(prompt)
 		match Stdin.line!() {
 			Ok(text) => Typed(text)
 			Err(Interrupted) => {

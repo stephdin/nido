@@ -1,10 +1,8 @@
 import pf.Signal
-import pf.Stderr
-import pf.Stdout
-import ./Ansi
 import ./ChatView
 import ./Input
 import ./Picker
+import ./Print
 import ./Read
 import ./Resume
 import ./Setup
@@ -68,7 +66,7 @@ Repl :: [].{
 		{ ports, display, env, api_key_env } = match ready {
 			Ok(r) => r
 			Err(Quit) => {
-				Stdout.line!("")?
+				Print.newline!()
 				return Ok({})
 			}
 		}
@@ -77,7 +75,7 @@ Repl :: [].{
 			Ok(ok) => ok
 			# Ctrl+C or Ctrl+D: leave quietly, on a new line.
 			Err(Quit) => {
-				Stdout.line!("")?
+				Print.newline!()
 				return Ok({})
 			}
 			Err(Failed) => return Err(Exit(1))
@@ -89,13 +87,13 @@ Repl :: [].{
 		var $default = default_of($active, $api_key_env)
 
 		folder = $active.ports.project.folder
-		Stdout.line!(title_of($active, folder))?
+		Print.line!(title_of($active, folder))
 
 		var $conversation = Session.new_conversation!($active, options.permissions)
 		var $session = Err(Unsaved)
 		var $ready = True
 		var $store_warned = store_problem.is_ok()
-		warn_cut!($conversation.instructions)?
+		warn_cut!($conversation.instructions)
 		warn_store!(store_problem)
 		while True {
 			# A Ctrl+C left pending would interrupt the next read too.
@@ -106,16 +104,16 @@ Repl :: [].{
 					Garbled => ""
 					# Ctrl+C or Ctrl+D: leave quietly, on a new line.
 					Interrupted | Closed => {
-						Stdout.line!("")?
+						Print.newline!()
 						break
 					}
 				}
 			match Input.command(line) {
 				Empty => {}
 				Quit => break
-				Help => Stdout.write!(View.block(View.help))?
+				Help => Print.block!(View.help)
 				Model => {
-					switched = switch!($active, $conversation, writes.config, folder)?
+					switched = switch!($active, $conversation, writes.config, folder)
 					if switched.changed {
 						$active = switched.active
 						$conversation = switched.conversation
@@ -141,7 +139,7 @@ Repl :: [].{
 							$default = default_of($active, $api_key_env)
 							$conversation = Session.following($active, $conversation)
 							$ready = True
-							Stdout.write!(window_title_of($active, folder))?
+							Print.text!(window_title_of($active, folder))
 							saved = persist!(
 								$active,
 								store,
@@ -173,7 +171,7 @@ Repl :: [].{
 							if moved {
 								$conversation = Session.following($active, $conversation)
 								$ready = True
-								Stdout.write!(window_title_of($active, folder))?
+								Print.text!(window_title_of($active, folder))
 								saved = persist!(
 									$active,
 									store,
@@ -198,9 +196,9 @@ Repl :: [].{
 							)
 							$session = Err(Unsaved)
 							$ready = True
-							Stdout.write!(Ansi.clear_screen)?
-							Stdout.line!(title_of($active, folder))?
-							warn_cut!($conversation.instructions)?
+							Print.clear!()
+							Print.line!(title_of($active, folder))
+							warn_cut!($conversation.instructions)
 						}
 						Err(None) => {}
 					}
@@ -225,15 +223,13 @@ Repl :: [].{
 				Context => {
 					prompt = Session.prompt_text($conversation.messages) ?? ""
 					tools = Tools.offered($conversation.permissions).map(|tool| tool.name)
-					Stdout.write!(
-						View.block(
-							View.context({
-								prompt,
-								tools,
-								messages: $conversation.messages,
-							}),
-						),
-					)?
+					Print.block!(
+						View.context({
+							prompt,
+							tools,
+							messages: $conversation.messages,
+						}),
+					)
 				}
 				Resume(Ok(id)) => {
 					match resume!($active, store, id, $conversation.permissions, $env, $default) {
@@ -266,14 +262,16 @@ Repl :: [].{
 								}
 								Err(Unchanged) => {}
 							}
-						Err(Cancelled) => Stdout.write!(View.block(View.session_unchanged))?
+						Err(Cancelled) => Print.block!(View.session_unchanged)
 						Err(Empty) => {}
-						Err(Quit) =>
-							Stdout.write!("\n${View.block(View.session_unchanged)}")?
+						Err(Quit) => {
+							Print.newline!()
+							Print.block!(View.session_unchanged)
+						}
 						Err(Failed) => {}
 					}
 				}
-				Unknown(command) => Stdout.write!(View.block(View.unknown_command(command)))?
+				Unknown(command) => Print.block!(View.unknown_command(command))
 				Message(prompt) => {
 					if $ready
 						and on_endpoint(
@@ -281,7 +279,7 @@ Repl :: [].{
 							$active.model.id,
 							$conversation,
 						) {
-						result = ask!($active, $display, $conversation, prompt)?
+						result = ask!($active, $display, $conversation, prompt)
 						$conversation = result.conversation
 						if result.changed {
 							saved = save_and_track!(
@@ -295,14 +293,12 @@ Repl :: [].{
 							$store_warned = saved.warned
 						}
 					} else {
-						Stdout.write!(
-							View.block(
-								View.not_here(
-									Provider.label_of($conversation.provider),
-									$conversation.model,
-								),
+						Print.block!(
+							View.not_here(
+								Provider.label_of($conversation.provider),
+								$conversation.model,
 							),
-						)?
+						)
 					}
 				}
 			}
@@ -409,12 +405,12 @@ new_session! = |active, default, env| {
 		match Provider.target(default.configured, default.configured.profile.name, env) {
 			Ok(found) => found
 			Err(Unknown) => {
-				Stdout.write!(View.block(View.configured_unreachable)) ?? {}
+				Print.block!(View.configured_unreachable)
 				return Err(None)
 			}
 			Err(MissingKey(name)) => {
-				Stdout.write!(View.block(View.error(MissingKey(name)))) ?? {}
-				Stdout.write!(View.block(View.configured_unreachable)) ?? {}
+				Print.block!(View.error(MissingKey(name)))
+				Print.block!(View.configured_unreachable)
 				return Err(None)
 			}
 		}
@@ -428,8 +424,8 @@ new_session! = |active, default, env| {
 		match Server.models!(ports) {
 			Ok(found) => found
 			Err(err) => {
-				Stdout.write!(View.block(View.error_for(target.profile, err))) ?? {}
-				Stdout.write!(View.block(View.configured_unreachable)) ?? {}
+				Print.block!(View.error_for(target.profile, err))
+				Print.block!(View.configured_unreachable)
 				return Err(None)
 			}
 		}
@@ -445,12 +441,12 @@ new_session! = |active, default, env| {
 	match Server.select!(ports, model, Start.on_wait!) {
 		Ok(selected) => Ok(selected)
 		Err(Interrupted) => {
-			Stdout.line!(View.still_using(active.model.name)) ?? {}
+			Print.line!(View.still_using(active.model.name))
 			Err(None)
 		}
 		Err(err) => {
-			Stdout.write!(Ansi.clear_line) ?? {}
-			Stderr.line!(View.error_for(target.profile, err)) ?? {}
+			Print.clear_line!()
+			Print.error_line!(View.error_for(target.profile, err))
 			Err(None)
 		}
 	}
@@ -459,7 +455,7 @@ new_session! = |active, default, env| {
 ## The dim warning after the title when `sessions.db` cannot be used.
 warn_store! = |problem| {
 	match problem {
-		Ok(reason) => Stdout.write!(View.block(View.sessions_off(reason))) ?? {}
+		Ok(reason) => Print.block!(View.sessions_off(reason))
 		Err(None) => {}
 	}
 }
@@ -479,7 +475,7 @@ save_and_track! = |active, store, session, conversation, warned| {
 		Ok(id) => { session: Ok(id), warned }
 		Err(StoreErr(message)) => {
 			if !warned {
-				Stdout.write!(View.block(View.sessions_save_failed(message))) ?? {}
+				Print.block!(View.sessions_save_failed(message))
 			}
 			{ session, warned: True }
 		}
@@ -509,11 +505,11 @@ resume! = |active, store, id, permissions, env, default| {
 		match (store.load!)(id) {
 			Ok(stored) => stored
 			Err(Missing) => {
-				Stdout.write!(View.block(View.session_missing(id))) ?? {}
+				Print.block!(View.session_missing(id))
 				return Err(Unchanged)
 			}
 			Err(StoreErr(message)) => {
-				Stdout.write!(View.block(View.sessions_read_failed(message))) ?? {}
+				Print.block!(View.sessions_read_failed(message))
 				return Err(Unchanged)
 			}
 		}
@@ -525,46 +521,42 @@ resume! = |active, store, id, permissions, env, default| {
 			saved
 		}
 	folder = active.ports.project.folder
-	Stdout.write!(Ansi.clear_screen) ?? {}
-	Stdout.line!(
+	Print.clear!()
+	Print.line!(
 		View.title({
 			provider: Provider.label_of(conversation.provider),
 			model: conversation.model,
 			folder,
 		}),
-	) ?? {}
-	Stdout.write!(
-		View.block(
-			View.resumed(
-				loaded.id,
-				Transcript.title(conversation.messages),
-				conversation.messages.len(),
-			),
+	)
+	Print.block!(
+		View.resumed(
+			loaded.id,
+			Transcript.title(conversation.messages),
+			conversation.messages.len(),
 		),
-	) ?? {}
+	)
 	profile =
 		match Provider.from_word(conversation.provider) {
 			Ok(found) => found
 			Err(Unknown) => {
-				Stdout.write!(View.block(View.saved_provider(conversation.provider))) ?? {}
+				Print.block!(View.saved_provider(conversation.provider))
 				return Ok(kept(active, loaded.id, conversation, permissions))
 			}
 		}
 	url = Provider.url_for(profile, default.configured.profile, default.configured.url)
-	Stdout.write!(
-		View.block(
-			View.resumed_endpoint(
-				Provider.destination(profile, url),
-				conversation.model,
-			),
+	Print.block!(
+		View.resumed_endpoint(
+			Provider.destination(profile, url),
+			conversation.model,
 		),
-	) ?? {}
+	)
 	override = Provider.override_for(default.configured, profile)
 	headers =
 		match Provider.auth_headers(profile, override, env) {
 			Ok(found) => found
 			Err(MissingKey(name)) => {
-				Stdout.write!(View.block(View.error(MissingKey(name)))) ?? {}
+				Print.block!(View.error(MissingKey(name)))
 				return Ok(kept(active, loaded.id, conversation, permissions))
 			}
 		}
@@ -575,12 +567,12 @@ resume! = |active, store, id, permissions, env, default| {
 				match Models.find(list, conversation.model) {
 					Ok(found) => found
 					Err(Missing) => {
-						Stdout.write!(View.block(View.model_gone(conversation.model))) ?? {}
+						Print.block!(View.model_gone(conversation.model))
 						return Ok(kept(active, loaded.id, conversation, permissions))
 					}
 				}
 			Err(err) => {
-				Stdout.write!(View.block(View.error_for(profile, err))) ?? {}
+				Print.block!(View.error_for(profile, err))
 				return Ok(kept(active, loaded.id, conversation, permissions))
 			}
 		}
@@ -621,32 +613,30 @@ window_title_of = |active, folder| {
 ## The dim warning after the title when `AGENTS.md` was cut.
 warn_cut! = |instructions| {
 	warn = View.instructions_cut(instructions)
-	if warn.is_empty() {
-		Ok({})
-	} else {
-		Stdout.write!(View.block(warn))
+	if !warn.is_empty() {
+		Print.block!(warn)
 	}
 }
 
 ## Returns the conversation with the turn, and whether the turn ran; a failed
 ## request keeps the old conversation.
 ask! = |active, display, conversation, prompt| {
-	print! = |event| Stdout.write!(ChatView.event(display.thinking, event)) ?? {}
+	print! = |event| Print.text!(ChatView.event(display.thinking, event))
 	match Session.ask!(active, conversation, prompt, print!) {
 		Ok({ conversation: next, ending, usage }) => {
 			match ending {
 				Answered => {}
-				GaveUp => Stderr.write!(View.block(ChatView.stopped))?
-				Interrupted => Stdout.write!(View.block(ChatView.interrupted))?
+				GaveUp => Print.error!(ChatView.stopped)
+				Interrupted => Print.block!(ChatView.interrupted)
 			}
 			if display.statistics {
-				Stdout.write!(ChatView.usage(usage, active.model.context_size))?
+				Print.text!(ChatView.usage(usage, active.model.context_size))
 			}
-			Ok({ conversation: next, changed: True })
+			{ conversation: next, changed: True }
 		}
 		Err(err) => {
-			Stderr.write!(View.block(View.error(err)))?
-			Ok({ conversation, changed: False })
+			Print.error!(View.error(err))
+			{ conversation, changed: False }
 		}
 	}
 }
@@ -655,35 +645,36 @@ ask! = |active, display, conversation, prompt| {
 ## conversation; a conversation resumed on another provider moves here. Returns
 ## what to use from now on and whether anything changed.
 switch! = |active, conversation, save, folder| {
-	unchanged = Ok({ active, conversation, changed: False })
+	unchanged = { active, conversation, changed: False }
 	model =
 		match Picker.pick!(active.ports, Ok(active.model)) {
 			Ok(m) => m
 			Err(Failed) => return unchanged
 			Err(Cancelled) => {
-				Stdout.write!(View.block(View.model_unchanged))?
+				Print.block!(View.model_unchanged)
 				return unchanged
 			}
 			# Ctrl+C or Ctrl+D leave the cursor after the prompt.
 			Err(Quit) => {
-				Stdout.write!("\n${View.block(View.model_unchanged)}")?
+				Print.newline!()
+				Print.block!(View.model_unchanged)
 				return unchanged
 			}
 		}
 
 	elsewhere = !on_endpoint(active.ports.endpoint.provider.name, active.model.id, conversation)
 	if model.id == active.model.id and !elsewhere {
-		Stdout.write!(View.block(View.already_using(model.name)))?
+		Print.block!(View.already_using(model.name))
 		return unchanged
 	}
 
 	# A blank line; the loading line and the result go below it.
-	Stdout.write!("\n")?
+	Print.newline!()
 
 	match Server.select!(active.ports, model, Start.on_wait!) {
 		Ok(new) => {
 			(save.model!)(new.model.id) ?? {}
-			Stdout.write!(window_title_of(new, folder))?
+			Print.text!(window_title_of(new, folder))
 			text =
 				if elsewhere {
 					View.provider_switched(
@@ -693,16 +684,16 @@ switch! = |active, conversation, save, folder| {
 				} else {
 					View.switched(new.model.name)
 				}
-			Stdout.line!(text)?
-			Ok({ active: new, conversation: Session.following(new, conversation), changed: True })
+			Print.line!(text)
+			{ active: new, conversation: Session.following(new, conversation), changed: True }
 		}
 		Err(Interrupted) => {
-			Stdout.line!(View.still_using(active.model.name))?
+			Print.line!(View.still_using(active.model.name))
 			unchanged
 		}
 		Err(err) => {
-			Stdout.write!(Ansi.clear_line)?
-			Stderr.line!(View.error_for(active.ports.endpoint.provider, err))?
+			Print.clear_line!()
+			Print.error_line!(View.error_for(active.ports.endpoint.provider, err))
 			unchanged
 		}
 	}

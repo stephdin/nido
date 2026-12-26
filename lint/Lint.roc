@@ -1,5 +1,5 @@
 ## The house rules a machine can check, one file's text at a time: the rings,
-## line width, record layout, module docs and retired words. Pure.
+## who prints, line width, record layout, module docs and retired words. Pure.
 Lint :: [].{
 
 	## A rule broken at a line. `path` is relative to the repository, with `/`.
@@ -22,7 +22,8 @@ Lint :: [].{
 				$tests = True
 			}
 			layout = if ($tests) [] else too_wide(line).concat(crowded(line))
-			for message in rings(path, line).concat(retired(line)).concat(layout) {
+			house = rings(path, line).concat(prints(path, line)).concat(retired(line))
+			for message in house.concat(layout) {
 				$problems = $problems.append({ path, line: $n, message })
 			}
 		}
@@ -191,6 +192,17 @@ rings = |path, line| {
 	}
 }
 
+## In `src/cli/`, only `Print` writes to stdout and stderr.
+prints : Str, Str -> List(Str)
+prints = |path, line| {
+	writes = line.starts_with("import pf.Stdout") or line.starts_with("import pf.Stderr")
+	if writes and path.starts_with("src/cli/") and path != "src/cli/Print.roc" {
+		["Only Print writes in cli/: call it instead."]
+	} else {
+		[]
+	}
+}
+
 ## The ring a file in `src/` belongs to: its folder, or `main` for main.roc.
 ring : Str -> Str
 ring = |path|
@@ -331,6 +343,16 @@ expect rings("src/config/Config.roc", "import \"template.txt\" as text : Str") =
 
 # Outside src/, there are no rings.
 expect rings("lint/main.roc", "import pf.Stdout") == []
+
+expect prints("src/cli/Repl.roc", "import pf.Stdout") == ["Only Print writes in cli/: call it instead."]
+
+expect prints("src/cli/commands/SwitchModel.roc", "import pf.Stderr") != []
+
+expect prints("src/cli/Print.roc", "import pf.Stdout") == []
+
+expect prints("src/cli/Read.roc", "import pf.Stdin") == []
+
+expect prints("src/adapters/Files.roc", "import pf.Stdout") == []
 
 expect resolved("src/agent/tools/EditFile.roc", "../../llm/Chat") == "src/llm/Chat"
 

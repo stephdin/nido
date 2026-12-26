@@ -79,6 +79,7 @@ src/
     Resume.roc          the `/resume` picker
     Approve.roc         Session.Ports.approve!: the preview and `allow?`
     Read.roc            one line after a prompt; a Ctrl+C is acknowledged here
+    Print.roc           text out: the only writes to stdout and stderr in cli/
     Input.roc           what the user typed: server_url, choice, answer, command
     View.roc            text around the chat: start-up, picker, commands, errors
     ChatView.roc        text while the model answers: the stream and the usage line
@@ -179,7 +180,7 @@ is always a sentence, never empty.
 **Spacing.** Every printed block (reasoning, answer, a step's tool calls, the
 usage line, a message, the prompt) starts with one blank line and ends at the
 start of a line; nothing adds a blank line after itself. Messages go through
-`View.block(text)`; `View.prompt` brings its own blank line. Lines that belong
+`Print.block!(text)`; `View.prompt` brings its own blank line. Lines that belong
 together stay together: the tool calls of one step, a preview and its
 question, a command and its last lines. A status line (`◌ waiting…`,
 `◌ loading…`) stands where the next block's first line goes, so what replaces
@@ -219,6 +220,7 @@ noticed, nowhere else.
 - `##` documents the definition below it, in one or two lines that say what the
   name doesn't. `#` is a note inside a body, only for a surprise or an
   invariant a reader could not guess, never narrating the next line.
+- In `cli/`, only `Print` writes to stdout and stderr, cursor moves included.
 - Lines stay within 100 columns, a tab counting as 4; only package URLs may
   pass. `roc fmt` keeps function types on one line, so a long one gets a name
   (`Llm.OnEvent`).
@@ -228,8 +230,9 @@ noticed, nowhere else.
   function, not even with a fake port.
 
 `task lint` (part of `task check`) checks what a machine can: the rings and
-pure imports, line width, one-line record types, the module's `##` doc and
-retired words like "round". The rest of this page is for the reader.
+pure imports, that only `Print` writes in `cli/`, line width, one-line record
+types, the module's `##` doc and retired words like "round". The rest of this
+page is for the reader.
 
 ## Adding a tool
 

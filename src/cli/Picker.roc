@@ -1,6 +1,5 @@
-import pf.Stderr
-import pf.Stdout
 import ./Input
+import ./Print
 import ./Read
 import ./View
 import ../agent/Server
@@ -21,7 +20,7 @@ Picker :: [].{
 				Err(err) => return failed!(ports.endpoint.provider, err)
 			}
 
-		Stdout.line!(View.picker(models, current)) ?? {}
+		Print.line!(View.picker(models, current))
 		while True {
 			choice =
 				match Read.line!(View.pick_prompt) {
@@ -33,13 +32,13 @@ Picker :: [].{
 				Chosen(m) => return Ok(m)
 				Empty if current.is_ok() => return Err(Cancelled)
 				Empty => {}
-				Invalid => Stdout.line!(View.not_listed) ?? {}
+				Invalid => Print.line!(View.not_listed)
 			}
 		}
 	}
 }
 
 failed! = |provider, err| {
-	Stderr.write!(View.block(View.error_for(provider, err))) ?? {}
+	Print.error!(View.error_for(provider, err))
 	Err(Failed)
 }

@@ -1,8 +1,6 @@
-import pf.Stderr
-import pf.Stdout
-import ./Ansi
 import ./Input
 import ./Picker
+import ./Print
 import ./Read
 import ./Start
 import ./View
@@ -61,7 +59,7 @@ Setup :: [].{
 	## On first start, then writes `nido.conf` and `.env`. `Quit` is Ctrl+C or Ctrl+D.
 	first! : Session.Ports, Save, Env.Map, Config.KeyEnv, Config.Display => Try(Ready, [Quit])
 	first! = |ports, writes, env, api_key_env, display| {
-		Stdout.line!(View.setup_title) ?? {}
+		Print.line!(View.setup_title)
 		configured = {
 			profile: ports.endpoint.provider,
 			url: ports.endpoint.url,
@@ -87,7 +85,8 @@ Setup :: [].{
 	## if it is listed there; else the user picks one. Messages are printed here.
 	change! : ChangeInput => Try(Changed, [Cancelled])
 	change! = |{ active, writes, env, display, configured }| {
-		Stdout.line!("\n${View.setup_title}") ?? {}
+		Print.newline!()
+		Print.line!(View.setup_title)
 		answered =
 			match ask!(active.ports, configured, display, env) {
 				Ok(a) => a
@@ -122,7 +121,8 @@ Setup :: [].{
 	## changed and the reason was printed.
 	provider! : Session.Active, Save, Env.Map, Provider.Configured => Try(Switched, [Unchanged])
 	provider! = |active, writes, env, configured| {
-		Stdout.line!("\n${View.provider_title}") ?? {}
+		Print.newline!()
+		Print.line!(View.provider_title)
 		chosen =
 			match option!(
 				View.provider_options,
@@ -131,12 +131,13 @@ Setup :: [].{
 			) {
 				Ok(p) => p
 				Err(Cancelled) => {
-					Stdout.write!("\n${View.block(View.provider_unchanged)}") ?? {}
+					Print.newline!()
+					Print.block!(View.provider_unchanged)
 					return Err(Unchanged)
 				}
 			}
 		if chosen.name == active.ports.endpoint.provider.name {
-			Stdout.write!(View.block(View.already_using(chosen.label))) ?? {}
+			Print.block!(View.already_using(chosen.label))
 			return Err(Unchanged)
 		}
 		override = Provider.override_for(configured, chosen)
@@ -148,7 +149,8 @@ Setup :: [].{
 					match prompt_key!(chosen, name) {
 						Ok(found) => found
 						Err(Cancelled) => {
-							Stdout.write!("\n${View.block(View.provider_unchanged)}") ?? {}
+							Print.newline!()
+							Print.block!(View.provider_unchanged)
 							return Err(Unchanged)
 						}
 					}
@@ -161,7 +163,7 @@ Setup :: [].{
 			match Provider.auth_headers(chosen, override, $vars) {
 				Ok(found) => found
 				Err(MissingKey(name)) => {
-					Stdout.write!(View.block(View.error(MissingKey(name)))) ?? {}
+					Print.block!(View.error(MissingKey(name)))
 					return Err(Unchanged)
 				}
 			}
@@ -172,12 +174,13 @@ Setup :: [].{
 				Ok(m) => m
 				Err(Failed) => return Err(Unchanged)
 				Err(Cancelled) | Err(Quit) => {
-					Stdout.write!("\n${View.block(View.provider_unchanged)}") ?? {}
+					Print.newline!()
+					Print.block!(View.provider_unchanged)
 					return Err(Unchanged)
 				}
 			}
 		# A blank line; the loading line and the result go below it.
-		Stdout.write!("\n") ?? {}
+		Print.newline!()
 		match Server.select!(ports, model, Start.on_wait!) {
 			Ok(selected) => {
 				saved =
@@ -189,25 +192,25 @@ Setup :: [].{
 				match saved {
 					Ok({}) => {}
 					Err(SaveFailed(msg)) => {
-						Stderr.write!(View.block(View.error(SaveFailed(msg)))) ?? {}
+						Print.error!(View.error(SaveFailed(msg)))
 					}
 				}
 				saved_env = save_key!(writes.env, $pending, $vars)
-				Stdout.line!(
+				Print.line!(
 					View.provider_switched(
 						Provider.destination(chosen, url),
 						selected.model.name,
 					),
-				) ?? {}
+				)
 				Ok({ active: selected, env: saved_env, api_key_env: override })
 			}
 			Err(Interrupted) => {
-				Stdout.line!(View.still_using(active.model.name)) ?? {}
+				Print.line!(View.still_using(active.model.name))
 				Err(Unchanged)
 			}
 			Err(err) => {
-				Stdout.write!(Ansi.clear_line) ?? {}
-				Stderr.line!(View.error_for(chosen, err)) ?? {}
+				Print.clear_line!()
+				Print.error_line!(View.error_for(chosen, err))
 				Err(Unchanged)
 			}
 		}
@@ -217,19 +220,21 @@ Setup :: [].{
 	## even if saving fails. Messages are printed here.
 	tools! : Config.Save, Session.Permissions => Try(Session.Permissions, [Cancelled])
 	tools! = |save, current| {
-		Stdout.line!("\n${View.tools_title}") ?? {}
+		Print.newline!()
+		Print.line!(View.tools_title)
 		answered =
 			match ask_permissions!(current) {
 				Ok(p) => p
 				Err(Cancelled) => {
 					# Ctrl+C or Ctrl+D leave the cursor after the prompt.
-					Stdout.write!("\n${View.block(View.tools_unchanged)}") ?? {}
+					Print.newline!()
+					Print.block!(View.tools_unchanged)
 					return Err(Cancelled)
 				}
 			}
 		match (save.permissions!)(answered) {
-			Ok({}) => Stdout.write!(View.block(View.tools_saved)) ?? {}
-			Err(SaveFailed(msg)) => Stderr.write!(View.block(View.error(SaveFailed(msg)))) ?? {}
+			Ok({}) => Print.block!(View.tools_saved)
+			Err(SaveFailed(msg)) => Print.error!(View.error(SaveFailed(msg)))
 		}
 		Ok(answered)
 	}
@@ -290,7 +295,7 @@ ask! = |ports, configured, display, env| {
 	while True {
 		url =
 			if asks_url {
-				Stdout.line!(View.url_question(provider, $url)) ?? {}
+				Print.line!(View.url_question(provider, $url))
 				input = read!(View.setup_prompt)?
 				if (input.trim().is_empty()) $url else Input.server_url(input)
 			} else {
@@ -300,17 +305,18 @@ ask! = |ports, configured, display, env| {
 			match Provider.auth_headers(provider, override, $vars) {
 				Ok(found) => found
 				Err(MissingKey(name)) => {
-					Stdout.write!(Ansi.clear_line) ?? {}
-					Stderr.line!(View.error(MissingKey(name))) ?? {}
+					Print.clear_line!()
+					Print.error_line!(View.error(MissingKey(name)))
 					return Err(Cancelled)
 				}
 			}
 		checked = { ..ports, endpoint: { url, provider, client: (ports.client_for)(headers) } }
 		# A blank line, then the status line, which `connected` replaces.
-		Stdout.write!("\n${View.checking(url)}") ?? {}
-		match Server.connect!(checked, |e| Stdout.write!(View.setup_wait_event(e)) ?? {}) {
+		Print.newline!()
+		Print.text!(View.checking(url))
+		match Server.connect!(checked, |e| Print.text!(View.setup_wait_event(e))) {
 			Ok(models) => {
-				Stdout.line!(View.connected(url, models.len())) ?? {}
+				Print.line!(View.connected(url, models.len()))
 				answers = ask_display!(display)?
 				return Ok({
 					settings: { provider, url, display: answers },
@@ -322,7 +328,7 @@ ask! = |ports, configured, display, env| {
 				})
 			}
 			Err(Interrupted) => {
-				Stdout.line!("") ?? {}
+				Print.newline!()
 				if asks_url {
 					$url = url
 				} else {
@@ -330,8 +336,8 @@ ask! = |ports, configured, display, env| {
 				}
 			}
 			Err(err) => {
-				Stdout.write!(Ansi.clear_line) ?? {}
-				Stderr.line!(View.error_for(provider, err)) ?? {}
+				Print.clear_line!()
+				Print.error_line!(View.error_for(provider, err))
 				if asks_url {
 					$url = url
 				} else {
@@ -347,10 +353,10 @@ ask! = |ports, configured, display, env| {
 prompt_key! : Provider.Profile, Str => Try(Str, [Cancelled])
 prompt_key! = |provider, name| {
 	while True {
-		Stdout.line!(View.key_question(provider, name)) ?? {}
+		Print.line!(View.key_question(provider, name))
 		input = read!(View.setup_prompt)?
 		key = input.trim()
-		Stdout.write!(Ansi.clear_above) ?? {}
+		Print.clear_above!()
 		if !key.is_empty() {
 			return Ok(key)
 		}
@@ -367,7 +373,7 @@ save_key! = |env_save, pending, env|
 			match (env_save.set!)(key.name, key.value) {
 				Ok(updated) => updated
 				Err(EnvSaveFailed(message)) => {
-					Stderr.write!(View.block(View.error(EnvSaveFailed(message)))) ?? {}
+					Print.error!(View.error(EnvSaveFailed(message)))
 					env
 				}
 			}
@@ -385,13 +391,13 @@ ask_display! = |display| {
 option! = |{ question, items }, current, prompt| {
 	labels = items.map(|(label, note, _)| (label, note))
 	chosen = items.keep_if(|(_, _, value)| value == current).map(|(label, _, _)| label)
-	Stdout.line!(View.options(question, labels, chosen.first() ?? "")) ?? {}
+	Print.line!(View.options(question, labels, chosen.first() ?? ""))
 	while True {
 		input = read!(prompt)?
 		match Input.choice(items, input) {
 			Chosen((_, _, value)) => return Ok(value)
 			Empty => return Ok(current)
-			Invalid => Stdout.line!(View.not_listed) ?? {}
+			Invalid => Print.line!(View.not_listed)
 		}
 	}
 }
@@ -418,7 +424,7 @@ move! = |answered, active, provider_changed| {
 				}
 		}
 	# A blank line; the loading line and the result go below it.
-	Stdout.write!("\n") ?? {}
+	Print.newline!()
 	match Server.select!(answered.ports, model, Start.on_wait!) {
 		Ok(moved) => {
 			text =
@@ -432,13 +438,13 @@ move! = |answered, active, provider_changed| {
 				} else {
 					View.switched(moved.model.name)
 				}
-			Stdout.line!(text) ?? {}
+			Print.line!(text)
 			Ok(moved)
 		}
 		Err(Interrupted) => Err(Cancelled)
 		Err(err) => {
-			Stdout.write!(Ansi.clear_line) ?? {}
-			Stderr.line!(View.error_for(answered.ports.endpoint.provider, err)) ?? {}
+			Print.clear_line!()
+			Print.error_line!(View.error_for(answered.ports.endpoint.provider, err))
 			Err(Cancelled)
 		}
 	}
@@ -448,12 +454,13 @@ move! = |answered, active, provider_changed| {
 save! : Config.Save, Config.Setup => {}
 save! = |save, settings|
 	match (save.settings!)(settings) {
-		Ok({}) => Stdout.write!(View.block(View.settings_saved)) ?? {}
-		Err(SaveFailed(msg)) => Stderr.write!(View.block(View.error(SaveFailed(msg)))) ?? {}
+		Ok({}) => Print.block!(View.settings_saved)
+		Err(SaveFailed(msg)) => Print.error!(View.error(SaveFailed(msg)))
 	}
 
 ## Ctrl+C leaves the cursor after a prompt or a status line.
 cancelled! = || {
-	Stdout.write!("\n${View.block(View.settings_unchanged)}") ?? {}
+	Print.newline!()
+	Print.block!(View.settings_unchanged)
 	Err(Cancelled)
 }

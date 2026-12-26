@@ -4,8 +4,6 @@ app [main!] {
 }
 
 import pf.Signal
-import pf.Stderr
-import pf.Stdout
 import ./adapters/Clock
 import ./adapters/ConfigFile
 import ./adapters/EnvFile
@@ -15,8 +13,8 @@ import ./adapters/Project
 import ./adapters/Random
 import ./adapters/Shell
 import ./adapters/TranscriptStore
-import ./cli/Ansi
 import ./cli/Approve
+import ./cli/Print
 import ./cli/Repl
 import ./cli/View
 import ./llm/Provider
@@ -26,11 +24,11 @@ main! = |_args| {
 	# Ctrl+C interrupts the blocking call instead of ending the program.
 	Signal.catch!([Interrupt]) ?? {}
 
-	Stdout.write!(Ansi.clear_screen)?
+	Print.clear!()
 	loaded = match ConfigFile.load!() {
 		Ok(value) => value
 		Err(err) => {
-			Stderr.line!(View.error(err))?
+			Print.error_line!(View.error(err))
 			return Err(Exit(1))
 		}
 	}
@@ -40,7 +38,7 @@ main! = |_args| {
 		match EnvFile.load!() {
 			Ok(map) => map
 			Err(err) => {
-				Stderr.line!(View.error(err))?
+				Print.error_line!(View.error(err))
 				return Err(Exit(1))
 			}
 		}
@@ -48,7 +46,7 @@ main! = |_args| {
 		match Provider.auth_headers(config.provider, config.api_key_env, env) {
 			Ok(found) => found
 			Err(MissingKey(name)) => {
-				Stderr.line!(View.error(MissingKey(name)))?
+				Print.error_line!(View.error(MissingKey(name)))
 				return Err(Exit(1))
 			}
 		}

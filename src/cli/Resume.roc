@@ -1,5 +1,5 @@
-import pf.Stdout
 import ./Input
+import ./Print
 import ./Read
 import ./View
 import ../agent/Transcript
@@ -16,11 +16,11 @@ Resume :: [].{
 				Ok(list) => list
 				Err(StoreErr(message)) => return failed!(message)
 			}
-		Stdout.write!(View.block(View.sessions(summaries, current, now_ms))) ?? {}
+		Print.block!(View.sessions(summaries, current, now_ms))
 		if summaries.is_empty() {
 			return Err(Empty)
 		}
-		Stdout.line!(View.sessions_hint) ?? {}
+		Print.line!(View.sessions_hint)
 		while True {
 			choice =
 				match Read.line!(View.sessions_prompt) {
@@ -32,10 +32,10 @@ Resume :: [].{
 				Id(id) =>
 					match summaries.keep_if(|summary| summary.id == id).first() {
 						Ok(summary) => return Ok(summary)
-						Err(_) => Stdout.line!(View.not_listed) ?? {}
+						Err(_) => Print.line!(View.not_listed)
 					}
 				Empty => return Err(Cancelled)
-				Invalid => Stdout.line!(View.not_listed) ?? {}
+				Invalid => Print.line!(View.not_listed)
 			}
 		}
 	}
@@ -49,6 +49,6 @@ limit : U64
 limit = 10
 
 failed! = |message| {
-	Stdout.write!(View.block(View.sessions_read_failed(message))) ?? {}
+	Print.block!(View.sessions_read_failed(message))
 	Err(Failed)
 }
