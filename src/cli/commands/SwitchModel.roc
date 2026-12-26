@@ -1,4 +1,4 @@
-import ../Picker
+import ../Pick
 import ../Print
 import ../State
 import ../View
@@ -23,7 +23,7 @@ SwitchModel :: [].{
 				}
 			}
 		model =
-			match Picker.pick!(endpoint, models, Ok(active.model)) {
+			match Pick.model!(endpoint, models, Ok(active.model)) {
 				Ok(m) => m
 				Err(Failed) => return state
 				Err(Cancelled) => {
@@ -31,7 +31,7 @@ SwitchModel :: [].{
 					return state
 				}
 				# Ctrl+C or Ctrl+D leave the cursor after the prompt.
-				Err(Quit) => {
+				Err(Left) => {
 					Print.newline!()
 					Print.block!(View.model_unchanged)
 					return state

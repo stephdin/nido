@@ -1,5 +1,6 @@
+import ../Input
+import ../Pick
 import ../Print
-import ../Resume
 import ../State
 import ../View
 import ../../agent/Server
@@ -17,22 +18,11 @@ ResumeSession :: [].{
 		id =
 			match which {
 				Ok(number) => number
-				Err(Unnumbered) => {
-					now_ms = (state.active.ports.clock.ms!)()
-					match Resume.pick!(world.store, state.open.saved, now_ms) {
-						Ok(summary) => summary.id
-						Err(Cancelled) => {
-							Print.block!(View.session_unchanged)
-							return state
-						}
-						Err(Quit) => {
-							Print.newline!()
-							Print.block!(View.session_unchanged)
-							return state
-						}
-						Err(Empty) | Err(Failed) => return state
+				Err(Unnumbered) =>
+					match pick!(world.store, state) {
+						Ok(picked) => picked
+						Err(Unchanged) => return state
 					}
-				}
 			}
 		match (world.store.load!)(id) {
 			Ok(stored) => reopen!(state, stored)
@@ -47,6 +37,52 @@ ResumeSession :: [].{
 		}
 	}
 }
+
+## The saved sessions, then the number of one at a `sessions › ` prompt.
+## `Unchanged`: none was picked, and the reason was printed.
+pick! : Transcript.Store, State.State => Try(U64, [Unchanged])
+pick! = |store, state| {
+	summaries =
+		match (store.recent!)(limit) {
+			Ok(list) => list
+			Err(StoreErr(message)) => {
+				Print.block!(View.sessions_read_failed(message))
+				return Err(Unchanged)
+			}
+		}
+	now_ms = (state.active.ports.clock.ms!)()
+	Print.block!(View.sessions(summaries, state.open.saved, now_ms))
+	if summaries.is_empty() {
+		return Err(Unchanged)
+	}
+
+	Print.line!(View.sessions_hint)
+	match Pick.ask!(View.sessions_prompt, AskAgain, |line| listed(summaries, line)) {
+		Chosen(id) => Ok(id)
+		Empty => {
+			Print.block!(View.session_unchanged)
+			Err(Unchanged)
+		}
+		Left => {
+			Print.newline!()
+			Print.block!(View.session_unchanged)
+			Err(Unchanged)
+		}
+	}
+}
+
+## How many sessions the list shows.
+limit : U64
+limit = 10
+
+## The session number typed, if the list shows it. They are not counted from 1.
+listed : List(Transcript.Summary), Str -> [Chosen(U64), Empty, Invalid]
+listed = |summaries, line|
+	match Input.session_id(line) {
+		Id(id) => if (summaries.any(|summary| summary.id == id)) Chosen(id) else Invalid
+		Empty => Empty
+		Invalid => Invalid
+	}
 
 ## Switch to the provider and model a loaded session was saved on. The resumed
 ## line names them and the destination host. If no preset has the provider's
@@ -120,3 +156,16 @@ reopen! = |state, loaded| {
 		}
 	State.resumed(state, { ports, model }, stored)
 }
+
+# Tests
+
+summary : U64 -> Transcript.Summary
+summary = |id| { id, title: "Hello", updated_ms: 0, messages: 3, model: "a" }
+
+expect listed([summary(7), summary(3)], " 3 ") == Chosen(3)
+
+expect listed([summary(7), summary(3)], "1") == Invalid
+
+expect listed([summary(7)], "x") == Invalid
+
+expect listed([summary(7)], "") == Empty

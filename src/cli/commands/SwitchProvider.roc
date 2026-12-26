@@ -1,6 +1,5 @@
 import ./ConfigureSetup
 import ../Pick
-import ../Picker
 import ../Print
 import ../State
 import ../View
@@ -76,10 +75,10 @@ SwitchProvider :: [].{
 				}
 			}
 		model =
-			match Picker.pick!(ports.endpoint, models, Err(None)) {
+			match Pick.model!(ports.endpoint, models, Err(None)) {
 				Ok(m) => m
 				Err(Failed) => return state
-				Err(Cancelled) | Err(Quit) => {
+				Err(Cancelled) | Err(Left) => {
 					Print.newline!()
 					Print.block!(View.provider_unchanged)
 					return state

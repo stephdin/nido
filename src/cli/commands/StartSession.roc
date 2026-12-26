@@ -1,4 +1,4 @@
-import ../Picker
+import ../Pick
 import ../Print
 import ../Start
 import ../State
@@ -43,7 +43,7 @@ StartSession :: [].{
 			match Server.start(models, state.default.preferred) {
 				Ok(found) => found
 				Err(Pick) =>
-					match Picker.pick!(ports.endpoint, models, Err(None)) {
+					match Pick.model!(ports.endpoint, models, Err(None)) {
 						Ok(found) => found
 						Err(_) => return state
 					}

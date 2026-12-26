@@ -1,4 +1,4 @@
-import ./Picker
+import ./Pick
 import ./Print
 import ./State
 import ./View
@@ -96,10 +96,10 @@ connect! = |ports, save, preferred| {
 						Print.text!(View.nido)
 					}
 					$picked = True
-					match Picker.pick!(ports.endpoint, $models, Err(None)) {
+					match Pick.model!(ports.endpoint, $models, Err(None)) {
 						Ok(m) => m
 						Err(Failed) => return Err(Failed)
-						Err(Quit) | Err(Cancelled) => return Err(Quit)
+						Err(Left) | Err(Cancelled) => return Err(Quit)
 					}
 				}
 			}

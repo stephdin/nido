@@ -75,9 +75,7 @@ src/
     Repl.roc            the `› ` loop: read a line, run its command or ask the model
     State.roc           what a run remembers: World, State, Open, Default, and every way they change
     Start.roc           from launch to the first state: setup if needed, connect, model, title
-    Pick.roc            questions with an answer to type: a numbered list, or a line
-    Picker.roc          the model picker
-    Resume.roc          the `/resume` picker
+    Pick.roc            questions with an answer to type: the loop, the numbered lists, the model picker
     Approve.roc         Session.Ports.approve!: the preview and `allow?`
     Read.roc            one line after a prompt; a Ctrl+C is acknowledged here
     Print.roc           text out: the only writes to stdout and stderr in cli/
@@ -142,6 +140,7 @@ One word per idea, in code, comments and docs.
 | `result` / `note` | text for the model / a few words for the user; together `Done`                 | `tools/*`, `Tools`                         |
 | `Event`           | something shown while it happens                                               | `Session`, `Server`, `Tools`, `llm/Chat`   |
 | `Command`         | what the user can do, as a tool is what the model can do                       | `cli/Input`, `cli/commands/`               |
+| `Answer`          | what came back from a question: a choice, Enter or Ctrl+C                      | `cli/Pick`                                 |
 | `Provider`        | a named server profile: URLs, auth, capabilities, session field                | `llm/Provider`                             |
 | `State`           | everything that can change while nido runs, each fact once                     | `cli/State`                                |
 | `World`           | what a run keeps unchanged: where settings, keys and conversations are saved   | `cli/State`                                |
@@ -215,6 +214,7 @@ Each word is a layer:
 - `Interrupted`: a blocking call was cut (`Transport`, `Clock`, `Read.line!`, `Sqlite`).
 - `Agent.Ending.Interrupted`: the turn ended with what it had.
 - `Stop` / `Stopped`: one tool call was cut (`Approve`, `Tools.perform!`).
+- `Left`: a question was left (`Pick.Answer`); its caller says what that means.
 - `Cancelled`: a dialog was left as it was.
 - `Quit`: the program ends.
 - `Failed`: the error was printed; nothing changes.

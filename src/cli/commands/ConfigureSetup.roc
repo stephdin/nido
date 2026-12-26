@@ -1,6 +1,5 @@
 import ../Input
 import ../Pick
-import ../Picker
 import ../Print
 import ../State
 import ../View
@@ -238,7 +237,7 @@ move! = |answered, active, provider_changed| {
 		match Server.start(answered.models, Ok(current.id)) {
 			Ok(m) => m
 			Err(Pick) =>
-				match Picker.pick!(answered.ports.endpoint, answered.models, Err(None)) {
+				match Pick.model!(answered.ports.endpoint, answered.models, Err(None)) {
 					Ok(m) => m
 					Err(_) => return Err(Cancelled)
 				}
