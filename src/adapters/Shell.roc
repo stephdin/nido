@@ -178,23 +178,8 @@ run! = |shell, command, timeout_ms, on_progress!| {
 			Ok(Stdout(piece)) | Ok(Stderr(piece)) => {
 				$kept = add($kept, piece)
 			}
-			Err(EndOfInput) => {
-				match child.wait!() {
-					Ok(waited) => return Ok({ status: waited.status, output: snapshot($kept) })
-					Err(Interrupted) => {
-						_ = Signal.poll!()
-						child.close!() ?? {}
-						return Err(Stopped(snapshot($kept)))
-					}
-					Err(CmdErr(err)) => return Err(Failed(err.to_str()))
-					Err(Closed) => return Err(Failed("the command was closed"))
-				}
-			}
-			Err(Interrupted) => {
-				_ = Signal.poll!()
-				child.close!() ?? {}
-				return Err(Stopped(snapshot($kept)))
-			}
+			Err(EndOfInput) => return ended!(child, snapshot($kept))
+			Err(Interrupted) => return stopped!(child, snapshot($kept))
 			# A second without output: the loop reports and reads again.
 			Err(CmdErr(err)) if err == IOErr(TimedOut) => {}
 			Err(CmdErr(err)) => {
@@ -204,6 +189,24 @@ run! = |shell, command, timeout_ms, on_progress!| {
 			Err(Closed) => return Err(Failed("the command was closed"))
 		}
 	}
+}
+
+## The output is over: the command's status.
+ended! : Cmd.Child, RunCommand.Output => RunCommand.Outcome
+ended! = |child, output|
+	match child.wait!() {
+		Ok(waited) => Ok({ status: waited.status, output })
+		Err(Interrupted) => stopped!(child, output)
+		Err(CmdErr(err)) => Err(Failed(err.to_str()))
+		Err(Closed) => Err(Failed("the command was closed"))
+	}
+
+## Ctrl+C: take the signal, then kill the command and what it started.
+stopped! : Cmd.Child, RunCommand.Output => RunCommand.Outcome
+stopped! = |child, output| {
+	_ = Signal.poll!()
+	child.close!() ?? {}
+	Err(Stopped(output))
 }
 
 # Tests

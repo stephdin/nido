@@ -244,6 +244,8 @@ noticed, nowhere else.
   name doesn't. `#` is a note inside a body, only for a surprise or an
   invariant a reader could not guess, never narrating the next line.
 - In `cli/`, only `Print` writes to stdout and stderr, cursor moves included.
+- A function fits on a screen: at most 50 lines. Two paragraphs with a comment
+  between them are usually two functions.
 - Lines stay within 100 columns, a tab counting as 4; only package URLs may
   pass. `roc fmt` keeps function types on one line, so a long one gets a name
   (`Llm.OnEvent`).
@@ -254,9 +256,8 @@ noticed, nowhere else.
 
 `task lint` (part of `task check`) checks what a machine can: the rings and
 pure imports, that only `Print` writes in `cli/`, that `ErrorView`'s words go to
-stderr, line width, one-line record
-types, the module's `##` doc and retired words like "round". The rest of this
-page is for the reader.
+stderr, line width, function length, one-line record types, the module's `##`
+doc and retired words like "round". The rest of this page is for the reader.
 
 ## Adding a tool
 

@@ -4,6 +4,8 @@ import ../State
 import ../views/ErrorView
 import ../views/View
 import ../../agent/Server
+import ../../agent/Session
+import ../../llm/Models
 import ../../llm/Provider
 
 ## `/model`: another model of the active provider.
@@ -15,28 +17,10 @@ SwitchModel :: [].{
 	run! = |world, state| {
 		active = state.active
 		endpoint = active.ports.endpoint
-		models =
-			match Server.models!(active.ports) {
-				Ok(list) => list
-				Err(err) => {
-					Print.error!(ErrorView.error_for(endpoint.provider, err))
-					return state
-				}
-			}
 		model =
-			match Pick.model!(endpoint, models, Ok(active.model)) {
-				Ok(m) => m
-				Err(Failed) => return state
-				Err(Cancelled) => {
-					Print.block!(View.model_unchanged)
-					return state
-				}
-				# Ctrl+C or Ctrl+D leave the cursor after the prompt.
-				Err(Left) => {
-					Print.newline!()
-					Print.block!(View.model_unchanged)
-					return state
-				}
+			match pick!(active) {
+				Ok(picked) => picked
+				Err(Unchanged) => return state
 			}
 
 		here = state.open.place == Here
@@ -75,6 +59,35 @@ SwitchModel :: [].{
 				Print.error_line!(ErrorView.error_for(endpoint.provider, err))
 				state
 			}
+		}
+	}
+}
+
+## One of the active provider's models. `Unchanged`: none was picked, and the
+## reason was printed.
+pick! : Session.Active => Try(Models.Model, [Unchanged])
+pick! = |active| {
+	endpoint = active.ports.endpoint
+	models =
+		match Server.models!(active.ports) {
+			Ok(list) => list
+			Err(err) => {
+				Print.error!(ErrorView.error_for(endpoint.provider, err))
+				return Err(Unchanged)
+			}
+		}
+	match Pick.model!(endpoint, models, Ok(active.model)) {
+		Ok(model) => Ok(model)
+		Err(Failed) => Err(Unchanged)
+		Err(Cancelled) => {
+			Print.block!(View.model_unchanged)
+			Err(Unchanged)
+		}
+		# Ctrl+C or Ctrl+D leave the cursor after the prompt.
+		Err(Left) => {
+			Print.newline!()
+			Print.block!(View.model_unchanged)
+			Err(Unchanged)
 		}
 	}
 }

@@ -86,17 +86,14 @@ listed = |summaries, line|
 		Invalid => Invalid
 	}
 
-## Switch to the provider and model a loaded session was saved on. The resumed
-## line names them and the destination host. If no preset has the provider's
-## name, the key is missing, the server does not answer or the model is gone,
-## the error goes under that line and the conversation is `Away`.
+## Switch to the provider and model a loaded session was saved on. When they
+## can't be reached, the error goes under the resumed line and the conversation is
+## `Away`.
 reopen! : State.State, Transcript.Stored => State.State
 reopen! = |state, loaded| {
-	active = state.active
-	configured = state.default.configured
 	conversation =
 		if loaded.conversation.session_id.is_empty() {
-			{ ..loaded.conversation, session_id: Session.new_session_id!(active) }
+			{ ..loaded.conversation, session_id: Session.new_session_id!(state.active) }
 		} else {
 			loaded.conversation
 		}
@@ -106,7 +103,7 @@ reopen! = |state, loaded| {
 		View.title({
 			provider: Provider.label_of(conversation.provider),
 			model: conversation.model,
-			folder: active.ports.project.folder,
+			folder: state.active.ports.project.folder,
 		}),
 	)
 	Print.block!(
@@ -116,47 +113,48 @@ reopen! = |state, loaded| {
 			conversation.messages.len(),
 		),
 	)
+	match return_to!(state, conversation) {
+		Ok(active) => State.resumed(state, active, stored)
+		Err(Printed) => State.away(state, stored)
+	}
+}
+
+## The provider and model a conversation was saved on, asked once; names the
+## destination host. `Printed`: no preset has the provider's name, the key is
+## missing, the server does not answer or the model is gone.
+return_to! : State.State, Session.Conversation => Try(Session.Active, [Printed])
+return_to! = |state, conversation| {
+	configured = state.default.configured
 	profile =
 		match Provider.from_word(conversation.provider) {
 			Ok(found) => found
-			Err(Unknown) => {
-				Print.error!(ErrorView.saved_provider(conversation.provider))
-				return State.away(state, stored)
-			}
+			Err(Unknown) => return failed!(ErrorView.saved_provider(conversation.provider))
 		}
 	# Named before the key is checked, so the line shows even when it is missing.
 	url = Provider.url_for(profile, configured.profile, configured.url)
 	Print.block!(
-		View.resumed_endpoint(
-			Provider.destination(profile, url),
-			conversation.model,
-		),
+		View.resumed_endpoint(Provider.destination(profile, url), conversation.model),
 	)
 	target =
 		match Provider.target(configured, profile, state.env) {
 			Ok(found) => found
-			Err(MissingKey(name)) => {
-				Print.error!(ErrorView.error(MissingKey(name)))
-				return State.away(state, stored)
-			}
+			Err(MissingKey(name)) => return failed!(ErrorView.error(MissingKey(name)))
 		}
 	{ ports, models } =
-		match Server.reach!(active.ports, target) {
+		match Server.reach!(state.active.ports, target) {
 			Ok(reached) => reached
-			Err(err) => {
-				Print.error!(ErrorView.error_for(profile, err))
-				return State.away(state, stored)
-			}
+			Err(err) => return failed!(ErrorView.error_for(profile, err))
 		}
-	model =
-		match Models.find(models, conversation.model) {
-			Ok(found) => found
-			Err(Missing) => {
-				Print.error!(ErrorView.model_gone(conversation.model))
-				return State.away(state, stored)
-			}
-		}
-	State.resumed(state, { ports, model }, stored)
+	match Models.find(models, conversation.model) {
+		Ok(model) => Ok({ ports, model })
+		Err(Missing) => failed!(ErrorView.model_gone(conversation.model))
+	}
+}
+
+failed! : Str => Try(_, [Printed])
+failed! = |error| {
+	Print.error!(error)
+	Err(Printed)
 }
 
 # Tests

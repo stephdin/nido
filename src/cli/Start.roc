@@ -8,6 +8,7 @@ import ./views/View
 import ../agent/Server
 import ../agent/Session
 import ../config/Config
+import ../llm/Models
 
 ## From launch to the first prompt: the setup if needed, the server, the model,
 ## the title.
@@ -66,10 +67,12 @@ Start :: [].{
 	}
 }
 
+## The endpoint and model to start on.
+Connected : Try(Session.Active, [Quit, Failed, Settings])
+
 ## Wait for the server, then load the preferred model or let the user pick one.
 ## Errors are printed here. `Settings` is Ctrl+C on the server wait.
-connect! :
-	Session.Ports, Config.Save, Try(Str, [Unset]) => Try(Session.Active, [Quit, Failed, Settings])
+connect! : Session.Ports, Config.Save, Try(Str, [Unset]) => Connected
 connect! = |ports, save, preferred| {
 	Print.text!(View.connecting(ports.endpoint.url))
 	models =
@@ -85,6 +88,13 @@ connect! = |ports, save, preferred| {
 			}
 		}
 
+	load!(ports, save, models, preferred)
+}
+
+## Load the preferred model, or the one the user picks; after a failed load, they
+## pick again.
+load! : Session.Ports, Config.Save, List(Models.Model), Try(Str, [Unset]) => Connected
+load! = |ports, save, models, preferred| {
 	var $models = models
 	var $next = Server.start(models, preferred)
 	var $picked = False
@@ -98,11 +108,7 @@ connect! = |ports, save, preferred| {
 						Print.text!(Style.nido)
 					}
 					$picked = True
-					match Pick.model!(ports.endpoint, $models, Err(None)) {
-						Ok(m) => m
-						Err(Failed) => return Err(Failed)
-						Err(Left) | Err(Cancelled) => return Err(Quit)
-					}
+					pick!(ports, $models)?
 				}
 			}
 
@@ -138,6 +144,13 @@ connect! = |ports, save, preferred| {
 		}
 	}
 }
+
+pick! = |ports, models|
+	match Pick.model!(ports.endpoint, models, Err(None)) {
+		Ok(model) => Ok(model)
+		Err(Failed) => Err(Failed)
+		Err(Left) | Err(Cancelled) => Err(Quit)
+	}
 
 failed! = |provider, err| {
 	Print.error_line!(ErrorView.error_for(provider, err))

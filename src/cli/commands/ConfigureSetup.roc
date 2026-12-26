@@ -101,17 +101,34 @@ ConfigureSetup :: [].{
 		State.save!(world, state, changed)
 	}
 
-	## A required key, visible while typing; Enter on an empty line asks again and
-	## the entered line is erased after Enter.
-	prompt_key! : Provider.Profile, Str => Try(Str, [Cancelled])
-	prompt_key! = |provider, name| {
-		while True {
-			Print.line!(View.key_question(provider, name))
-			input = Pick.read!(ListView.setup_prompt)?
-			key = input.trim()
-			Print.clear_above!()
-			if !key.is_empty() {
-				return Ok(key)
+	## Where to connect for a provider, and what asking for its key settled.
+	Keyed : {
+		target : Provider.Target,
+		env : Env.Map,
+		pending_key : Try(Key, [None]),
+		api_key_env : Config.KeyEnv,
+	}
+
+	## Asks for a required key the env lacks. `configured` keeps its URL and key
+	## variable; another preset takes the built-in URL and default variable.
+	## `Printed`: the key is still missing, and the error was printed.
+	key! :
+		Provider.Configured, Provider.Profile, Env.Map => Try(Keyed, [Cancelled, Printed])
+	key! = |configured, provider, env| {
+		api_key_env = Provider.override_for(configured, provider)
+		(known, pending_key) =
+			match Provider.key_needed(provider, api_key_env, env) {
+				Needed(name) => {
+					value = prompt_key!(provider, name)?
+					(Env.put(env, name, value), Ok({ name, value }))
+				}
+				Settled => (env, Err(None))
+			}
+		match Provider.target(configured, provider, known) {
+			Ok(target) => Ok({ target, env: known, pending_key, api_key_env })
+			Err(MissingKey(name)) => {
+				Print.error!(ErrorView.error(MissingKey(name)))
+				Err(Printed)
 			}
 		}
 	}
@@ -143,49 +160,61 @@ Answered : {
 	api_key_env : Config.KeyEnv,
 }
 
-## The questions. `llama.cpp` asks for its server URL (Enter keeps the configured
-## one); OpenCode presets use their built-in URL. `configured` is the
-## provider, URL and key variable: the configured provider keeps them, another
-## preset takes the built-in URL and default variable. Ctrl+C while waiting asks
-## for the URL again on llama.cpp, and cancels setup for OpenCode.
+## A required key, visible while typing; Enter on an empty line asks again and
+## the entered line is erased after Enter.
+prompt_key! : Provider.Profile, Str => Try(Str, [Cancelled])
+prompt_key! = |provider, name| {
+	while True {
+		Print.line!(View.key_question(provider, name))
+		input = Pick.read!(ListView.setup_prompt)?
+		key = input.trim()
+		Print.clear_above!()
+		if !key.is_empty() {
+			return Ok(key)
+		}
+	}
+}
+
+## The questions, in order. `configured` is the provider, URL and key variable
+## `nido.conf` has now.
 ask! : Session.Ports, Provider.Configured, Config.Display, Env.Map => Try(Answered, [Cancelled])
 ask! = |ports, configured, display, env| {
 	current = ports.endpoint.provider
 	provider = Pick.option!(ListView.provider_options, current, ListView.setup_prompt)?
-	override = Provider.override_for(configured, provider)
+	keyed = ConfigureSetup.key!(configured, provider, env) ? |_| Cancelled
+	reached = reach!(ports, keyed.target)?
+	answers = ask_display!(display)?
+	Ok({
+		settings: { provider, url: reached.ports.endpoint.url, display: answers },
+		ports: reached.ports,
+		models: reached.models,
+		env: keyed.env,
+		pending_key: keyed.pending_key,
+		api_key_env: keyed.api_key_env,
+	})
+}
+
+## The server, checked right away. `llama.cpp` asks for its URL (Enter keeps the
+## one shown), and again after an error or Ctrl+C while waiting; OpenCode uses its
+## built-in URL, and there both cancel the setup.
+reach! : Session.Ports, Provider.Target => Try(Server.Reached, [Cancelled])
+reach! = |ports, target| {
+	provider = target.profile
 	asks_url =
 		match provider.kind {
 			LlamaCpp => True
 			OpenCode => False
 		}
-	var $vars = env
-	var $pending = Err(None)
-	match Provider.key_needed(provider, override, $vars) {
-		Needed(name) => {
-			key = ConfigureSetup.prompt_key!(provider, name)?
-			$vars = Env.put($vars, name, key)
-			$pending = Ok({ name, value: key })
-		}
-		Settled => {}
-	}
-	target =
-		match Provider.target(configured, provider, $vars) {
-			Ok(found) => found
-			Err(MissingKey(name)) => {
-				Print.error!(ErrorView.error(MissingKey(name)))
-				return Err(Cancelled)
-			}
-		}
 	var $url = target.url
 	while True {
-		url =
-			if asks_url {
-				Print.line!(View.url_question(provider, $url))
-				input = Pick.read!(ListView.setup_prompt)?
-				if (input.trim().is_empty()) $url else Input.server_url(input)
-			} else {
-				$url
+		if asks_url {
+			Print.line!(View.url_question(provider, $url))
+			input = Pick.read!(ListView.setup_prompt)?
+			if !input.trim().is_empty() {
+				$url = Input.server_url(input)
 			}
+		}
+		url = $url
 		checked = Session.endpoint_for(ports, { ..target, url })
 		# A blank line, then the status line, which `connected` replaces.
 		Print.newline!()
@@ -193,33 +222,16 @@ ask! = |ports, configured, display, env| {
 		match Server.connect!(checked, |e| Print.text!(View.setup_wait_event(e))) {
 			Ok(models) => {
 				Print.line!(View.connected(url, models.len()))
-				answers = ask_display!(display)?
-				return Ok({
-					settings: { provider, url, display: answers },
-					ports: checked,
-					models,
-					env: $vars,
-					pending_key: $pending,
-					api_key_env: override,
-				})
+				return Ok({ ports: checked, models })
 			}
-			Err(Interrupted) => {
-				Print.newline!()
-				if asks_url {
-					$url = url
-				} else {
-					return Err(Cancelled)
-				}
-			}
+			Err(Interrupted) => Print.newline!()
 			Err(err) => {
 				Print.clear_line!()
 				Print.error_line!(ErrorView.error_for(provider, err))
-				if asks_url {
-					$url = url
-				} else {
-					return Err(Cancelled)
-				}
 			}
+		}
+		if !asks_url {
+			return Err(Cancelled)
 		}
 	}
 }

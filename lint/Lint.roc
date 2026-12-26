@@ -1,5 +1,6 @@
 ## The house rules a machine can check, one file's text at a time: the rings,
-## who prints, line width, record layout, module docs and retired words. Pure.
+## who prints, line width, function length, record layout, module docs and
+## retired words. Pure.
 Lint :: [].{
 
 	## A rule broken at a line. `path` is relative to the repository, with `/`.
@@ -12,7 +13,7 @@ Lint :: [].{
 	## Every problem in one file. After `# Tests`, lines may be long and crowded.
 	check : Str, Str -> List(Problem)
 	check = |path, text| {
-		var $problems = module_doc(path, text)
+		var $problems = module_doc(path, text).concat(long(path, text))
 		var $n = 0.U64
 		var $tests = False
 		for raw in Str.split_on(text, "\n") {
@@ -71,6 +72,72 @@ module_doc = |path, text| {
 	[]
 }
 
+max_lines : U64
+max_lines = 50
+
+## Functions that don't fit on a screen, from `name = |…|` to the end of the body.
+long : Str, Str -> List(Problem)
+long = |path, text| {
+	lines = Str.split_on(text, "\n")
+	var $rest = lines
+	var $problems = []
+	var $n = 0.U64
+	for line in lines {
+		if line.starts_with("# Tests") {
+			return $problems
+		}
+		$n = $n + 1
+		$rest = $rest.drop_first(1)
+		match function_name(line) {
+			Ok(name) => {
+				size = 1 + body_lines($rest, depth(line))
+				if size > max_lines {
+					limit = max_lines.to_str()
+					message =
+						"${name} is ${size.to_str()} lines; keep functions within ${limit}."
+					$problems = $problems.append({ path, line: $n, message })
+				}
+			}
+			Err(None) => {}
+		}
+	}
+	$problems
+}
+
+## The name a line defines a function under.
+function_name : Str -> Try(Str, [None])
+function_name = |line|
+	match Str.split_on(line.trim_start(), " = |") {
+		[name, _, ..] if !name.contains(" ") => Ok(name)
+		_ => Err(None)
+	}
+
+## How many of the lines after a definition belong to it: the deeper ones, and at
+## its own depth the ones that close a bracket or the arguments.
+body_lines : List(Str), U64 -> U64
+body_lines = |lines, outer| {
+	var $n = 0.U64
+	var $last = 0.U64
+	for line in lines {
+		$n = $n + 1
+		text = line.trim()
+		closes = ["}", ")", "]", "|"].any(|mark| text.starts_with(mark))
+		if depth(line) > outer or (depth(line) == outer and closes) {
+			$last = $n
+		} else if !text.is_empty() {
+			return $last
+		}
+	}
+	$last
+}
+
+## Leading tabs; a blank line has none.
+depth : Str -> U64
+depth = |line| {
+	text = line.trim_start()
+	if (text.is_empty()) 0 else line.count_utf8_bytes() - text.count_utf8_bytes()
+}
+
 max_width : U64
 max_width = 100
 
@@ -111,24 +178,12 @@ crowded = |line| {
 	# One frame per open bracket: the commas right inside it, and whether it
 	# is a record with a field type.
 	var $frames = []
-	var $in_string = False
-	var $escaped = False
 	var $two_back = ' '
 	var $one_back = ' '
 	var $last_visible = ' '
 	var $found = False
-	for byte in line.to_utf8() {
-		if $in_string {
-			if $escaped {
-				$escaped = False
-			} else if byte == '\\' {
-				$escaped = True
-			} else if byte == '"' {
-				$in_string = False
-			}
-		} else if byte == '"' {
-			$in_string = True
-		} else if byte == '{' or byte == '(' or byte == '[' {
+	for byte in without_strings(line) {
+		if byte == '{' or byte == '(' or byte == '[' {
 			$frames = $frames.append({ brace: byte == '{', commas: 0, typed: False })
 		} else if byte == '}' or byte == ')' or byte == ']' {
 			match $frames.last() {
@@ -158,6 +213,27 @@ crowded = |line| {
 	} else {
 		[]
 	}
+}
+
+## The line's bytes, each string left as its two quotes.
+without_strings : Str -> List(U8)
+without_strings = |line| {
+	var $kept = []
+	var $in_string = False
+	var $escaped = False
+	for byte in line.to_utf8() {
+		if $escaped {
+			$escaped = False
+		} else if $in_string and byte == '\\' {
+			$escaped = True
+		} else if byte == '"' {
+			$in_string = !$in_string
+			$kept = $kept.append(byte)
+		} else if !$in_string {
+			$kept = $kept.append(byte)
+		}
+	}
+	$kept
 }
 
 ## The stack with its top frame changed.
@@ -306,6 +382,19 @@ expect Lint.check("src/llm/Things.roc", "## Things.\nThings :: [].{}\n# Tests\ne
 expect module_doc("src/llm/Things.roc", "import ./X\n\nThings :: [].{}") == [{ path: "src/llm/Things.roc", line: 3, message: "Put a ## line above Things saying what it is for." }]
 
 expect module_doc("src/llm/Things.roc", "## Things.\nThings := {}.{}") == []
+
+# A function of 50 lines fits, one of 51 doesn't; what follows it doesn't count.
+function = |lines| "\tgo! = |x| {\n${Str.repeat("\t\ta\n", lines - 2)}\t}\n\n\t## Next.\n\tb = 1\n"
+
+expect long("a.roc", function(50)) == []
+
+expect long("a.roc", "\n${function(51)}") == [{ path: "a.roc", line: 2, message: "go! is 51 lines; keep functions within 50." }]
+
+expect long("a.roc", "# Tests\n${function(51)}") == []
+
+expect body_lines(["\ta", "", "\tb", "", "next = 1"], 0) == 3
+
+expect function_name("\tx = y.map(|z| z)") == Err(None)
 
 # main.roc is an app, without a block.
 expect module_doc("src/main.roc", "app [main!] {}") == []
