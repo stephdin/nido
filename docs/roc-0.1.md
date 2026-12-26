@@ -45,7 +45,7 @@ Most material online uses older syntax. Avoid `when ... is`, `List Str`, `f arg`
 - **Unannotated functions:** a method call on a tag payload (`BadLine(n) => n.to_str()`) fails at call sites that never pass that tag ("type never resolved"). Move it into an annotated helper (`at_line : U64 -> Str`).
 - **Generic `==`:** `==` on a type variable (`a`) fails in an annotated function ("doesn't have a is_eq method") unless the signature constrains it with `where [a.is_eq : a, a -> Bool]`; otherwise leave such helpers unannotated.
 - **`where` constraints:** `stringify : a -> Str where [a.to_str : a -> Str]` lets an annotated function call a method on a type variable.
-- **Closed error unions:** a value typed `[SaveFailed(Str)]` can't be passed where a larger closed union is expected (e.g. `View.error`); rebuild it in a match: `Err(SaveFailed(msg)) => View.error(SaveFailed(msg))`.
+- **Closed error unions:** a value typed `[SaveFailed(Str)]` can't be passed where a larger closed union is expected (e.g. `ErrorView.error`); rebuild it in a match: `Err(SaveFailed(msg)) => View.error(SaveFailed(msg))`.
 - **Record update:** `{ ..ports, client: other }` copies a record with fields replaced.
 - **Widening through a lambda:** a port typed `[Started(Str), Skipped(Str)] => {}` accepts `|event| on_event!(event)` where `on_event!` takes a larger union (`Agent.Ports.on_tool!`). Only where the value is passed as an argument: a record returned from a function annotated `=> Agent.Ports`, or bound with `ports : Agent.Ports`, is unified field by field instead, and the wider `on_tool!` fails. Leave the builder unannotated (`Session.agent_ports`), and pass its result to `Agent.run!`.
 - **Tags are not functions:** write `map_ok(|x| ReadFile(x))`, not `map_ok(ReadFile)`.

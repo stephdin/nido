@@ -1,7 +1,7 @@
 import ./Input
 import ./Print
 import ./Read
-import ./ToolView
+import ./views/ToolView
 import ../agent/Session
 import ../agent/Tools
 

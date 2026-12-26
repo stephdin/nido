@@ -1,7 +1,8 @@
 import ./Input
 import ./Print
 import ./Read
-import ./View
+import ./views/ErrorView
+import ./views/ListView
 import ../llm/Llm
 import ../llm/Models
 
@@ -28,7 +29,7 @@ Pick :: [].{
 			match answer {
 				Chosen(value) => return Chosen(value)
 				Empty => return Empty
-				Invalid => Print.line!(View.not_listed)
+				Invalid => Print.line!(ListView.not_listed)
 			}
 		}
 	}
@@ -37,7 +38,7 @@ Pick :: [].{
 	option! = |{ question, items }, current, prompt| {
 		labels = items.map(|(label, note, _)| (label, note))
 		chosen = items.keep_if(|(_, _, value)| value == current).map(|(label, _, _)| label)
-		Print.line!(View.options(question, labels, chosen.first() ?? ""))
+		Print.line!(ListView.options(question, labels, chosen.first() ?? ""))
 		match ask!(prompt, Leave, |line| Input.choice(items, line)) {
 			Chosen((_, _, value)) => Ok(value)
 			Empty => Ok(current)
@@ -55,13 +56,13 @@ Pick :: [].{
 		Llm.Endpoint, List(Models.Model), Try(Models.Model, [None]) => Try(Models.Model, ModelErr)
 	model! = |endpoint, models, current| {
 		if models.is_empty() {
-			Print.error!(View.error_for(endpoint.provider, NoModels(endpoint.url)))
+			Print.error!(ErrorView.error_for(endpoint.provider, NoModels(endpoint.url)))
 			return Err(Failed)
 		}
 
-		Print.line!(View.picker(models, current))
+		Print.line!(ListView.picker(models, current))
 		while True {
-			match ask!(View.pick_prompt, AskAgain, |line| Input.choice(models, line)) {
+			match ask!(ListView.pick_prompt, AskAgain, |line| Input.choice(models, line)) {
 				Chosen(model) => return Ok(model)
 				Empty if current.is_ok() => return Err(Cancelled)
 				Empty => {}

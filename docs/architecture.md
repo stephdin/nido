@@ -80,13 +80,17 @@ src/
     Read.roc            one line after a prompt; a Ctrl+C is acknowledged here
     Print.roc           text out: the only writes to stdout and stderr in cli/
     Input.roc           the command table, and what the user typed: a command, a choice, a URL
-    View.roc            text around the chat: start-up, picker, commands, errors
-    ChatView.roc        text while the model answers: the stream and the usage line
-    ToolView.roc        text for tool calls, previews and command output
-    Ansi.roc            escape codes
     commands/           what the user can do, one module per slash command, in the order of /help
       StartSession  SwitchModel  SwitchProvider  ConfigureSetup (and the first start)
       ChooseTools  ShowContext  ResumeSession
+    views/              every word nido prints, as pure text
+      ChatView.roc      while the model answers: the stream and the usage line
+      ToolView.roc      tool calls, previews and command output
+      ListView.roc      lists to pick from: models, sessions, setup and tool questions
+      ErrorView.roc     what went wrong
+      View.roc          the rest: start-up, /help and what the commands say
+      Style.roc         how it all looks: accent, glyphs, block, heading, alignment
+      Ansi.roc          escape codes
   adapters/             effects only
     HttpTransport.roc   client: a Transport.Client that adds static headers
     EnvFile.roc         load! and save: the process environment over .env, Env.Save
@@ -120,8 +124,9 @@ lint/                   the house rules a machine can check: `task lint`
   command takes it and returns the next one, or the same when nothing changed.
   Only the transitions in `State` build a new one, so the values that must agree
   are tested there.
-- `View`, `ChatView` and `ToolView` are pure, and the only modules that turn
-  state and errors into text.
+- The modules in `views/` are pure, and the only ones that turn state and errors
+  into text. A command names an outcome, a view words it; the command table in
+  `Input` is the one exception.
 
 ## The words
 
@@ -153,7 +158,7 @@ One word per idea, in code, comments and docs.
 | `session id`      | nido's stable `ses_` id for one conversation, sent as the provider's session field | `Session`                               |
 | `Port`            | a record of effects declared inside                                            | owning module                              |
 | Adapter           | the implementation of a port                                                   | `adapters/`                                |
-| `View`            | text for the human                                                             | `cli/View`, `cli/ChatView`, `cli/ToolView` |
+| `View`            | text for the human                                                             | `cli/views/`                               |
 
 Naming:
 
@@ -166,7 +171,7 @@ Naming:
 
 Errors are tags named for what failed (`TransportErr(Str)`, `BadStatus(U16,
 Str)`, `LoadFailed(Str)`), each carrying what its message needs: the line, the
-URL, the name. `View.error` is the only place they become text.
+URL, the name. `ErrorView.error` is the only place they become text.
 
 A value that may be absent is `Try(a, [Reason])`, the tag saying why:
 `Try(Str, [Unset])`, `Try(U64, [Unknown])`, `Try(Chat.Timings, [NoTimings])`.
@@ -203,7 +208,7 @@ and moves up one line (`Ansi.up`).
 
 **Glyphs.** The prompt is `› `. The agent's activity sits at the left edge:
 a call starts with `▸` in the accent color, its output sits after a dim `│`
-rail (`View.rail`), busy statuses and approval prompts start with `◌`, a
+rail (`Style.rail`), busy statuses and approval prompts start with `◌`, a
 finished thought with `◇`, the usage footer with `└─`, and the current row
 of a picker or setup list is `▸` and bold.
 

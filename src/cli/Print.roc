@@ -1,7 +1,8 @@
 import pf.Stderr
 import pf.Stdout
-import ./Ansi
-import ./View
+import ./views/Ansi
+import ./views/Style
+import ./views/View
 import ../agent/Server
 
 ## Text out: the only writes to stdout and stderr in `cli/`. A write that
@@ -17,7 +18,7 @@ Print :: [].{
 
 	## A message on its own, after a blank line.
 	block! : Str => {}
-	block! = |text| text!(View.block(text))
+	block! = |text| text!(Style.block(text))
 
 	## Ends the line the cursor is on, like a prompt left with Ctrl+C; at the
 	## start of a line, a blank one.
@@ -26,7 +27,7 @@ Print :: [].{
 
 	## An error as a message on its own.
 	error! : Str => {}
-	error! = |text| Stderr.write!(View.block(text)) ?? {}
+	error! = |text| Stderr.write!(Style.block(text)) ?? {}
 
 	## An error on the line the cursor is on, where a status line stood.
 	error_line! : Str => {}

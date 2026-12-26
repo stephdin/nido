@@ -2,7 +2,9 @@ import ./ConfigureSetup
 import ../Pick
 import ../Print
 import ../State
-import ../View
+import ../views/ErrorView
+import ../views/ListView
+import ../views/View
 import ../../agent/Server
 import ../../config/Env
 import ../../llm/Provider
@@ -24,9 +26,9 @@ SwitchProvider :: [].{
 		Print.line!(View.provider_title)
 		chosen =
 			match Pick.option!(
-				View.provider_options,
+				ListView.provider_options,
 				active.ports.endpoint.provider,
-				View.setup_prompt,
+				ListView.setup_prompt,
 			) {
 				Ok(p) => p
 				Err(Cancelled) => {
@@ -62,7 +64,7 @@ SwitchProvider :: [].{
 			match Provider.target(configured, chosen, $vars) {
 				Ok(found) => found
 				Err(MissingKey(name)) => {
-					Print.block!(View.error(MissingKey(name)))
+					Print.block!(ErrorView.error(MissingKey(name)))
 					return state
 				}
 			}
@@ -70,7 +72,7 @@ SwitchProvider :: [].{
 			match Server.reach!(active.ports, target) {
 				Ok(reached) => reached
 				Err(err) => {
-					Print.error!(View.error_for(chosen, err))
+					Print.error!(ErrorView.error_for(chosen, err))
 					return state
 				}
 			}
@@ -97,7 +99,7 @@ SwitchProvider :: [].{
 				match saved {
 					Ok({}) => {}
 					Err(SaveFailed(msg)) => {
-						Print.error!(View.error(SaveFailed(msg)))
+						Print.error!(ErrorView.error(SaveFailed(msg)))
 					}
 				}
 				saved_env = ConfigureSetup.save_key!(world.env, $pending, $vars)
@@ -121,7 +123,7 @@ SwitchProvider :: [].{
 			}
 			Err(err) => {
 				Print.clear_line!()
-				Print.error_line!(View.error_for(chosen, err))
+				Print.error_line!(ErrorView.error_for(chosen, err))
 				state
 			}
 		}

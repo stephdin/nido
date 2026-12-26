@@ -2,7 +2,9 @@ import ../Input
 import ../Pick
 import ../Print
 import ../State
-import ../View
+import ../views/ErrorView
+import ../views/ListView
+import ../views/View
 import ../../agent/Server
 import ../../agent/Session
 import ../../config/Config
@@ -105,7 +107,7 @@ ConfigureSetup :: [].{
 	prompt_key! = |provider, name| {
 		while True {
 			Print.line!(View.key_question(provider, name))
-			input = Pick.read!(View.setup_prompt)?
+			input = Pick.read!(ListView.setup_prompt)?
 			key = input.trim()
 			Print.clear_above!()
 			if !key.is_empty() {
@@ -124,7 +126,7 @@ ConfigureSetup :: [].{
 				match (env_save.set!)(key.name, key.value) {
 					Ok(updated) => updated
 					Err(EnvSaveFailed(message)) => {
-						Print.error!(View.error(EnvSaveFailed(message)))
+						Print.error!(ErrorView.error(EnvSaveFailed(message)))
 						env
 					}
 				}
@@ -148,7 +150,8 @@ Answered : {
 ## for the URL again on llama.cpp, and cancels setup for OpenCode.
 ask! : Session.Ports, Provider.Configured, Config.Display, Env.Map => Try(Answered, [Cancelled])
 ask! = |ports, configured, display, env| {
-	provider = Pick.option!(View.provider_options, ports.endpoint.provider, View.setup_prompt)?
+	current = ports.endpoint.provider
+	provider = Pick.option!(ListView.provider_options, current, ListView.setup_prompt)?
 	override = Provider.override_for(configured, provider)
 	asks_url =
 		match provider.kind {
@@ -169,7 +172,7 @@ ask! = |ports, configured, display, env| {
 		match Provider.target(configured, provider, $vars) {
 			Ok(found) => found
 			Err(MissingKey(name)) => {
-				Print.error!(View.error(MissingKey(name)))
+				Print.error!(ErrorView.error(MissingKey(name)))
 				return Err(Cancelled)
 			}
 		}
@@ -178,7 +181,7 @@ ask! = |ports, configured, display, env| {
 		url =
 			if asks_url {
 				Print.line!(View.url_question(provider, $url))
-				input = Pick.read!(View.setup_prompt)?
+				input = Pick.read!(ListView.setup_prompt)?
 				if (input.trim().is_empty()) $url else Input.server_url(input)
 			} else {
 				$url
@@ -210,7 +213,7 @@ ask! = |ports, configured, display, env| {
 			}
 			Err(err) => {
 				Print.clear_line!()
-				Print.error_line!(View.error_for(provider, err))
+				Print.error_line!(ErrorView.error_for(provider, err))
 				if asks_url {
 					$url = url
 				} else {
@@ -224,8 +227,9 @@ ask! = |ports, configured, display, env| {
 ## The display questions; Enter keeps what `display` has.
 ask_display! : Config.Display => Try(Config.Display, [Cancelled])
 ask_display! = |display| {
-	statistics = Pick.option!(View.statistics_options, display.statistics, View.setup_prompt)?
-	thinking = Pick.option!(View.thinking_options, display.thinking, View.setup_prompt)?
+	prompt = ListView.setup_prompt
+	statistics = Pick.option!(ListView.statistics_options, display.statistics, prompt)?
+	thinking = Pick.option!(ListView.thinking_options, display.thinking, prompt)?
 	Ok({ statistics, thinking })
 }
 
@@ -263,7 +267,7 @@ move! = |answered, active, provider_changed| {
 		Err(Interrupted) => Err(Cancelled)
 		Err(err) => {
 			Print.clear_line!()
-			Print.error_line!(View.error_for(answered.ports.endpoint.provider, err))
+			Print.error_line!(ErrorView.error_for(answered.ports.endpoint.provider, err))
 			Err(Cancelled)
 		}
 	}
@@ -274,7 +278,7 @@ save! : Config.Save, Config.Setup => {}
 save! = |save, settings|
 	match (save.settings!)(settings) {
 		Ok({}) => Print.block!(View.settings_saved)
-		Err(SaveFailed(msg)) => Print.error!(View.error(SaveFailed(msg)))
+		Err(SaveFailed(msg)) => Print.error!(ErrorView.error(SaveFailed(msg)))
 	}
 
 ## Ctrl+C leaves the cursor after a prompt or a status line.

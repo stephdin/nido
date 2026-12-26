@@ -1,7 +1,8 @@
 import ../Pick
 import ../Print
 import ../State
-import ../View
+import ../views/ErrorView
+import ../views/View
 import ../../agent/Server
 import ../../llm/Provider
 
@@ -18,7 +19,7 @@ SwitchModel :: [].{
 			match Server.models!(active.ports) {
 				Ok(list) => list
 				Err(err) => {
-					Print.error!(View.error_for(endpoint.provider, err))
+					Print.error!(ErrorView.error_for(endpoint.provider, err))
 					return state
 				}
 			}
@@ -71,7 +72,7 @@ SwitchModel :: [].{
 			}
 			Err(err) => {
 				Print.clear_line!()
-				Print.error_line!(View.error_for(endpoint.provider, err))
+				Print.error_line!(ErrorView.error_for(endpoint.provider, err))
 				state
 			}
 		}

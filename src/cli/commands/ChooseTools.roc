@@ -1,7 +1,9 @@
 import ../Pick
 import ../Print
 import ../State
-import ../View
+import ../views/ErrorView
+import ../views/ListView
+import ../views/View
 import ../../agent/Session
 import ../../agent/Tools
 
@@ -26,7 +28,7 @@ ChooseTools :: [].{
 			}
 		match (world.config.permissions!)(answered) {
 			Ok({}) => Print.block!(View.tools_saved)
-			Err(SaveFailed(msg)) => Print.error!(View.error(SaveFailed(msg)))
+			Err(SaveFailed(msg)) => Print.error!(ErrorView.error(SaveFailed(msg)))
 		}
 		State.save!(world, state, State.permitted(state, answered))
 	}
@@ -37,7 +39,7 @@ ask_permissions! = |current| {
 	var $answered = []
 	for tool in Tools.all {
 		now = Tools.permission(current, tool.name)
-		permission = Pick.option!(View.permission_options(tool), now, View.tools_prompt)?
+		permission = Pick.option!(ListView.permission_options(tool), now, ListView.tools_prompt)?
 		$answered = $answered.append({ tool: tool.name, permission })
 	}
 	Ok($answered)

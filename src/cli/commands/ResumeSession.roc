@@ -2,7 +2,9 @@ import ../Input
 import ../Pick
 import ../Print
 import ../State
-import ../View
+import ../views/ErrorView
+import ../views/ListView
+import ../views/View
 import ../../agent/Server
 import ../../agent/Session
 import ../../agent/Transcript
@@ -51,13 +53,13 @@ pick! = |store, state| {
 			}
 		}
 	now_ms = (state.active.ports.clock.ms!)()
-	Print.block!(View.sessions(summaries, state.open.saved, now_ms))
+	Print.block!(ListView.sessions(summaries, state.open.saved, now_ms))
 	if summaries.is_empty() {
 		return Err(Unchanged)
 	}
 
-	Print.line!(View.sessions_hint)
-	match Pick.ask!(View.sessions_prompt, AskAgain, |line| listed(summaries, line)) {
+	Print.line!(ListView.sessions_hint)
+	match Pick.ask!(ListView.sessions_prompt, AskAgain, |line| listed(summaries, line)) {
 		Chosen(id) => Ok(id)
 		Empty => {
 			Print.block!(View.session_unchanged)
@@ -134,7 +136,7 @@ reopen! = |state, loaded| {
 		match Provider.target(configured, profile, state.env) {
 			Ok(found) => found
 			Err(MissingKey(name)) => {
-				Print.block!(View.error(MissingKey(name)))
+				Print.block!(ErrorView.error(MissingKey(name)))
 				return State.away(state, stored)
 			}
 		}
@@ -142,7 +144,7 @@ reopen! = |state, loaded| {
 		match Server.reach!(active.ports, target) {
 			Ok(reached) => reached
 			Err(err) => {
-				Print.block!(View.error_for(profile, err))
+				Print.block!(ErrorView.error_for(profile, err))
 				return State.away(state, stored)
 			}
 		}

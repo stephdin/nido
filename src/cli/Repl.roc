@@ -1,11 +1,9 @@
 import pf.Signal
-import ./ChatView
 import ./Input
 import ./Print
 import ./Read
 import ./Start
 import ./State
-import ./View
 import ./commands/ChooseTools
 import ./commands/ConfigureSetup
 import ./commands/ResumeSession
@@ -13,6 +11,9 @@ import ./commands/ShowContext
 import ./commands/StartSession
 import ./commands/SwitchModel
 import ./commands/SwitchProvider
+import ./views/ChatView
+import ./views/ErrorView
+import ./views/View
 import ../agent/Session
 import ../llm/Provider
 
@@ -98,7 +99,7 @@ ask! = |world, state, prompt| {
 			State.save!(world, state, State.answered(state, next))
 		}
 		Err(err) => {
-			Print.error!(View.error(err))
+			Print.error!(ErrorView.error(err))
 			state
 		}
 	}

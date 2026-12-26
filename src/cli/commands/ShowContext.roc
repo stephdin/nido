@@ -1,6 +1,6 @@
 import ../Print
 import ../State
-import ../View
+import ../views/View
 import ../../agent/Session
 import ../../agent/Tools
 

@@ -16,7 +16,7 @@ import ./adapters/TranscriptStore
 import ./cli/Approve
 import ./cli/Print
 import ./cli/Repl
-import ./cli/View
+import ./cli/views/ErrorView
 import ./llm/Provider
 
 ## The composition root: plug the adapters into the ports, start the REPL.
@@ -28,7 +28,7 @@ main! = |_args| {
 	loaded = match ConfigFile.load!() {
 		Ok(value) => value
 		Err(err) => {
-			Print.error_line!(View.error(err))
+			Print.error_line!(ErrorView.error(err))
 			return Err(Exit(1))
 		}
 	}
@@ -38,7 +38,7 @@ main! = |_args| {
 		match EnvFile.load!() {
 			Ok(map) => map
 			Err(err) => {
-				Print.error_line!(View.error(err))
+				Print.error_line!(ErrorView.error(err))
 				return Err(Exit(1))
 			}
 		}
@@ -46,7 +46,7 @@ main! = |_args| {
 		match Provider.auth_headers(config.provider, config.api_key_env, env) {
 			Ok(found) => found
 			Err(MissingKey(name)) => {
-				Print.error_line!(View.error(MissingKey(name)))
+				Print.error_line!(ErrorView.error(MissingKey(name)))
 				return Err(Exit(1))
 			}
 		}

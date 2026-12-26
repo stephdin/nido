@@ -1,8 +1,8 @@
 import ./Ansi
+import ./Style
 import ./ToolView
-import ./View
-import ../agent/Session
-import ../llm/Chat
+import ../../agent/Session
+import ../../llm/Chat
 
 ## What nido prints while the model answers: the status line, the streamed
 ## text and the usage line; `ToolView` prints the tool calls. Pure.
@@ -80,7 +80,7 @@ ChatView :: [].{
 ## A blank line, then the status line. The first text replaces only the
 ## status line, so the blank line separates the steps.
 waiting : Str
-waiting = "\n${View.going("waiting…")}"
+waiting = "\n${Style.going("waiting…")}"
 
 ## Until text shows, each event redraws the status line. Once a tool call
 ## streams in, the status line shows it, after the text and a blank line.
@@ -111,7 +111,7 @@ tool_status = |before, after| {
 			}
 			_ => ""
 		}
-	separator.concat(View.busy_line("writing a tool call", rest))
+	separator.concat(Style.busy_line("writing a tool call", rest))
 }
 
 ## Until the answer starts, the status line, then one line counting the
@@ -152,7 +152,7 @@ thought_line : Str, Session.Thought -> Str
 thought_line = |verb, { tokens: n, ms }| {
 	unit = if (n == 1) "token" else "tokens"
 	glyph = if (verb == "thought") "◇" else "◌"
-	mark = View.accent("${glyph} ${verb}")
+	mark = Style.accent("${glyph} ${verb}")
 	rest = Ansi.dim(" for ${(ms // 1000).to_str()}s · ${tokens(n)} ${unit}")
 	"${Ansi.clear_line}${mark}${rest}"
 }
@@ -165,9 +165,9 @@ phase = |progress|
 			done = if (processed > cache) processed - cache else 0
 			pct = (done * 100 // (total - cache)).to_str()
 			rest = "${Ansi.dim(" · ")}${bar(done, total - cache, bar_width)} ${Ansi.dim("${pct}%")}"
-			View.busy_line("reading prompt", rest)
+			Style.busy_line("reading prompt", rest)
 		}
-		_ => View.busy_line("thinking…", "")
+		_ => Style.busy_line("thinking…", "")
 	}
 
 ## Reasoning dimmed, then a blank line, then the answer. Leading whitespace
@@ -309,7 +309,7 @@ bar = |done, total, width| {
 				cells
 			}
 		}
-	on = if (filled == 0) "" else View.accent(Str.repeat("█", filled))
+	on = if (filled == 0) "" else Style.accent(Str.repeat("█", filled))
 	off = if (width == filled) "" else Ansi.dim(Str.repeat("░", width - filled))
 	on.concat(off)
 }
@@ -382,49 +382,49 @@ expect ChatView.event(Full, Streamed(Chat.empty, { delta: { content: "Hi", reaso
 
 # Status line
 
-expect ChatView.event(Full, Requested) == "\n${View.going("waiting…")}"
+expect ChatView.event(Full, Requested) == "\n${Style.going("waiting…")}"
 
-expect status(Err(NoProgress)) == "${Ansi.clear_line}${View.accent("◌ thinking…")}"
+expect status(Err(NoProgress)) == "${Ansi.clear_line}${Style.accent("◌ thinking…")}"
 
 expect
 	status(Ok({ total: 1335, cache: 0, processed: 819 }))
-		== View.busy_line("reading prompt", "${Ansi.dim(" · ")}${bar(819, 1335, bar_width)} ${Ansi.dim("61%")}")
+		== Style.busy_line("reading prompt", "${Ansi.dim(" · ")}${bar(819, 1335, bar_width)} ${Ansi.dim("61%")}")
 
 # The share counts only the uncached tokens.
 expect
 	status(Ok({ total: 1100, cache: 1000, processed: 1050 }))
-		== View.busy_line("reading prompt", "${Ansi.dim(" · ")}${bar(50, 100, bar_width)} ${Ansi.dim("50%")}")
+		== Style.busy_line("reading prompt", "${Ansi.dim(" · ")}${bar(50, 100, bar_width)} ${Ansi.dim("50%")}")
 
 expect
 	status(Ok({ total: 1100, cache: 1000, processed: 0 }))
-		== View.busy_line("reading prompt", "${Ansi.dim(" · ")}${bar(0, 100, bar_width)} ${Ansi.dim("0%")}")
+		== Style.busy_line("reading prompt", "${Ansi.dim(" · ")}${bar(0, 100, bar_width)} ${Ansi.dim("0%")}")
 
-expect status(Ok({ total: 1335, cache: 0, processed: 1335 })) == "${Ansi.clear_line}${View.accent("◌ thinking…")}"
+expect status(Ok({ total: 1335, cache: 0, processed: 1335 })) == "${Ansi.clear_line}${Style.accent("◌ thinking…")}"
 
 # A streaming tool call: its name and size in the status line.
 expect {
 	before = { content: "", reasoning: " ", tool_calls: [{ id: "c1", name: "list_dir", arguments: "" }] }
 	d = { content: "", reasoning: "", tool_calls: [{ index: 0, id: "", name: "", arguments: "{}" }] }
-	ChatView.event(Full, Streamed(before, { delta: d, progress: Err(NoProgress), timings: Err(NoTimings) }, none)) == "${Ansi.clear_line}${View.accent("◌ writing a tool call")}${Ansi.dim(" · list_dir · 2 B")}"
+	ChatView.event(Full, Streamed(before, { delta: d, progress: Err(NoProgress), timings: Err(NoTimings) }, none)) == "${Ansi.clear_line}${Style.accent("◌ writing a tool call")}${Ansi.dim(" · list_dir · 2 B")}"
 }
 
 # The first piece may come without the name.
 expect {
 	d = { content: "", reasoning: "", tool_calls: [{ index: 0, id: "c1", name: "", arguments: "" }] }
-	ChatView.event(Full, Streamed(Chat.empty, { delta: d, progress: Err(NoProgress), timings: Err(NoTimings) }, none)) == "${Ansi.clear_line}${View.accent("◌ writing a tool call")}"
+	ChatView.event(Full, Streamed(Chat.empty, { delta: d, progress: Err(NoProgress), timings: Err(NoTimings) }, none)) == "${Ansi.clear_line}${Style.accent("◌ writing a tool call")}"
 }
 
 # After text, a blank line comes first, and only once.
 expect {
 	text = { content: "", reasoning: "Let me write it.", tool_calls: [] }
 	first = { content: "", reasoning: "", tool_calls: [{ index: 0, id: "c1", name: "write_file", arguments: Str.repeat("x", 3200) }] }
-	ChatView.event(Full, Streamed(text, { delta: first, progress: Err(NoProgress), timings: Err(NoTimings) }, none)) == "\n\n${Ansi.clear_line}${View.accent("◌ writing a tool call")}${Ansi.dim(" · write_file · 3.2 kB")}"
+	ChatView.event(Full, Streamed(text, { delta: first, progress: Err(NoProgress), timings: Err(NoTimings) }, none)) == "\n\n${Ansi.clear_line}${Style.accent("◌ writing a tool call")}${Ansi.dim(" · write_file · 3.2 kB")}"
 }
 
 expect {
 	before = { content: "", reasoning: "Let me write it.", tool_calls: [{ id: "c1", name: "write_file", arguments: "{" }] }
 	more = { content: "", reasoning: "", tool_calls: [{ index: 0, id: "", name: "", arguments: "\"" }] }
-	ChatView.event(Full, Streamed(before, { delta: more, progress: Err(NoProgress), timings: Err(NoTimings) }, none)) == "${Ansi.clear_line}${View.accent("◌ writing a tool call")}${Ansi.dim(" · write_file · 2 B")}"
+	ChatView.event(Full, Streamed(before, { delta: more, progress: Err(NoProgress), timings: Err(NoTimings) }, none)) == "${Ansi.clear_line}${Style.accent("◌ writing a tool call")}${Ansi.dim(" · write_file · 2 B")}"
 }
 
 # The step ends: the tool call's status line goes.
@@ -437,19 +437,19 @@ folded = |before, d, timings, thought| ChatView.event(Collapsed, Streamed(before
 
 said = |reasoning, content| { content, reasoning, tool_calls: [] }
 
-expect folded(Chat.empty, no_text, Err(NoTimings), none) == "${Ansi.clear_line}${View.accent("◌ thinking…")}"
+expect folded(Chat.empty, no_text, Err(NoTimings), none) == "${Ansi.clear_line}${Style.accent("◌ thinking…")}"
 
-expect folded(said("Hm", ""), said(" so", ""), Err(NoTimings), { tokens: 340, ms: 2400 }) == "${Ansi.clear_line}${View.accent("◌ thinking")}${Ansi.dim(" for 2s · 340 tokens")}"
+expect folded(said("Hm", ""), said(" so", ""), Err(NoTimings), { tokens: 340, ms: 2400 }) == "${Ansi.clear_line}${Style.accent("◌ thinking")}${Ansi.dim(" for 2s · 340 tokens")}"
 
-expect folded(Chat.empty, said("Hm", ""), Err(NoTimings), { tokens: 1, ms: 0 }) == "${Ansi.clear_line}${View.accent("◌ thinking")}${Ansi.dim(" for 0s · 1 token")}"
+expect folded(Chat.empty, said("Hm", ""), Err(NoTimings), { tokens: 1, ms: 0 }) == "${Ansi.clear_line}${Style.accent("◌ thinking")}${Ansi.dim(" for 0s · 1 token")}"
 
 # The answer starts: the line becomes a summary, then a blank line.
-expect folded(said("Hm", "\n"), said("", "Hi"), Err(NoTimings), { tokens: 1200, ms: 12900 }) == "${Ansi.clear_line}${View.accent("◇ thought")}${Ansi.dim(" for 12s · 1.2k tokens")}\n\nHi"
+expect folded(said("Hm", "\n"), said("", "Hi"), Err(NoTimings), { tokens: 1200, ms: 12900 }) == "${Ansi.clear_line}${Style.accent("◇ thought")}${Ansi.dim(" for 12s · 1.2k tokens")}\n\nHi"
 
 expect folded(said("Hm", "Hi"), said("", " there"), Err(NoTimings), none) == " there"
 
 # A step that ends in tool calls: the last event has the timings.
-expect folded(said("Hm", ""), no_text, Ok(step_timings(0, 9, 40)), { tokens: 38, ms: 3100 }) == "${Ansi.clear_line}${View.accent("◇ thought")}${Ansi.dim(" for 3s · 38 tokens")}"
+expect folded(said("Hm", ""), no_text, Ok(step_timings(0, 9, 40)), { tokens: 38, ms: 3100 }) == "${Ansi.clear_line}${Style.accent("◇ thought")}${Ansi.dim(" for 3s · 38 tokens")}"
 
 expect ChatView.event(Collapsed, Replied(said("Hm", ""))) == "\n"
 
@@ -468,12 +468,12 @@ expect folded(Chat.empty, said("", "Hi"), Err(NoTimings), none) == "${Ansi.clear
 expect {
 	before = said("Hm", "")
 	d = { content: "", reasoning: "", tool_calls: [{ index: 0, id: "c1", name: "write_file", arguments: "{}" }] }
-	folded(before, d, Err(NoTimings), { tokens: 5, ms: 900 }) == "${Ansi.clear_line}${View.accent("◌ writing a tool call")}${Ansi.dim(" · write_file · 2 B")}"
+	folded(before, d, Err(NoTimings), { tokens: 5, ms: 900 }) == "${Ansi.clear_line}${Style.accent("◌ writing a tool call")}${Ansi.dim(" · write_file · 2 B")}"
 }
 
 expect {
 	before = { content: "", reasoning: "Hm", tool_calls: [{ id: "c1", name: "write_file", arguments: "{}" }] }
-	folded(before, no_text, Ok(step_timings(0, 9, 40)), { tokens: 5, ms: 3100 }) == "${Ansi.clear_line}${View.accent("◇ thought")}${Ansi.dim(" for 3s · 5 tokens")}"
+	folded(before, no_text, Ok(step_timings(0, 9, 40)), { tokens: 5, ms: 3100 }) == "${Ansi.clear_line}${Style.accent("◇ thought")}${Ansi.dim(" for 3s · 5 tokens")}"
 }
 
 # The size of a streaming tool call.
@@ -485,11 +485,11 @@ expect size(3249) == "3.2 kB"
 
 expect bar(0, 100, 10) == Ansi.dim("░░░░░░░░░░")
 
-expect bar(2, 100, 10) == "${View.accent("█")}${Ansi.dim("░░░░░░░░░")}"
+expect bar(2, 100, 10) == "${Style.accent("█")}${Ansi.dim("░░░░░░░░░")}"
 
-expect bar(61, 100, 10) == "${View.accent("██████")}${Ansi.dim("░░░░")}"
+expect bar(61, 100, 10) == "${Style.accent("██████")}${Ansi.dim("░░░░")}"
 
-expect bar(100, 100, 10) == View.accent("██████████")
+expect bar(100, 100, 10) == Style.accent("██████████")
 
 expect bar(1, 0, 10) == Ansi.dim("░░░░░░░░░░")
 

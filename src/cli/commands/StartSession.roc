@@ -2,7 +2,8 @@ import ../Pick
 import ../Print
 import ../Start
 import ../State
-import ../View
+import ../views/ErrorView
+import ../views/View
 import ../../agent/Server
 import ../../agent/Session
 import ../../llm/Provider
@@ -25,7 +26,7 @@ StartSession :: [].{
 			match Provider.target(configured, configured.profile, state.env) {
 				Ok(found) => found
 				Err(MissingKey(name)) => {
-					Print.block!(View.error(MissingKey(name)))
+					Print.block!(ErrorView.error(MissingKey(name)))
 					Print.block!(View.configured_unreachable)
 					return state
 				}
@@ -34,7 +35,7 @@ StartSession :: [].{
 			match Server.reach!(active.ports, target) {
 				Ok(reached) => reached
 				Err(err) => {
-					Print.block!(View.error_for(target.profile, err))
+					Print.block!(ErrorView.error_for(target.profile, err))
 					Print.block!(View.configured_unreachable)
 					return state
 				}
@@ -56,7 +57,7 @@ StartSession :: [].{
 			}
 			Err(err) => {
 				Print.clear_line!()
-				Print.error_line!(View.error_for(target.profile, err))
+				Print.error_line!(ErrorView.error_for(target.profile, err))
 				state
 			}
 		}

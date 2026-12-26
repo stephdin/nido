@@ -1,8 +1,10 @@
 import ./Pick
 import ./Print
 import ./State
-import ./View
 import ./commands/ConfigureSetup
+import ./views/ErrorView
+import ./views/Style
+import ./views/View
 import ../agent/Server
 import ../agent/Session
 import ../config/Config
@@ -78,7 +80,7 @@ connect! = |ports, save, preferred| {
 				return Err(Settings)
 			}
 			Err(err) => {
-				Print.line!(View.nido)
+				Print.line!(Style.nido)
 				return failed!(ports.endpoint.provider, err)
 			}
 		}
@@ -93,7 +95,7 @@ connect! = |ports, save, preferred| {
 				Err(Pick) => {
 					# The first time, the name replaces the connecting line.
 					if !$picked {
-						Print.text!(View.nido)
+						Print.text!(Style.nido)
 					}
 					$picked = True
 					match Pick.model!(ports.endpoint, $models, Err(None)) {
@@ -116,7 +118,7 @@ connect! = |ports, save, preferred| {
 			Err(Interrupted) => return Err(Quit)
 			Err(LoadFailed(name)) => {
 				Print.clear_line!()
-				Print.error_line!(View.error(LoadFailed(name)))
+				Print.error_line!(ErrorView.error(LoadFailed(name)))
 				$picked = True
 				$next = Err(Pick)
 				# The failed load changed the statuses.
@@ -124,7 +126,7 @@ connect! = |ports, save, preferred| {
 					match Server.models!(ports) {
 						Ok(list) => list
 						Err(err) => {
-							Print.error!(View.error_for(ports.endpoint.provider, err))
+							Print.error!(ErrorView.error_for(ports.endpoint.provider, err))
 							return Err(Failed)
 						}
 					}
@@ -138,6 +140,6 @@ connect! = |ports, save, preferred| {
 }
 
 failed! = |provider, err| {
-	Print.error_line!(View.error_for(provider, err))
+	Print.error_line!(ErrorView.error_for(provider, err))
 	Err(Failed)
 }
