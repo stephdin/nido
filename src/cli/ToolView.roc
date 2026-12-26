@@ -1,7 +1,8 @@
 import ./Ansi
 import ./View
-import ../agent/Tool
+import ../agent/Text
 import ../agent/Tools
+import ../agent/tools/DeletePath
 import ../agent/tools/RunCommand
 import ../llm/Chat
 
@@ -46,7 +47,7 @@ ToolView :: [].{
 		seconds = "${(ms // 1000).to_str()}s"
 		detail =
 			match last_lines(recent_output(output), 1) {
-				[line] => " · ${seconds} · ${Tool.shorten(line, 60)}"
+				[line] => " · ${seconds} · ${Text.shorten(line, 60)}"
 				_ => " · ${seconds}"
 			}
 		View.busy_line("running", Ansi.dim(detail))
@@ -64,7 +65,7 @@ ToolView :: [].{
 				Err(Failed(message)) => ("", ["could not run: ${message}"])
 			}
 		kept = last_lines(output, finished_lines).concat(ending)
-		lines = kept.map(|line| "${View.rail}${Ansi.dim(Tool.shorten(line, 120))}")
+		lines = kept.map(|line| "${View.rail}${Ansi.dim(Text.shorten(line, 120))}")
 		Ansi.clear_line.concat(lines.map(|line| "${line}\n") |> Str.join_with(""))
 	}
 
@@ -73,7 +74,7 @@ ToolView :: [].{
 	preview = |action|
 		match action {
 			WriteFile(write) => {
-				lines = Tool.lines(write.lines)
+				lines = Text.counted_lines(write.lines)
 				size =
 					match write.existing {
 						New => "new file, ${lines}"
@@ -92,8 +93,8 @@ ToolView :: [].{
 				Str.join_with([header].concat(removed).concat(added), "\n").concat("\n")
 			}
 			DeletePath(deletion) => {
-				detail = delete_size(deletion)
-				shown = delete_shown(deletion)
+				detail = DeletePath.size(deletion)
+				shown = DeletePath.shown_path(deletion)
 				header = tool_line("delete", "${shown}  ${Ansi.dim("(${detail})")}")
 				header.concat("\n")
 			}
@@ -102,7 +103,7 @@ ToolView :: [].{
 				header.concat("\n")
 			}
 			RunCommand(command) => {
-				lines = Str.split_on(Str.replace_each(command, "\r\n", "\n"), "\n")
+				lines = Text.lines(command)
 				first = lines.first() ?? ""
 				rest = lines.drop_first(1).map(|line| "      ${line}")
 				header = tool_line("run", first)
@@ -128,25 +129,6 @@ ToolView :: [].{
 	why_prompt = "${View.going("why deny?")} ${Ansi.dim("(Enter to skip · sent to the model)")} "
 }
 
-## The path shown for a deletion: folders get a trailing `/`.
-delete_shown = |deletion|
-	match deletion.kind {
-		File({ lines: _ }) => deletion.path
-		Folder({ files: _, folders: _ }) =>
-			if (deletion.path.ends_with("/")) deletion.path else "${deletion.path}/"
-	}
-
-file_word = |n| if (n == 1) "1 file" else "${n.to_str()} files"
-
-folder_word = |n| if (n == 1) "1 folder" else "${n.to_str()} folders"
-
-## `40 lines` or `12 files, 3 folders` for a deletion preview.
-delete_size = |deletion|
-	match deletion.kind {
-		File({ lines: n }) => Tool.lines(n)
-		Folder({ files, folders }) => "${file_word(files)}, ${folder_word(folders)}"
-	}
-
 ## `▸ reading src/main.roc`, the verb in the accent color.
 doing : Tools.Action -> Str
 doing = |action| {
@@ -159,7 +141,7 @@ doing = |action| {
 			RunCommand(path) => path
 			WriteFile(w) => w.path
 			EditFile(e) => e.path
-			DeletePath(deletion) => delete_shown(deletion)
+			DeletePath(deletion) => DeletePath.shown_path(deletion)
 			MovePath(move) => "${move.from} → ${move.to}"
 		}
 	tool_line(Tools.spec(action).doing, detail)
@@ -197,7 +179,7 @@ recent_output = |output|
 last_lines : Str, U64 -> List(Str)
 last_lines = |output, n| {
 	lines =
-		Str.split_on(Str.replace_each(output, "\r\n", "\n"), "\n")
+		Text.lines(output)
 			.map(|line| line.trim_end())
 			.keep_if(|line| !line.is_empty())
 	if (lines.len() > n) lines.drop_first(lines.len() - n) else lines
@@ -209,7 +191,7 @@ numbered = |content, count| {
 	if count == 0 {
 		return ["${View.rail}${Ansi.dim("(empty file)")}"]
 	}
-	lines = Str.split_on(Str.replace_each(content, "\r\n", "\n"), "\n")
+	lines = Text.lines(content)
 	shown = lines.take_first(min(count, preview_lines))
 	width = shown.len().to_str().count_utf8_bytes()
 	var $lines = []
@@ -221,7 +203,7 @@ numbered = |content, count| {
 	}
 	if count > preview_lines {
 		rest = count - preview_lines
-		$lines = $lines.append("${View.rail}${Ansi.dim("… ${Tool.lines(rest)} more")}")
+		$lines = $lines.append("${View.rail}${Ansi.dim("… ${Text.counted_lines(rest)} more")}")
 	}
 	$lines
 }
@@ -233,10 +215,11 @@ marked = |text, sign, color| {
 	if text.is_empty() {
 		return []
 	}
-	all = Str.split_on(Str.replace_each(text, "\r\n", "\n").drop_suffix("\n"), "\n")
+	all = Text.lines(Text.lf(text).drop_suffix("\n"))
 	shown = all.take_first(preview_lines).map(|line| "${View.rail}${color("${sign} ${line}")}")
 	if all.len() > preview_lines {
-		shown.append("${View.rail}${Ansi.dim("… ${Tool.lines(all.len() - preview_lines)} more")}")
+		rest = Text.counted_lines(all.len() - preview_lines)
+		shown.append("${View.rail}${Ansi.dim("… ${rest} more")}")
 	} else {
 		shown
 	}

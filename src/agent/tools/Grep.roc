@@ -1,4 +1,7 @@
 import ../Glob
+import ../Page
+import ../ProjectPath
+import ../Text
 import ../Tool
 import ./ReadFile
 
@@ -93,35 +96,31 @@ Grep :: [].{
 			if raw_path.trim().is_empty() {
 				"."
 			} else {
-				Tool.check_path(raw_path)?
+				ProjectPath.check(raw_path)?
 			}
 		include =
 			match args.include {
 				Ok(Ok(text)) if !text.trim().is_empty() => Ok(text.trim())
 				_ => Err(Unset)
 			}
-		offset =
-			match Tool.optional_int(args.offset) {
-				Ok(n) if n > 0 => n.to_u64_try() ?? 0
-				_ => 0
-			}
-		Ok({ pattern, path, include, offset })
+		Ok({ pattern, path, include, offset: Page.offset(args.offset) })
 	}
 
-	## The paths to read: matching `include`, not `.git/`, sorted.
+	## The paths to read: matching `include`, nothing in `.git/` and no `.env`, sorted.
 	select : Query, List(Str) -> List(Str)
 	select = |query, paths| {
 		chosen =
 			paths.keep_if(
 				|path| {
-					!hidden(path)
+					!ProjectPath.contains(path, ".git")
+						and !ProjectPath.contains(path, ".env")
 						and match query.include {
 							Ok(pattern) => Glob.matches(pattern, path)
 							Err(Unset) => True
 						}
 				},
 			)
-		chosen.sort_with(|a, b| Tool.compare(a, b))
+		chosen.sort_with(|a, b| Text.compare(a, b))
 	}
 
 	## An empty search state, before any file is read.
@@ -135,10 +134,9 @@ Grep :: [].{
 		match outcome {
 			Err(_) => state
 			Ok(text) => {
-				lines = Str.split_on(Str.replace_each(text, "\r\n", "\n"), "\n")
 				var $state = state
 				var $line_number = 0.U64
-				for line in lines {
+				for line in Text.lines(text) {
 					$line_number = $line_number + 1
 					if line.contains(state.pattern) {
 						if $state.total >= state.offset and $state.matches.len() < max_matches {
@@ -161,16 +159,16 @@ Grep :: [].{
 		match outcome {
 			Ok(state) if state.total == 0 => "No matches for ${query.pattern}."
 			Ok(state) if query.offset >= state.total => {
-				past_end(query.pattern, state.total, query.offset)
+				found = Text.counted(state.total, "match", "matches")
+				Page.past_end("Found ${found} for ${query.pattern}.", query.offset)
 			}
-			Ok(state) if state.total - query.offset <= max_matches =>
-				Str.join_with(state.matches, "\n")
-			Ok(state) => {
-				first = query.offset + 1
-				last = query.offset + state.matches.len()
-
-				"${Str.join_with(state.matches, "\n")}\n${page_note(first, last, state.total)}"
-			}
+			Ok(state) =>
+				Page.show({
+					noun: "matches",
+					lines: state.matches,
+					offset: query.offset,
+					total: state.total,
+				})
 			Err(NotFound) => "Path not found: ${query.path}."
 			Err(Other(message)) => "Could not search ${query.path}: ${message}."
 		}
@@ -180,7 +178,7 @@ Grep :: [].{
 	note = |_query, outcome|
 		match outcome {
 			Ok(state) if state.total == 0 => "no matches"
-			Ok(state) => count_matches(state.total)
+			Ok(state) => Text.counted(state.total, "match", "matches")
 			Err(NotFound) => "not found"
 			Err(Other(message)) => "could not search: ${message}"
 		}
@@ -191,28 +189,6 @@ name = "grep"
 
 max_matches : U64
 max_matches = 50
-
-count_matches : U64 -> Str
-count_matches = |n| if (n == 1) "1 match" else "${n.to_str()} matches"
-
-past_end : Str, U64, U64 -> Str
-past_end = |pattern, total, offset| {
-	found = count_matches(total)
-	"Found ${found} for ${pattern}. offset ${offset.to_str()} is past the end."
-}
-
-page_note : U64, U64, U64 -> Str
-page_note = |first, last, total| {
-	next = last.to_str()
-	span = "${first.to_str()}–${last.to_str()} of ${total.to_str()}"
-	"[Showing matches ${span}. Use offset: ${next}.]"
-}
-
-hidden : Str -> Bool
-hidden = |path| {
-	segments = Str.split_on(path, "/").map(|segment| segment.with_ascii_lowercased())
-	segments.contains(".git") or segments.contains(".env")
-}
 
 # Tests
 

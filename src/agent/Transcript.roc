@@ -1,5 +1,6 @@
 import ./Prompt
 import ./Session
+import ./Text
 import ./Tool
 import ./Tools
 import ../llm/Chat
@@ -89,7 +90,7 @@ Transcript :: [].{
 				if trimmed.is_empty() {
 					"New session"
 				} else {
-					Tool.shorten(trimmed, 60)
+					Text.shorten(trimmed, 60)
 				}
 			}
 			_ => "New session"
@@ -152,23 +153,12 @@ Transcript :: [].{
 	}
 }
 
-## A permission as it is stored in the database.
-permission_word : Tool.Permission -> Str
-permission_word = |permission|
-	match permission {
-		Allow => "allow"
-		Ask => "ask"
-		Deny => "deny"
-	}
-
 ## The permission a stored word names.
 permission_from_word : Str -> Try(Tool.Permission, [BadData(Str)])
 permission_from_word = |word|
-	match word {
-		"allow" => Ok(Allow)
-		"ask" => Ok(Ask)
-		"deny" => Ok(Deny)
-		other => Err(BadData("Unknown permission: ${other}."))
+	match Tool.permission_words.keep_if(|(known, _)| known == word).first() {
+		Ok((_, permission)) => Ok(permission)
+		Err(_) => Err(BadData("Unknown permission: ${word}."))
 	}
 
 ## The permissions as JSON: `[{"permission": "allow", "tool": "read_file"}]`.
@@ -176,7 +166,7 @@ encode_permissions : Tools.Permissions -> Str
 encode_permissions = |permissions|
 	Json.to_str(
 		permissions.map(
-			|entry| { tool: entry.tool, permission: permission_word(entry.permission) },
+			|entry| { tool: entry.tool, permission: Tool.permission_word(entry.permission) },
 		),
 	)
 

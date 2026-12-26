@@ -63,7 +63,7 @@ Most material online uses older syntax. Avoid `when ... is`, `List Str`, `f arg`
 - **Records:** a one-field shorthand record needs a trailing comma: `{ path, }`. An annotated record parameter is closed: passing a record with more fields is a type error, so build one with just the fields. `..rest` in a pattern binds the fields you didn't name as a record, so `{ email: _, ..rest } = person` drops a field. A nominal type destructures directly too: `|NominalTypeRecord.{ x }|`.
 - **Default and optional fields:** a nominal record can default a field (`port : U16 ?? 8080`) or mark it optional (`timeout_ms ?: U64`), and you build it without them: `Config.{ host: "localhost" }`. Defaulted fields read as plain `.port` (falling back to the default); optional fields read with `.?timeout_ms`, a `Try(T, [MissingField])` (`Err(MissingField)` when absent).
 - **Record builders:** `{ x: Builder.pure(1), y: Builder.pure("a") }.Builder` builds a `Builder({ x, y })` from a nominal `Builder(a)` whose block has `map2`.
-- **Reserved words:** `var`, `module` and `imports` can't be names (e.g. a loop variable).
+- **Reserved words:** `var`, `module`, `imports` and `has` can't be names (e.g. a loop variable).
 - **Characters:** `'{'`, `'\t'` are number literals, so `byte == '{'` works on a `U8` from `.to_utf8()`.
 - **`break` in a value:** a `match` branch of an assignment may end the loop: `line = match x { A => { break } ... }`.
 - **Defaults are inline only:** a record with defaults (`Http.send_streaming!(req, { idle_timeout: NoTimeout })`) must be written in the call; bound to a name first, it's missing the defaulted fields. (This is unlike nominal record fields above.)

@@ -1,3 +1,4 @@
+import ../Text
 import ../Tool
 
 ## The `run_command` tool: its entry in `Tools.all`, the argument check and
@@ -135,7 +136,7 @@ tail_lines = 80
 ## The first and last lines of long output, with a note on how many were cut.
 cut : Str -> Str
 cut = |output| {
-	lines = Str.split_on(Str.replace_each(output, "\r\n", "\n"), "\n")
+	lines = Text.lines(output)
 	total = lines.len()
 	if total <= head_lines + tail_lines {
 		return Str.join_with(lines, "\n")

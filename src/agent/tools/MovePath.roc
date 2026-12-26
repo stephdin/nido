@@ -1,3 +1,4 @@
+import ../ProjectPath
 import ../Tool
 
 ## The `move_path` tool: its entry in `Tools.all`, the argument check, the
@@ -57,8 +58,8 @@ MovePath :: [].{
 				Ok(a) => a
 				Err(_) => return Err(invalid)
 			}
-		from = Tool.check_writable(args.from)?
-		to = Tool.check_writable(args.to)?
+		from = ProjectPath.check_writable(args.from)?
+		to = ProjectPath.check_writable(args.to)?
 		Ok({ from, to })
 	}
 
@@ -76,7 +77,7 @@ MovePath :: [].{
 	prepare = |checked, from_status, to_status|
 		match from_status {
 			Present => {
-				if inside_self(checked.from, checked.to) {
+				if ProjectPath.inside(checked.from, checked.to) {
 					return Err("Cannot move ${checked.from} inside itself.")
 				}
 				match to_status {
@@ -113,23 +114,6 @@ MovePath :: [].{
 
 name : Str
 name = "move_path"
-
-## Whether `to` is a path inside `from`, after dropping empty and `.` segments.
-inside_self : Str, Str -> Bool
-inside_self = |from, to| {
-	prefix = segments_of(from)
-	target = segments_of(to)
-	if prefix.is_empty() or target.len() <= prefix.len() {
-		False
-	} else {
-		target.take_first(prefix.len()) == prefix
-	}
-}
-
-segments_of : Str -> List(Str)
-segments_of = |path|
-	Str.split_on(Str.replace_each(path, "\\", "/"), "/")
-		.keep_if(|segment| segment != "" and segment != ".")
 
 # Tests
 
@@ -181,11 +165,3 @@ expect MovePath.note(move("src/a.roc", "src/b.roc"), Ok({})) == "moved"
 expect MovePath.note(move("src/a.roc", "src/b.roc"), Err(Exists)) == "already exists"
 
 expect MovePath.note(move("src/a.roc", "src/b.roc"), Err(Other("denied"))) == "could not move: denied"
-
-expect inside_self("src", "src/sub")
-
-expect !inside_self("src", "src")
-
-expect !inside_self("src", "src2/sub")
-
-expect inside_self("./src/", "src\\cli\\a.roc")

@@ -1,3 +1,5 @@
+import ./ProjectPath
+
 ## Glob matching for project paths: `**` is any folders, `*` stays in one
 ## name, and `?` is one character. Pure.
 Glob :: [].{
@@ -5,17 +7,9 @@ Glob :: [].{
 	## Whether project path `path` matches glob `pattern`, with `/` separators.
 	matches : Str, Str -> Bool
 	matches = |pattern, path| {
-		pattern_segments = segments(pattern)
-		path_segments = segments(path)
-		match_segments(pattern_segments, path_segments)
+		match_segments(ProjectPath.segments(pattern), ProjectPath.segments(path))
 	}
 }
-
-## Split a path or pattern on `/`, dropping empty and `.` segments.
-segments : Str -> List(Str)
-segments = |text|
-	Str.split_on(Str.replace_each(text, "\\", "/"), "/")
-		.keep_if(|segment| segment != "" and segment != ".")
 
 ## Match whole segments; `**` matches zero or more path segments.
 match_segments : List(Str), List(Str) -> Bool

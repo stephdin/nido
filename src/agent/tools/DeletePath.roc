@@ -1,3 +1,5 @@
+import ../ProjectPath
+import ../Text
 import ../Tool
 
 ## The `delete_path` tool: its entry in `Tools.all`, the argument check,
@@ -66,7 +68,7 @@ DeletePath :: [].{
 				Ok(a) => a
 				Err(_) => return Err(invalid)
 			}
-		path = Tool.check_writable(args.path)?
+		path = ProjectPath.check_writable(args.path)?
 		Ok({
 			path,
 		})
@@ -77,7 +79,7 @@ DeletePath :: [].{
 	prepare = |checked, target|
 		match target {
 			FoundFile(text) => {
-				lines = line_count(text)
+				lines = Text.line_count(text)
 				Ok({
 					path: checked.path,
 					kind: File({
@@ -124,8 +126,12 @@ DeletePath :: [].{
 	size : Deletion -> Str
 	size = |deletion|
 		match deletion.kind {
-			File({ lines }) => Tool.lines(lines)
-			Folder({ files, folders }) => "${count_files(files)}, ${count_folders(folders)}"
+			File({ lines }) => Text.counted_lines(lines)
+			Folder({ files, folders }) => {
+				files_shown = Text.counted(files, "file", "files")
+				folders_shown = Text.counted(folders, "folder", "folders")
+				"${files_shown}, ${folders_shown}"
+			}
 		}
 
 	## The text the model gets back.
@@ -153,22 +159,6 @@ DeletePath :: [].{
 
 name : Str
 name = "delete_path"
-
-count_files : U64 -> Str
-count_files = |n| if (n == 1) "1 file" else "${n.to_str()} files"
-
-count_folders : U64 -> Str
-count_folders = |n| if (n == 1) "1 folder" else "${n.to_str()} folders"
-
-## Lines in a text; a final newline doesn't start another one.
-line_count : Str -> U64
-line_count = |text|
-	if text.is_empty() {
-		0
-	} else {
-		parts = Str.split_on(text, "\n").len()
-		if (text.ends_with("\n")) parts - 1 else parts
-	}
 
 # Tests
 
@@ -225,11 +215,3 @@ expect DeletePath.result(deletion("a.roc", File({ lines: 1 })), Err(Other("denie
 expect DeletePath.note(deletion("a.roc", File({ lines: 1 })), Ok({})) == "deleted"
 
 expect DeletePath.note(deletion("a.roc", File({ lines: 1 })), Err(Other("denied"))) == "could not delete: denied"
-
-expect line_count("") == 0
-
-expect line_count("a") == 1
-
-expect line_count("a\nb\n") == 2
-
-expect line_count("a\r\nb") == 2

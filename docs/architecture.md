@@ -52,7 +52,10 @@ src/
     Server.roc          connect!, select! (load and wait), WaitEvent
     Prompt.roc          the system prompt: its rules, context and AGENTS.md
     Tools.roc           all tools, Permissions, Action, Approval, the Files and Shell ports
-    Tool.roc            what every tool is and shares: Spec, Permission, parameters, path rules
+    Tool.roc            what every tool is and shares: Spec, Permission and its words, parameters
+    Text.roc            a text's lines and size: line endings, counts, shortening, comparing
+    ProjectPath.roc     paths inside the project: segments, allowed, writable, same file
+    Page.roc            one page of a long list: offset, `[Showing … of …]`, past the end
     Glob.roc            glob matching shared by Grep and FindPath
     tools/              one module per tool: tool, parse, result, note
       ReadFile.roc
@@ -239,9 +242,9 @@ function in `Tools.Files`. That is six places by design: `Action` is a tag
 union, so every tool is checked wherever actions are handled.
 
 Paths stay inside the project and use `/`: no `..`, absolute paths, `~` or
-drive letters (`Tool.check_path`), and `Tools.Files` refuses symlinks or
+drive letters (`ProjectPath.check`), and `Tools.Files` refuses symlinks or
 junctions that resolve outside it. Tools that change files also use
-`Tool.check_writable`; the root `.env` is as off-limits as `nido.conf`, and
+`ProjectPath.check_writable`; the root `.env` is as off-limits as `nido.conf`, and
 walks skip any `.env`.
 
 ## Decisions

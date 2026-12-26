@@ -1,3 +1,5 @@
+import ../ProjectPath
+import ../Text
 import ../Tool
 
 ## The `read_file` tool: its entry in `Tools.all`, the argument check,
@@ -67,7 +69,7 @@ ReadFile :: [].{
 				Ok(path) => path
 				Err(Missing) => ""
 			}
-		path = Tool.check_path(raw_path)?
+		path = ProjectPath.check(raw_path)?
 		start_line =
 			match Tool.optional_int(args.start_line) {
 				Ok(n) if n > 0 => n.to_u64_try() ?? 1
@@ -141,7 +143,7 @@ ReadFile :: [].{
 				if page.cut {
 					"lines ${page.first.to_str()}–${page.last.to_str()} of ${total.to_str()}"
 				} else {
-					Tool.lines(page.count)
+					Text.counted_lines(page.count)
 				}
 			}
 			Err(NotFound) => "not found"
@@ -183,8 +185,10 @@ Page : {
 
 ## The sentence for a start line past the end of the file.
 past_end : Str, U64, U64 -> Str
-past_end = |path, total, start_line|
-	"File ${path} has ${Tool.lines(total)}. start_line ${start_line.to_str()} is past the end."
+past_end = |path, total, start_line| {
+	found = "File ${path} has ${Text.counted_lines(total)}."
+	"${found} start_line ${start_line.to_str()} is past the end."
+}
 
 ## The bracketed note after a cut page.
 cut_note : Page, U64 -> Str
@@ -251,7 +255,7 @@ page_of = |lines, first, last| {
 	for line in selected {
 		if !$full {
 			rendered = rendered_line(line)
-			chars = Tool.char_count(rendered)
+			chars = Text.char_count(rendered)
 			if $shown >= max_lines or ($shown > 0 and $used + chars > max_chars) {
 				$full = True
 			} else {
@@ -277,10 +281,10 @@ rendered_line = |line| truncate(line.text).concat(line.ending)
 
 truncate : Str -> Str
 truncate = |text|
-	if Tool.char_count(text) <= max_line_chars {
+	if Text.char_count(text) <= max_line_chars {
 		text
 	} else {
-		cut = Tool.take_chars(text, max_line_chars)
+		cut = Text.take_chars(text, max_line_chars)
 		"${cut}... (line truncated to ${max_line_chars.to_str()} chars)"
 	}
 

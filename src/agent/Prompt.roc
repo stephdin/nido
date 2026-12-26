@@ -1,4 +1,4 @@
-import ./Tool
+import ./Text
 import ../llm/Chat
 
 ## The system prompt: one short rule per line, for small models, with the
@@ -52,14 +52,14 @@ Prompt :: [].{
 	fit_instructions : Str -> Try(Instructions, [Missing])
 	fit_instructions = |text| {
 		trimmed = text.trim()
-		total = Tool.char_count(trimmed)
+		total = Text.char_count(trimmed)
 		if total == 0 {
 			Err(Missing)
 		} else if total <= max_instructions_chars {
 			Ok({ text: trimmed, shown_chars: total, total_chars: total })
 		} else {
 			cut = cut_text(trimmed)
-			shown = Tool.char_count(cut)
+			shown = Text.char_count(cut)
 			Ok({
 				text: "${cut}\n${cut_note}",
 				shown_chars: shown,
@@ -101,7 +101,7 @@ cut_text = |text| {
 	var $full = False
 	for line in lines {
 		if !$full {
-			line_chars = Tool.char_count(line)
+			line_chars = Text.char_count(line)
 			next = if $kept.is_empty() {
 				line_chars
 			} else {
@@ -116,7 +116,7 @@ cut_text = |text| {
 		}
 	}
 	if $kept.is_empty() {
-		Tool.take_chars(text, max_instructions_chars)
+		Text.take_chars(text, max_instructions_chars)
 	} else {
 		Str.join_with($kept, "\n")
 	}

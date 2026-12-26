@@ -1,3 +1,6 @@
+import ../Page
+import ../ProjectPath
+import ../Text
 import ../Tool
 
 ## The `list_dir` tool: its entry in `Tools.all`, the argument check and
@@ -69,14 +72,9 @@ ListDir :: [].{
 			if raw_path.trim().is_empty() {
 				"."
 			} else {
-				Tool.check_path(raw_path)?
+				ProjectPath.check(raw_path)?
 			}
-		offset =
-			match Tool.optional_int(args.offset) {
-				Ok(n) if n > 0 => n.to_u64_try() ?? 0
-				_ => 0
-			}
-		Ok({ path, offset })
+		Ok({ path, offset: Page.offset(args.offset) })
 	}
 
 	## The text the model gets back: folders first (ending in /), then files,
@@ -89,28 +87,19 @@ ListDir :: [].{
 				sorted = sort_entries(entries)
 				total = sorted.len()
 				if listing.offset >= total {
-					return past_end(listing.path, total, listing.offset)
+					found = "Directory ${listing.path} has ${counted(total)}."
+					return Page.past_end(found, listing.offset)
 				}
-				kept = sorted.drop_first(listing.offset).take_first(max_entries)
 				prefix = dir_prefix(listing.path)
-				lines =
-					kept.map(
-						|e| {
-							if e.is_dir {
-								"${prefix}${e.name}/"
-							} else {
-								"${prefix}${e.name}"
-							}
-						},
-					)
-				text = Str.join_with(lines, "\n")
-				if total - listing.offset <= max_entries {
-					text
-				} else {
-					first = listing.offset + 1
-					last = listing.offset + kept.len()
-					"${text}\n${page_note(first, last, total)}"
-				}
+				kept = sorted.drop_first(listing.offset).take_first(max_entries)
+				Page.show({
+					noun: "entries",
+					lines: kept.map(
+						|entry| "${prefix}${entry.name}${if (entry.is_dir) "/" else ""}",
+					),
+					offset: listing.offset,
+					total,
+				})
 			}
 			Err(NotFound) => "Directory not found: ${listing.path}."
 			Err(NotADirectory) => not_a_directory(listing.path)
@@ -122,7 +111,7 @@ ListDir :: [].{
 	note = |outcome|
 		match outcome {
 			Ok([]) => "empty"
-			Ok(entries) => count(entries.len())
+			Ok(entries) => counted(entries.len())
 			Err(NotFound) => "not found"
 			Err(NotADirectory) => "a file"
 			Err(Other(message)) => "could not list: ${message}"
@@ -139,23 +128,11 @@ dir_path = Tool.string("Directory path relative to the project root, like . or s
 max_entries : U64
 max_entries = 200
 
-## `1 entry` or `12 entries`: for notes and out-of-range sentences.
-count : U64 -> Str
-count = |n| if (n == 1) "1 entry" else "${n.to_str()} entries"
-
-past_end : Str, U64, U64 -> Str
-past_end = |path, total, offset|
-	"Directory ${path} has ${count(total)}. offset ${offset.to_str()} is past the end."
+counted : U64 -> Str
+counted = |total| Text.counted(total, "entry", "entries")
 
 not_a_directory : Str -> Str
 not_a_directory = |path| "${path} is a file, not a directory. Use read_file to read it."
-
-page_note : U64, U64, U64 -> Str
-page_note = |first, last, total| {
-	next = last.to_str()
-	span = "${first.to_str()}–${last.to_str()} of ${total.to_str()}"
-	"[Showing entries ${span}. Use offset: ${next}.]"
-}
 
 ## Folders first, then files, each alphabetically ignoring ASCII case.
 sort_entries : List(Entry) -> List(Entry)
@@ -174,8 +151,8 @@ sort_entries = |entries|
 
 compare_names : Str, Str -> [Before, Same, After]
 compare_names = |a, b|
-	match Tool.compare(a.with_ascii_lowercased(), b.with_ascii_lowercased()) {
-		Same => Tool.compare(a, b)
+	match Text.compare(a.with_ascii_lowercased(), b.with_ascii_lowercased()) {
+		Same => Text.compare(a, b)
 		other => other
 	}
 

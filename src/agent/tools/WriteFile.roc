@@ -1,4 +1,6 @@
 import ./ReadFile
+import ../ProjectPath
+import ../Text
 import ../Tool
 
 ## The `write_file` tool: its entry in `Tools.all`, the argument check, the
@@ -59,7 +61,7 @@ WriteFile :: [].{
 				Ok(a) => a
 				Err(_) => return Err(invalid(arguments))
 			}
-		path = Tool.check_writable(args.path)?
+		path = ProjectPath.check_writable(args.path)?
 		Ok({ path, content: args.content })
 	}
 
@@ -70,7 +72,7 @@ WriteFile :: [].{
 		Ok({
 			path: args.path,
 			content: args.content,
-			lines: line_count(args.content),
+			lines: Text.line_count(args.content),
 			existing: file,
 		})
 	}
@@ -84,8 +86,8 @@ WriteFile :: [].{
 	result : Write, Outcome -> Str
 	result = |write, outcome|
 		match (outcome, write.existing) {
-			(Ok({}), New) => "Created ${write.path} (${Tool.lines(write.lines)})."
-			(Ok({}), Replaces(_)) => "Wrote ${write.path} (${Tool.lines(write.lines)})."
+			(Ok({}), New) => "Created ${write.path} (${Text.counted_lines(write.lines)})."
+			(Ok({}), Replaces(_)) => "Wrote ${write.path} (${Text.counted_lines(write.lines)})."
 			(Err(Other(message)), _) => "Could not write ${write.path}: ${message}."
 		}
 
@@ -93,8 +95,8 @@ WriteFile :: [].{
 	note : Write, Outcome -> Str
 	note = |write, outcome|
 		match (outcome, write.existing) {
-			(Ok({}), New) => "created · ${Tool.lines(write.lines)}"
-			(Ok({}), Replaces(_)) => "replaced · ${Tool.lines(write.lines)}"
+			(Ok({}), New) => "created · ${Text.counted_lines(write.lines)}"
+			(Ok({}), Replaces(_)) => "replaced · ${Text.counted_lines(write.lines)}"
 			(Err(Other(message)), _) => "could not write: ${message}"
 		}
 }
@@ -115,7 +117,13 @@ invalid = |arguments|
 existing : Str, ReadFile.Outcome -> Try(Existing, Str)
 existing = |path, outcome|
 	match outcome {
-		Ok(current) => Ok(Replaces({ lines: line_count(current), crlf: current.contains("\r\n") }))
+		Ok(current) =>
+			Ok(
+				Replaces({
+					lines: Text.line_count(current),
+					crlf: current.contains("\r\n"),
+				}),
+			)
 		Err(NotFound) => Ok(New)
 		Err(IsADirectory) => Err("${path} is a directory. Give the path of a file.")
 		Err(Other(message)) => Err("Could not read ${path} before writing it: ${message}.")
@@ -123,22 +131,10 @@ existing = |path, outcome|
 
 ## The content with the line endings of the file it replaces.
 line_endings : Str, Existing -> Str
-line_endings = |content, existing_file| {
-	lf = Str.replace_each(content, "\r\n", "\n")
+line_endings = |content, existing_file|
 	match existing_file {
-		Replaces(file) if file.crlf => Str.replace_each(lf, "\n", "\r\n")
-		_ => lf
-	}
-}
-
-## Lines in a text; a final newline doesn't start another one.
-line_count : Str -> U64
-line_count = |content|
-	if content.is_empty() {
-		0
-	} else {
-		parts = Str.split_on(content, "\n").len()
-		if (content.ends_with("\n")) parts - 1 else parts
+		Replaces(file) if file.crlf => Text.crlf(content)
+		_ => Text.lf(content)
 	}
 
 # Tests
@@ -172,14 +168,6 @@ expect line_endings("a\r\nb", Replaces({ lines: 1, crlf: True })) == "a\r\nb"
 expect line_endings("a\r\nb", New) == "a\nb"
 
 expect line_endings("a\nb", Replaces({ lines: 1, crlf: False })) == "a\nb"
-
-expect line_count("") == 0
-
-expect line_count("a") == 1
-
-expect line_count("a\nb\n") == 2
-
-expect line_count("a\n\n") == 2
 
 expect WriteFile.result(write(12, New), Ok({})) == "Created a.roc (12 lines)."
 

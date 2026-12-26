@@ -1,5 +1,6 @@
 import pf.Path
 import pf.System
+import ../agent/ProjectPath
 import ../agent/Tools
 
 ## `Tools.Files`: file access relative to the working directory.
@@ -72,15 +73,6 @@ nearest_existing! = |path| {
 	}
 }
 
-## Files paths with `/`, without empty or `.` segments.
-relative_of : Str -> Str
-relative_of = |path| {
-	segments =
-		Str.split_on(Str.replace_each(path, "\\", "/"), "/")
-			.keep_if(|segment| segment != "" and segment != ".")
-	Str.join_with(segments, "/")
-}
-
 ## Whether an entry is the `.git` folder or link (any case).
 is_git : Str -> Bool
 is_git = |name| name.with_ascii_lowercased() == ".git"
@@ -88,13 +80,6 @@ is_git = |name| name.with_ascii_lowercased() == ".git"
 ## Whether an entry is a `.env` file (any case); walks skip it.
 is_env : Str -> Bool
 is_env = |name| name.with_ascii_lowercased() == ".env"
-
-## Whether `path` is the project root's `.env`, which tools may not read or change.
-is_root_env : Str -> Bool
-is_root_env = |path| relative_of(path).with_ascii_lowercased() == ".env"
-
-env_blocked : Str
-env_blocked = "Path not allowed: .env is nido's own environment."
 
 ## Whether a symlink entry resolves to a file inside the project.
 link_file! : Path => Bool
@@ -157,7 +142,7 @@ walk_dir! = |dir, rel| {
 ## Every file under a project path, or why the walk failed.
 walk! : Str => Tools.Walk
 walk! = |path| {
-	rel = relative_of(path)
+	rel = ProjectPath.relative(path)
 	requested = if (rel.is_empty()) Path.utf8(".") else Path.utf8(rel)
 	match inside!(requested) {
 		Ok({}) => {}
@@ -192,8 +177,8 @@ walk! = |path| {
 
 read_file! : Str => Try(Str, [NotFound, IsADirectory, Other(Str)])
 read_file! = |path| {
-	if is_root_env(path) {
-		return Err(Other(env_blocked))
+	if ProjectPath.is_root_env(path) {
+		return Err(Other(ProjectPath.env_refused))
 	}
 	file = path_of(path)
 	match inside!(file) {
@@ -216,8 +201,8 @@ read_file! = |path| {
 ## Creates missing folders first.
 write_file! : Str, Str => Try({}, [Other(Str)])
 write_file! = |path, text| {
-	if is_root_env(path) {
-		return Err(Other(env_blocked))
+	if ProjectPath.is_root_env(path) {
+		return Err(Other(ProjectPath.env_refused))
 	}
 	file = path_of(path)
 	match inside!(file) {
@@ -270,10 +255,10 @@ list_dir! = |path| {
 ## Delete a file, symlink, or folder and everything under it.
 delete! : Str => Try({}, [NotFound, Other(Str)])
 delete! = |path| {
-	if is_root_env(path) {
-		return Err(Other(env_blocked))
+	if ProjectPath.is_root_env(path) {
+		return Err(Other(ProjectPath.env_refused))
 	}
-	if relative_of(path).is_empty() {
+	if ProjectPath.relative(path).is_empty() {
 		return Err(Other("Path not allowed: the project root"))
 	}
 	file = path_of(path)
@@ -299,10 +284,10 @@ delete! = |path| {
 ## Move or rename a file or folder, creating missing destination folders.
 move! : Str, Str => Try({}, [NotFound, Exists, Other(Str)])
 move! = |from, to| {
-	if is_root_env(from) or is_root_env(to) {
-		return Err(Other(env_blocked))
+	if ProjectPath.is_root_env(from) or ProjectPath.is_root_env(to) {
+		return Err(Other(ProjectPath.env_refused))
 	}
-	if relative_of(from).is_empty() or relative_of(to).is_empty() {
+	if ProjectPath.relative(from).is_empty() or ProjectPath.relative(to).is_empty() {
 		return Err(Other("Path not allowed: the project root"))
 	}
 	source = path_of(from)
@@ -361,12 +346,6 @@ expect within("/", "/etc/passwd", False)
 
 expect !within("/p", "/p\\../secret", False)
 
-expect relative_of("src\\cli") == "src/cli"
-
-expect relative_of("./src/") == "src"
-
-expect relative_of(".") == ""
-
 expect is_git(".GIT")
 
 expect !is_git(".gitignore")
@@ -374,7 +353,3 @@ expect !is_git(".gitignore")
 expect is_env(".ENV")
 
 expect !is_env(".envrc")
-
-expect is_root_env("./.env")
-
-expect !is_root_env("docs/.env")

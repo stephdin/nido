@@ -1,5 +1,7 @@
 import ./ReadFile
 import ./WriteFile
+import ../ProjectPath
+import ../Text
 import ../Tool
 
 ## The `edit_file` tool: its entry in `Tools.all`, the argument check, the
@@ -79,7 +81,7 @@ EditFile :: [].{
 				Err(_) => return Err(invalid(arguments))
 			}
 		{ path: raw_path, old_text, new_text, replace_all } = args
-		path = Tool.check_writable(raw_path)?
+		path = ProjectPath.check_writable(raw_path)?
 		if old_text.is_empty() {
 			return Err("old_text is empty. Use write_file to create a file.")
 		}
@@ -101,8 +103,8 @@ EditFile :: [].{
 				Err(IsADirectory) => return Err("${path} is a directory. Give the path of a file.")
 				Err(Other(message)) => return Err("Could not read ${path}: ${message}.")
 			}
-		file = lf(current)
-		old = lf(edit.old_text)
+		file = Text.lf(current)
+		old = Text.lf(edit.old_text)
 		pieces = Str.split_on(file, old)
 		count = pieces.len() - 1
 		if count == 0 {
@@ -122,8 +124,8 @@ EditFile :: [].{
 				]),
 			)
 		}
-		edited = Str.join_with(pieces, lf(edit.new_text))
-		text = if (current.contains("\r\n")) Str.replace_each(edited, "\n", "\r\n") else edited
+		edited = Str.join_with(pieces, Text.lf(edit.new_text))
+		text = if (current.contains("\r\n")) Text.crlf(edited) else edited
 		before = pieces.first() ?? ""
 		line = Str.split_on(before, "\n").len()
 		Ok({
@@ -157,9 +159,6 @@ EditFile :: [].{
 
 name : Str
 name = "edit_file"
-
-lf : Str -> Str
-lf = |text| Str.replace_each(text, "\r\n", "\n")
 
 ## JSON that stops before its end was cut off by the output limit.
 invalid : Str -> Str

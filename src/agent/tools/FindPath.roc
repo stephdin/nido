@@ -1,4 +1,7 @@
 import ../Glob
+import ../Page
+import ../ProjectPath
+import ../Text
 import ../Tool
 
 ## The `find_path` tool: its entry in `Tools.all`, the argument check and the
@@ -66,12 +69,7 @@ FindPath :: [].{
 		if pattern.is_empty() {
 			return Err("The pattern is empty. Give a glob like **/*.roc.")
 		}
-		offset =
-			match Tool.optional_int(args.offset) {
-				Ok(n) if n > 0 => n.to_u64_try() ?? 0
-				_ => 0
-			}
-		Ok({ pattern, offset })
+		Ok({ pattern, offset: Page.offset(args.offset) })
 	}
 
 	## The text the model gets back: matching paths, sorted and paged by 50.
@@ -84,14 +82,15 @@ FindPath :: [].{
 				if total == 0 {
 					"No files match ${query.pattern}."
 				} else if query.offset >= total {
-					past_end(query.pattern, total, query.offset)
-				} else if total - query.offset <= max_paths {
-					Str.join_with(matched.drop_first(query.offset), "\n")
+					found = Text.counted(total, "file", "files")
+					Page.past_end("Found ${found} matching ${query.pattern}.", query.offset)
 				} else {
-					shown = matched.drop_first(query.offset).take_first(max_paths)
-					first = query.offset + 1
-					last = query.offset + shown.len()
-					"${Str.join_with(shown, "\n")}\n${page_note(first, last, total)}"
+					Page.show({
+						noun: "matches",
+						lines: matched.drop_first(query.offset).take_first(max_paths),
+						offset: query.offset,
+						total,
+					})
 				}
 			}
 			Err(NotFound) => "Could not find files: the project folder was not found."
@@ -105,8 +104,7 @@ FindPath :: [].{
 			Ok(paths) =>
 				match matching(query.pattern, paths).len() {
 					0 => "no files"
-					1 => "1 file"
-					n => "${n.to_str()} files"
+					n => Text.counted(n, "file", "files")
 				}
 			Err(NotFound) => "not found"
 			Err(Other(message)) => "could not search: ${message}"
@@ -119,33 +117,14 @@ name = "find_path"
 max_paths : U64
 max_paths = 50
 
-count_files : U64 -> Str
-count_files = |n| if (n == 1) "1 file" else "${n.to_str()} files"
-
-past_end : Str, U64, U64 -> Str
-past_end = |pattern, total, offset| {
-	found = count_files(total)
-	"Found ${found} matching ${pattern}. offset ${offset.to_str()} is past the end."
-}
-
-page_note : U64, U64, U64 -> Str
-page_note = |first, last, total| {
-	next = last.to_str()
-	span = "${first.to_str()}–${last.to_str()} of ${total.to_str()}"
-	"[Showing matches ${span}. Use offset: ${next}.]"
-}
-
 matching : Str, List(Str) -> List(Str)
 matching = |pattern, paths| {
-	chosen = paths.keep_if(|path| !hidden(path) and Glob.matches(pattern, path))
-	chosen.sort_with(|a, b| Tool.compare(a, b))
+	chosen =
+		paths.keep_if(
+			|path| !ProjectPath.contains(path, ".env") and Glob.matches(pattern, path),
+		)
+	chosen.sort_with(|a, b| Text.compare(a, b))
 }
-
-hidden : Str -> Bool
-hidden = |path|
-	Str.split_on(path, "/")
-		.map(|segment| segment.with_ascii_lowercased())
-		.contains(".env")
 
 # Tests
 

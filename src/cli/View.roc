@@ -1,6 +1,7 @@
 import ./Ansi
 import ../agent/Prompt
 import ../agent/Server
+import ../agent/Text
 import ../agent/Tool
 import ../agent/Transcript
 import ../llm/Chat
@@ -45,7 +46,7 @@ View :: [].{
 
 	## The name and a dim status line, no newline: the title or `nido` replaces it.
 	connecting : Str -> Str
-	connecting = |url| heading(Ansi.dim("connecting to ${host(url)}…"))
+	connecting = |url| heading(Ansi.dim("connecting to ${Provider.host(url)}…"))
 
 	## The waiting lines for `Server.WaitEvent`s; each replaces the status line.
 	wait_event : Server.WaitEvent -> Str
@@ -188,7 +189,7 @@ View :: [].{
 			title_shown = if (selected) Ansi.bold(summary.title) else summary.title
 			detail = Str.join_with(
 				[
-					messages_word(summary.messages),
+					Text.counted(summary.messages, "message", "messages"),
 					Transcript.relative(summary.updated_ms, now_ms),
 					summary.model,
 				],
@@ -211,7 +212,7 @@ View :: [].{
 	## The block after a session loads.
 	resumed : U64, Str, U64 -> Str
 	resumed = |id, name, messages|
-		"Resumed #${id.to_str()} · ${name} · ${messages_word(messages)}."
+		"Resumed #${id.to_str()} · ${name} · ${Text.counted(messages, "message", "messages")}."
 
 	## The dim line under the resumed block: where the loaded conversation talks.
 	resumed_endpoint : Provider.Destination, Str -> Str
@@ -299,12 +300,11 @@ View :: [].{
 
 	## A status line, no newline: `connected` or a wait event replaces it.
 	checking : Str -> Str
-	checking = |url| Ansi.dim("checking ${host(url)}…")
+	checking = |url| Ansi.dim("checking ${Provider.host(url)}…")
 
 	connected : Str, U64 -> Str
 	connected = |url, count| {
-		unit = if (count == 1) "model" else "models"
-		status_line("Connected to ${url} · ${count.to_str()} ${unit}.")
+		status_line("Connected to ${url} · ${Text.counted(count, "model", "models")}.")
 	}
 
 	## Like `wait_event`, but Ctrl+C goes back to the URL question.
@@ -393,9 +393,9 @@ View :: [].{
 		{
 			question: "${tool.name}  ${Ansi.dim(tool.purpose)}",
 			items: [
-				("allow", allow_note, Allow),
-				("ask", "asks you first", Ask),
-				("deny", "turned off", Deny),
+				(Tool.permission_word(Allow), allow_note, Allow),
+				(Tool.permission_word(Ask), "asks you first", Ask),
+				(Tool.permission_word(Deny), "turned off", Deny),
 			],
 		}
 	}
@@ -439,7 +439,8 @@ View :: [].{
 
 	## After `/setup` moved to a new server that has the current model too.
 	moved : Str, Str -> Str
-	moved = |name, url| status_line("Using ${name} at ${host(url)}. The conversation continues.")
+	moved = |name, url|
+		status_line("Using ${name} at ${Provider.host(url)}. The conversation continues.")
 
 	already_using : Str -> Str
 	already_using = |name| Ansi.dim("Already using ${name}.")
@@ -525,13 +526,6 @@ dot = Ansi.dim(" · ")
 heading : Str -> Str
 heading = |text| "${Ansi.bold("nido")}${dot}${text}"
 
-## `http://127.0.0.1:9931/v1` → `127.0.0.1:9931`.
-host : Str -> Str
-host = |url| {
-	rest = url.drop_prefix("http://").drop_prefix("https://")
-	Str.split_on(rest, "/").first() ?? rest
-}
-
 no_server_event : Provider.Profile, Str -> Str
 no_server_event = |provider, url|
 	if provider.waits {
@@ -600,10 +594,6 @@ cut_warning = |total, shown| {
 	"AGENTS.md is ${total.to_str()} characters; ${got} Shorten it to send the rest."
 }
 
-## `1 message`, `14 messages`.
-messages_word : U64 -> Str
-messages_word = |n| if (n == 1) "1 message" else "${n.to_str()} messages"
-
 ## `1 system · 4 user · 5 assistant · 2 tool`, zeros included.
 role_counts : List(Chat.Message) -> Str
 role_counts = |messages| {
@@ -653,10 +643,6 @@ expect View.busy_line("thinking…", "") == "${Ansi.clear_line}${View.accent("�
 # Start-up
 
 expect View.connecting("http://127.0.0.1:9931/v1") == "${Ansi.bold("nido")}${dot}${Ansi.dim("connecting to 127.0.0.1:9931…")}"
-
-expect host("https://example.org") == "example.org"
-
-expect host("127.0.0.1:9931/v1") == "127.0.0.1:9931"
 
 expect
 	View.wait_event(ServerDown("http://x/v1", Provider.llama_cpp))

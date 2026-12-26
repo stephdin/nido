@@ -348,6 +348,10 @@ expect Provider.auth_headers(Provider.opencode_zen, Ok("CUSTOM_KEY"), env_has("C
 
 # Destination and hints
 
+expect Provider.host("https://example.org") == "example.org"
+
+expect Provider.host("127.0.0.1:9931/v1") == "127.0.0.1:9931"
+
 expect Provider.destination(Provider.opencode_zen, "https://opencode.ai/inference/openai/v1") == { label: "OpenCode Zen", host: "opencode.ai" }
 
 expect Provider.destination(Provider.llama_cpp, "http://127.0.0.1:9931/v1") == { label: "llama.cpp", host: "127.0.0.1:9931" }

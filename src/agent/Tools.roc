@@ -1,3 +1,5 @@
+import ./ProjectPath
+import ./Text
 import ./Tool
 import ./tools/DeletePath
 import ./tools/EditFile
@@ -315,21 +317,10 @@ Tools :: [].{
 	}
 }
 
-## The path with `/`, no empty or `.` segments, for comparing read paths.
-path_key : Str -> Str
-path_key = |path| {
-	segments =
-		Str.split_on(Str.replace_each(path, "\\", "/"), "/")
-			.keep_if(|segment| segment != "" and segment != ".")
-	Str.join_with(segments, "/")
-}
-
 ## Refuse a change to a file the model hasn't read in this conversation.
 read_before_change : List(Str), Str -> Try({}, Str)
 read_before_change = |read, path| {
-	key = path_key(path)
-	seen = !read.keep_if(|seen_path| path_key(seen_path) == key).is_empty()
-	if seen {
+	if read.any(|seen| ProjectPath.same(seen, path)) {
 		Ok({})
 	} else {
 		Err("Read ${path} before changing it.")
@@ -340,7 +331,7 @@ read_before_change = |read, path| {
 shortened : Str -> Str
 shortened = |text| {
 	line = Str.split_on(text, "\n").first() ?? ""
-	short = Tool.shorten(line, 60)
+	short = Text.shorten(line, 60)
 	if line == text {
 		short
 	} else if short == line {
@@ -353,10 +344,6 @@ shortened = |text| {
 # Tests
 
 call = |name, arguments| { id: "c1", name, arguments }
-
-expect path_key("./src/a.roc") == "src/a.roc"
-
-expect path_key("src\\a.roc") == "src/a.roc"
 
 expect read_before_change(["src/a.roc"], "src/a.roc") == Ok({})
 

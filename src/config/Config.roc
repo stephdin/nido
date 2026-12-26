@@ -1,4 +1,5 @@
 import ./KeyValue
+import ../agent/Tool
 import ../agent/Tools
 import ../llm/Provider
 
@@ -154,7 +155,7 @@ Config :: [].{
 	with_permissions = |text, permissions| {
 		var $text = text
 		for { tool, permission } in permissions {
-			word = word_for(permission_words, permission)
+			word = Tool.permission_word(permission)
 			$text = KeyValue.set($text, permission_key(tool), word)
 		}
 		$text
@@ -164,8 +165,6 @@ Config :: [].{
 statistics_words = [("yes", True), ("no", False)]
 
 thinking_words = [("full", Full), ("collapsed", Collapsed)]
-
-permission_words = [("allow", Allow), ("ask", Ask), ("deny", Deny)]
 
 ## The key of a tool's permission: `tools.read_file`.
 permission_key : Str -> Str
@@ -207,7 +206,8 @@ settings = |text| {
 	thinking = option(entries, "display.thinking", thinking_words, Full)?
 	var $permissions = []
 	for tool in Tools.all {
-		permission = option(entries, permission_key(tool.name), permission_words, tool.default)?
+		key = permission_key(tool.name)
+		permission = option(entries, key, Tool.permission_words, tool.default)?
 		$permissions = $permissions.append({ tool: tool.name, permission })
 	}
 	Ok({
