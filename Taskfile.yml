@@ -4,6 +4,7 @@ vars:
   APP: src/main.roc
   LINT: lint/main.roc
   BENCH: bench/main.roc
+  TRANSCRIPT: bench/transcript/main.roc
   BIN: dist/nido{{exeExt}}
 
 tasks:
@@ -24,6 +25,7 @@ tasks:
       - roc check {{.APP}}
       - roc check {{.LINT}}
       - roc check {{.BENCH}}
+      - roc check {{.TRANSCRIPT}}
       - task: lint
 
   lint:
@@ -37,12 +39,19 @@ tasks:
       - roc test {{.APP}}
       - roc test {{.LINT}}
       - roc test {{.BENCH}}
+      - roc test {{.TRANSCRIPT}}
 
   bench:
     desc: Run the end-to-end benchmark against a real local model
     deps: [build]
     cmds:
       - roc {{.BENCH}} {{.CLI_ARGS}}
+
+  transcript:
+    desc: Compare what nido prints with the recorded transcript (--record rewrites it)
+    deps: [build]
+    cmds:
+      - roc {{.TRANSCRIPT}} {{.CLI_ARGS}}
 
   fmt:
     desc: Format all Roc files

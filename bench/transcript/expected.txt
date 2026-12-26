@@ -1,0 +1,669 @@
+══ first start
+␛[2J␛[H␛[1mnido␛[0m␛[2m · ␛[0m␛[2msetup␛[0m
+␛[2mEnter keeps the current value, Ctrl+C cancels.␛[0m
+
+provider
+␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1mllama.cpp␛[0m
+  2  OpenCode Zen
+  3  OpenCode Go
+␛[2msetup␛[0m ␛[33m›␛[0m 
+
+llama.cpp server URL ␛[2m(Enter keeps http://127.0.0.1:9931/v1)␛[0m
+␛[2msetup␛[0m ␛[33m›␛[0m 127.0.0.1:<port>
+
+␛[2mchecking 127.0.0.1:<port>…␛[0m␍␛[2K␛[2mConnected to http://127.0.0.1:<port>/v1 · 3 models.␛[0m
+
+statistics
+␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1myes␛[0m  ␛[2ma line after each answer␛[0m
+  2  no
+␛[2msetup␛[0m ␛[33m›␛[0m 
+
+thinking
+␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1mfull     ␛[0m  ␛[2mreasoning streams dimmed␛[0m
+  2  collapsed  ␛[2mone line shows progress␛[0m
+␛[2msetup␛[0m ␛[33m›␛[0m 9
+␛[2mType one of the numbers above.␛[0m
+␛[2msetup␛[0m ␛[33m›␛[0m 1
+
+␛[2mSettings saved in nido.conf.␛[0m
+␛[1mnido␛[0m␛[2m · ␛[0m␛[2mconnecting to 127.0.0.1:<port>…␛[0m␍␛[2K␛[1mnido␛[0m
+  1  alpha   ␛[2mloaded␛[0m
+  2  beta
+  3  broken
+␛[2mPick a model by number.␛[0m
+␛[2mmodel␛[0m ␛[33m›␛[0m 
+␛[2mmodel␛[0m ␛[33m›␛[0m x
+␛[2mType one of the numbers above.␛[0m
+␛[2mmodel␛[0m ␛[33m›␛[0m 3
+␍␛[2K␛[33m◌ loading broken…␛[0m␛[2m <n>s␛[0m␍␛[2KCould not load broken. The llama-server log says why.
+
+  1  alpha   ␛[2mloaded␛[0m
+  2  beta
+  3  broken
+␛[2mPick a model by number.␛[0m
+␛[2mmodel␛[0m ␛[33m›␛[0m 1
+␛[2J␛[H␛]0;nido · llama.cpp · alpha — <folder>␇␍␛[2K␛[1mnido␛[0m␛[2m · ␛[0mllama.cpp · alpha
+␛[2m<folder>␛[0m
+
+␛[2mType a message, or /help for commands.␛[0m
+
+␛[33m›␛[0m /exit
+
+── nido.conf
+provider = llama.cpp
+url = http://127.0.0.1:<port>/v1
+model = alpha
+api_key_env =
+display.statistics = yes
+display.thinking = full
+tools.read_file = allow
+tools.list_dir = allow
+tools.grep = allow
+tools.find_path = allow
+tools.write_file = ask
+tools.edit_file = ask
+tools.delete_path = ask
+tools.move_path = ask
+tools.run_command = ask
+
+══ commands
+␛[2J␛[H␛[1mnido␛[0m␛[2m · ␛[0m␛[2mconnecting to 127.0.0.1:<port>…␛[0m␛]0;nido · llama.cpp · alpha — <folder>␇␍␛[2K␛[1mnido␛[0m␛[2m · ␛[0mllama.cpp · alpha
+␛[2m<folder>␛[0m
+
+␛[2mType a message, or /help for commands.␛[0m
+
+␛[33m›␛[0m 
+
+␛[33m›␛[0m /help
+
+  ␛[33m/new      ␛[0m␛[2mstart a new conversation␛[0m
+  ␛[33m/model    ␛[0m␛[2mpick a model␛[0m
+  ␛[33m/provider ␛[0m␛[2mswitch the provider and model␛[0m
+  ␛[33m/setup    ␛[0m␛[2mchange the settings␛[0m
+  ␛[33m/tools    ␛[0m␛[2mchoose what the model may do␛[0m
+  ␛[33m/context  ␛[0m␛[2mshow what the model is given␛[0m
+  ␛[33m/resume   ␛[0m␛[2mresume a saved session (or /resume <id>)␛[0m
+  ␛[33m/help     ␛[0m␛[2mlist commands and keys␛[0m
+  ␛[33m/exit     ␛[0m␛[2mquit␛[0m
+  ␛[33mCtrl+C/D  ␛[0m␛[2mstop an answer, or quit at the prompt␛[0m
+
+␛[33m›␛[0m /context
+
+context
+
+system prompt
+You are nido, a coding assistant in a terminal.
+Answer briefly and directly.
+Use plain text. Use Markdown only for code blocks.
+Say so when you don't know something.
+Reply in the language the user writes in.
+The operating system is Windows.
+Commands run in bash on Windows.
+The project folder is <folder>.
+The conversation started at <time> (UTC).
+
+Follow the project instructions in AGENTS.md:
+Answer briefly.
+
+tools (9)
+read_file, list_dir, grep, find_path, write_file, edit_file, delete_path, move_path, run_command
+
+messages (1)
+1 system · 0 user · 0 assistant · 0 tool
+
+␛[33m›␛[0m /nope
+
+␛[2mUnknown command: /nope. Try /help.␛[0m
+
+␛[33m›␛[0m /model
+
+␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1malpha ␛[0m  ␛[2mloaded␛[0m
+  2  beta
+  3  broken
+␛[2mPick a model by number, or press Enter to keep alpha.␛[0m
+␛[2mmodel␛[0m ␛[33m›␛[0m 
+
+␛[2mModel unchanged.␛[0m
+
+␛[33m›␛[0m /model
+
+␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1malpha ␛[0m  ␛[2mloaded␛[0m
+  2  beta
+  3  broken
+␛[2mPick a model by number, or press Enter to keep alpha.␛[0m
+␛[2mmodel␛[0m ␛[33m›␛[0m 7
+␛[2mType one of the numbers above.␛[0m
+␛[2mmodel␛[0m ␛[33m›␛[0m 1
+
+␛[2mAlready using alpha.␛[0m
+
+␛[33m›␛[0m /model
+
+␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1malpha ␛[0m  ␛[2mloaded␛[0m
+  2  beta
+  3  broken
+␛[2mPick a model by number, or press Enter to keep alpha.␛[0m
+␛[2mmodel␛[0m ␛[33m›␛[0m 2
+
+␍␛[2K␛[33m◌ loading beta…␛[0m␛[2m <n>s␛[0m␛]0;nido · llama.cpp · beta — <folder>␇␍␛[2K␛[2mSwitched to beta. The conversation continues.␛[0m
+
+␛[33m›␛[0m /model
+
+  1  alpha   ␛[2mloaded␛[0m
+␛[33m▸␛[0m ␛[1m2␛[0m  ␛[1mbeta  ␛[0m  ␛[2mloaded␛[0m
+  3  broken
+␛[2mPick a model by number, or press Enter to keep beta.␛[0m
+␛[2mmodel␛[0m ␛[33m›␛[0m 3
+
+␍␛[2K␛[33m◌ loading broken…␛[0m␛[2m <n>s␛[0m␍␛[2KCould not load broken. The llama-server log says why.
+
+␛[33m›␛[0m /model
+
+  1  alpha   ␛[2mloaded␛[0m
+␛[33m▸␛[0m ␛[1m2␛[0m  ␛[1mbeta  ␛[0m  ␛[2mloaded␛[0m
+  3  broken
+␛[2mPick a model by number, or press Enter to keep beta.␛[0m
+␛[2mmodel␛[0m ␛[33m›␛[0m <garbled>
+␛[2mType one of the numbers above.␛[0m
+␛[2mmodel␛[0m ␛[33m›␛[0m 
+
+␛[2mModel unchanged.␛[0m
+
+␛[33m›␛[0m /provider
+
+␛[1mnido␛[0m␛[2m · ␛[0m␛[2mprovider␛[0m
+␛[2mWhere the conversation is sent. Enter keeps the current value, Ctrl+C cancels.␛[0m
+
+provider
+␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1mllama.cpp␛[0m
+  2  OpenCode Zen
+  3  OpenCode Go
+␛[2msetup␛[0m ␛[33m›␛[0m 
+
+␛[2mAlready using llama.cpp.␛[0m
+
+␛[33m›␛[0m /provider
+
+␛[1mnido␛[0m␛[2m · ␛[0m␛[2mprovider␛[0m
+␛[2mWhere the conversation is sent. Enter keeps the current value, Ctrl+C cancels.␛[0m
+
+provider
+␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1mllama.cpp␛[0m
+  2  OpenCode Zen
+  3  OpenCode Go
+␛[2msetup␛[0m ␛[33m›␛[0m <garbled>
+
+
+␛[2mProvider unchanged.␛[0m
+
+␛[33m›␛[0m /provider
+
+␛[1mnido␛[0m␛[2m · ␛[0m␛[2mprovider␛[0m
+␛[2mWhere the conversation is sent. Enter keeps the current value, Ctrl+C cancels.␛[0m
+
+provider
+␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1mllama.cpp␛[0m
+  2  OpenCode Zen
+  3  OpenCode Go
+␛[2msetup␛[0m ␛[33m›␛[0m 2
+
+OpenCode Zen API key ␛[2m(stored in .env as OPENCODE_API_KEY)␛[0m
+␛[2msetup␛[0m ␛[33m›␛[0m 
+␛[1A␍␛[2K
+OpenCode Zen API key ␛[2m(stored in .env as OPENCODE_API_KEY)␛[0m
+␛[2msetup␛[0m ␛[33m›␛[0m <garbled>
+
+
+␛[2mProvider unchanged.␛[0m
+
+␛[33m›␛[0m /resume
+
+␛[2mNo saved sessions yet.␛[0m
+
+␛[33m›␛[0m Hello
+
+␛[33m◌ waiting…␛[0m␍␛[2K␛[2mSomeone says hello.␛[0m
+
+Hello from the nest.
+
+␛[2m└─ 1.2k in (200 cached) · 20 out · 20.0 tok/s · <n>s · ctx ␛[0m␛[33m█␛[0m␛[2m░░░░░░░░░␛[0m␛[2m 3% of 32.8k␛[0m
+
+␛[33m›␛[0m /setup
+
+␛[1mnido␛[0m␛[2m · ␛[0m␛[2msetup␛[0m
+␛[2mEnter keeps the current value, Ctrl+C cancels.␛[0m
+
+provider
+␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1mllama.cpp␛[0m
+  2  OpenCode Zen
+  3  OpenCode Go
+␛[2msetup␛[0m ␛[33m›␛[0m <garbled>
+
+
+␛[2mSettings unchanged.␛[0m
+
+␛[33m›␛[0m /setup
+
+␛[1mnido␛[0m␛[2m · ␛[0m␛[2msetup␛[0m
+␛[2mEnter keeps the current value, Ctrl+C cancels.␛[0m
+
+provider
+␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1mllama.cpp␛[0m
+  2  OpenCode Zen
+  3  OpenCode Go
+␛[2msetup␛[0m ␛[33m›␛[0m 
+
+llama.cpp server URL ␛[2m(Enter keeps http://127.0.0.1:<port>/v1)␛[0m
+␛[2msetup␛[0m ␛[33m›␛[0m 
+
+␛[2mchecking 127.0.0.1:<port>…␛[0m␍␛[2K␛[2mConnected to http://127.0.0.1:<port>/v1 · 3 models.␛[0m
+
+statistics
+␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1myes␛[0m  ␛[2ma line after each answer␛[0m
+  2  no
+␛[2msetup␛[0m ␛[33m›␛[0m 
+
+thinking
+␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1mfull     ␛[0m  ␛[2mreasoning streams dimmed␛[0m
+  2  collapsed  ␛[2mone line shows progress␛[0m
+␛[2msetup␛[0m ␛[33m›␛[0m 2
+
+␛[2mSettings saved in nido.conf.␛[0m
+
+␛[33m›␛[0m Hello again
+
+␛[33m◌ waiting…␛[0m␍␛[2K␛[33m◌ thinking␛[0m␛[2m for <n>s · 1 token␛[0m␍␛[2K␛[33m◇ thought␛[0m␛[2m for <n>s · 1 token␛[0m
+
+Hello from the nest.
+
+␛[2m└─ 1.2k in (200 cached) · 20 out · 20.0 tok/s · <n>s · ctx ␛[0m␛[33m█␛[0m␛[2m░░░░░░░░░␛[0m␛[2m 3% of 32.8k␛[0m
+
+␛[33m›␛[0m /tools
+
+␛[1mnido␛[0m␛[2m · ␛[0m␛[2mtools␛[0m
+␛[2mWhat the model may do with each tool. Enter keeps the current value, Ctrl+C cancels.␛[0m
+
+read_file  ␛[2mread files␛[0m
+␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1mallow␛[0m  ␛[2mruns without asking␛[0m
+  2  ask    ␛[2masks you first␛[0m
+  3  deny   ␛[2mturned off␛[0m
+␛[2mtools␛[0m ␛[33m›␛[0m 
+
+list_dir  ␛[2mlist folders␛[0m
+␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1mallow␛[0m  ␛[2mruns without asking␛[0m
+  2  ask    ␛[2masks you first␛[0m
+  3  deny   ␛[2mturned off␛[0m
+␛[2mtools␛[0m ␛[33m›␛[0m <garbled>
+
+
+␛[2mTools unchanged.␛[0m
+
+␛[33m›␛[0m /tools
+
+␛[1mnido␛[0m␛[2m · ␛[0m␛[2mtools␛[0m
+␛[2mWhat the model may do with each tool. Enter keeps the current value, Ctrl+C cancels.␛[0m
+
+read_file  ␛[2mread files␛[0m
+␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1mallow␛[0m  ␛[2mruns without asking␛[0m
+  2  ask    ␛[2masks you first␛[0m
+  3  deny   ␛[2mturned off␛[0m
+␛[2mtools␛[0m ␛[33m›␛[0m 
+
+list_dir  ␛[2mlist folders␛[0m
+␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1mallow␛[0m  ␛[2mruns without asking␛[0m
+  2  ask    ␛[2masks you first␛[0m
+  3  deny   ␛[2mturned off␛[0m
+␛[2mtools␛[0m ␛[33m›␛[0m 
+
+grep  ␛[2msearch file contents␛[0m
+␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1mallow␛[0m  ␛[2mruns without asking␛[0m
+  2  ask    ␛[2masks you first␛[0m
+  3  deny   ␛[2mturned off␛[0m
+␛[2mtools␛[0m ␛[33m›␛[0m 
+
+find_path  ␛[2mfind files by name␛[0m
+␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1mallow␛[0m  ␛[2mruns without asking␛[0m
+  2  ask    ␛[2masks you first␛[0m
+  3  deny   ␛[2mturned off␛[0m
+␛[2mtools␛[0m ␛[33m›␛[0m 
+
+write_file  ␛[2mcreate or replace files␛[0m
+  1  allow  ␛[2mruns without asking␛[0m
+␛[33m▸␛[0m ␛[1m2␛[0m  ␛[1mask  ␛[0m  ␛[2masks you first␛[0m
+  3  deny   ␛[2mturned off␛[0m
+␛[2mtools␛[0m ␛[33m›␛[0m 
+
+edit_file  ␛[2mchange parts of files␛[0m
+  1  allow  ␛[2mruns without asking␛[0m
+␛[33m▸␛[0m ␛[1m2␛[0m  ␛[1mask  ␛[0m  ␛[2masks you first␛[0m
+  3  deny   ␛[2mturned off␛[0m
+␛[2mtools␛[0m ␛[33m›␛[0m 3
+
+delete_path  ␛[2mdelete files and folders␛[0m
+  1  allow  ␛[2mruns without asking␛[0m
+␛[33m▸␛[0m ␛[1m2␛[0m  ␛[1mask  ␛[0m  ␛[2masks you first␛[0m
+  3  deny   ␛[2mturned off␛[0m
+␛[2mtools␛[0m ␛[33m›␛[0m 
+
+move_path  ␛[2mmove or rename files␛[0m
+  1  allow  ␛[2mruns without asking␛[0m
+␛[33m▸␛[0m ␛[1m2␛[0m  ␛[1mask  ␛[0m  ␛[2masks you first␛[0m
+  3  deny   ␛[2mturned off␛[0m
+␛[2mtools␛[0m ␛[33m›␛[0m 
+
+run_command  ␛[2mrun shell commands␛[0m
+  1  allow  ␛[2many command runs without asking␛[0m
+␛[33m▸␛[0m ␛[1m2␛[0m  ␛[1mask  ␛[0m  ␛[2masks you first␛[0m
+  3  deny   ␛[2mturned off␛[0m
+␛[2mtools␛[0m ␛[33m›␛[0m 
+
+␛[2mTools saved in nido.conf; they apply from the next message.␛[0m
+
+␛[33m›␛[0m /new
+␛[2J␛[H␛]0;nido · llama.cpp · beta — <folder>␇␍␛[2K␛[1mnido␛[0m␛[2m · ␛[0mllama.cpp · beta
+␛[2m<folder>␛[0m
+
+␛[2mType a message, or /help for commands.␛[0m
+
+␛[33m›␛[0m Second session
+
+␛[33m◌ waiting…␛[0m␍␛[2K␛[33m◌ thinking␛[0m␛[2m for <n>s · 1 token␛[0m␍␛[2K␛[33m◇ thought␛[0m␛[2m for <n>s · 1 token␛[0m
+
+Hello from the nest.
+
+␛[2m└─ 1.2k in (200 cached) · 20 out · 20.0 tok/s · <n>s · ctx ␛[0m␛[33m█␛[0m␛[2m░░░░░░░░░␛[0m␛[2m 3% of 32.8k␛[0m
+
+␛[33m›␛[0m /resume
+
+sessions
+␛[33m▸␛[0m ␛[1m2␛[0m  ␛[1mSecond session␛[0m ␛[2m· 3 messages · just now · beta␛[0m
+  1  Hello ␛[2m· 5 messages · just now · beta␛[0m
+␛[2mPick a session by id, or press Enter to keep the current session.␛[0m
+␛[2msessions␛[0m ␛[33m›␛[0m 
+
+␛[2mSession unchanged.␛[0m
+
+␛[33m›␛[0m /resume
+
+sessions
+␛[33m▸␛[0m ␛[1m2␛[0m  ␛[1mSecond session␛[0m ␛[2m· 3 messages · just now · beta␛[0m
+  1  Hello ␛[2m· 5 messages · just now · beta␛[0m
+␛[2mPick a session by id, or press Enter to keep the current session.␛[0m
+␛[2msessions␛[0m ␛[33m›␛[0m 9
+␛[2mType one of the numbers above.␛[0m
+␛[2msessions␛[0m ␛[33m›␛[0m 1
+␛[2J␛[H␛]0;nido · llama.cpp · beta — <folder>␇␍␛[2K␛[1mnido␛[0m␛[2m · ␛[0mllama.cpp · beta
+␛[2m<folder>␛[0m
+
+␛[2mType a message, or /help for commands.␛[0m
+
+Resumed #1 · Hello · 5 messages.
+
+␛[2mConversation resumed · llama.cpp · beta · 127.0.0.1:<port>␛[0m
+
+␛[33m›␛[0m /resume 2
+␛[2J␛[H␛]0;nido · llama.cpp · beta — <folder>␇␍␛[2K␛[1mnido␛[0m␛[2m · ␛[0mllama.cpp · beta
+␛[2m<folder>␛[0m
+
+␛[2mType a message, or /help for commands.␛[0m
+
+Resumed #2 · Second session · 3 messages.
+
+␛[2mConversation resumed · llama.cpp · beta · 127.0.0.1:<port>␛[0m
+
+␛[33m›␛[0m /resume 99
+
+␛[2mNo saved session #99.␛[0m
+
+␛[33m›␛[0m <the server fails>
+/model
+
+The server answered 503: out of order
+
+␛[33m›␛[0m /resume 1
+␛[2J␛[H␛]0;nido · llama.cpp · beta — <folder>␇␍␛[2K␛[1mnido␛[0m␛[2m · ␛[0mllama.cpp · beta
+␛[2m<folder>␛[0m
+
+␛[2mType a message, or /help for commands.␛[0m
+
+Resumed #1 · Hello · 5 messages.
+
+␛[2mConversation resumed · llama.cpp · beta · 127.0.0.1:<port>␛[0m
+
+The server answered 503: out of order
+
+␛[33m›␛[0m Are you there?
+
+This conversation is on llama.cpp · beta. Use /provider or /model to switch.
+
+␛[33m›␛[0m <the server recovers>
+/model
+
+  1  alpha   ␛[2mloaded␛[0m
+␛[33m▸␛[0m ␛[1m2␛[0m  ␛[1mbeta  ␛[0m  ␛[2mloaded␛[0m
+  3  broken
+␛[2mPick a model by number, or press Enter to keep beta.␛[0m
+␛[2mmodel␛[0m ␛[33m›␛[0m 2
+
+␛[2mAlready using beta.␛[0m
+
+␛[33m›␛[0m Are you there?
+
+This conversation is on llama.cpp · beta. Use /provider or /model to switch.
+
+␛[33m›␛[0m /provider
+
+␛[1mnido␛[0m␛[2m · ␛[0m␛[2mprovider␛[0m
+␛[2mWhere the conversation is sent. Enter keeps the current value, Ctrl+C cancels.␛[0m
+
+provider
+␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1mllama.cpp␛[0m
+  2  OpenCode Zen
+  3  OpenCode Go
+␛[2msetup␛[0m ␛[33m›␛[0m 1
+
+␛[2mAlready using llama.cpp.␛[0m
+
+␛[33m›␛[0m Are you there?
+
+This conversation is on llama.cpp · beta. Use /provider or /model to switch.
+
+␛[33m›␛[0m /new
+␛[2J␛[H␛]0;nido · llama.cpp · beta — <folder>␇␍␛[2K␛[1mnido␛[0m␛[2m · ␛[0mllama.cpp · beta
+␛[2m<folder>␛[0m
+
+␛[2mType a message, or /help for commands.␛[0m
+
+␛[33m›␛[0m /context
+
+context
+
+system prompt
+You are nido, a coding assistant in a terminal.
+Answer briefly and directly.
+Use plain text. Use Markdown only for code blocks.
+Say so when you don't know something.
+Reply in the language the user writes in.
+The operating system is Windows.
+Commands run in bash on Windows.
+The project folder is <folder>.
+The conversation started at <time> (UTC).
+
+Follow the project instructions in AGENTS.md:
+Answer briefly.
+
+tools (8)
+read_file, list_dir, grep, find_path, write_file, delete_path, move_path, run_command
+
+messages (1)
+1 system · 0 user · 0 assistant · 0 tool
+
+␛[33m›␛[0m <end of input>
+
+
+── nido.conf
+provider = llama.cpp
+url = http://127.0.0.1:<port>/v1
+model = beta
+api_key_env =
+display.statistics = yes
+display.thinking = collapsed
+tools.read_file = allow
+tools.list_dir = allow
+tools.grep = allow
+tools.find_path = allow
+tools.write_file = ask
+tools.edit_file = deny
+tools.delete_path = ask
+tools.move_path = ask
+tools.run_command = ask
+
+══ opencode
+␛[2J␛[H␛[1mnido␛[0m␛[2m · ␛[0m␛[2mconnecting to 127.0.0.1:<port>…␛[0m␛]0;nido · OpenCode Go · alpha — <folder>␇␍␛[2K␛[1mnido␛[0m␛[2m · ␛[0mOpenCode Go · alpha
+␛[2m<folder>␛[0m
+
+␛[2mType a message, or /help for commands.␛[0m
+
+␛[33m›␛[0m Hello
+
+␛[33m◌ waiting…␛[0m␍␛[2K␛[2mSomeone says hello.␛[0m
+
+Hello from the nest.
+
+␛[2m└─ 1.2k in (200 cached) · 20 out · 20.0 tok/s · <n>s · ctx ␛[0m␛[33m█␛[0m␛[2m░░░░░░░░░␛[0m␛[2m 3% of 32.8k␛[0m
+
+␛[33m›␛[0m /model
+
+␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1malpha ␛[0m  ␛[2mloaded␛[0m
+  2  beta
+  3  broken
+␛[2mPick a model by number, or press Enter to keep alpha.␛[0m
+␛[2mmodel␛[0m ␛[33m›␛[0m 2
+
+␛]0;nido · OpenCode Go · beta — <folder>␇␍␛[2K␛[2mSwitched to beta. The conversation continues.␛[0m
+
+␛[33m›␛[0m /new
+␛[2J␛[H␛]0;nido · OpenCode Go · beta — <folder>␇␍␛[2K␛[1mnido␛[0m␛[2m · ␛[0mOpenCode Go · beta
+␛[2m<folder>␛[0m
+
+␛[2mType a message, or /help for commands.␛[0m
+
+␛[33m›␛[0m /setup
+
+␛[1mnido␛[0m␛[2m · ␛[0m␛[2msetup␛[0m
+␛[2mEnter keeps the current value, Ctrl+C cancels.␛[0m
+
+provider
+  1  llama.cpp
+  2  OpenCode Zen
+␛[33m▸␛[0m ␛[1m3␛[0m  ␛[1mOpenCode Go␛[0m
+␛[2msetup␛[0m ␛[33m›␛[0m 1
+
+llama.cpp server URL ␛[2m(Enter keeps http://127.0.0.1:9931/v1)␛[0m
+␛[2msetup␛[0m ␛[33m›␛[0m http://127.0.0.1:<port>/v1/
+
+␛[2mchecking 127.0.0.1:<port>…␛[0m␍␛[2K␛[2mConnected to http://127.0.0.1:<port>/v1 · 3 models.␛[0m
+
+statistics
+␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1myes␛[0m  ␛[2ma line after each answer␛[0m
+  2  no
+␛[2msetup␛[0m ␛[33m›␛[0m 
+
+thinking
+␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1mfull     ␛[0m  ␛[2mreasoning streams dimmed␛[0m
+  2  collapsed  ␛[2mone line shows progress␛[0m
+␛[2msetup␛[0m ␛[33m›␛[0m 
+
+␍␛[2K␛[33m◌ loading beta…␛[0m␛[2m <n>s␛[0m␍␛[2K␛[2mSwitched to llama.cpp · beta. The conversation will now be sent to 127.0.0.1:<port>.␛[0m
+
+␛[2mSettings saved in nido.conf.␛[0m
+␛]0;nido · llama.cpp · beta — <folder>␇
+␛[33m›␛[0m Hello
+
+␛[33m◌ waiting…␛[0m␍␛[2K␛[2mSomeone says hello.␛[0m
+
+Hello from the nest.
+
+␛[2m└─ 1.2k in (200 cached) · 20 out · 20.0 tok/s · <n>s · ctx ␛[0m␛[33m█␛[0m␛[2m░░░░░░░░░␛[0m␛[2m 3% of 32.8k␛[0m
+
+␛[33m›␛[0m /exit
+
+── nido.conf
+provider = llama.cpp
+url = http://127.0.0.1:<port>/v1
+model = beta
+api_key_env = 
+display.statistics = yes
+display.thinking = full
+
+══ missing key
+␛[2J␛[H␛[1mnido␛[0m␛[2m · ␛[0m␛[2mconnecting to 127.0.0.1:<port>…␛[0m␍␛[2K␛[33m◌ loading beta…␛[0m␛[2m <n>s␛[0m␛]0;nido · llama.cpp · beta — <folder>␇␍␛[2K␛[1mnido␛[0m␛[2m · ␛[0mllama.cpp · beta
+␛[2m<folder>␛[0m
+
+␛[2mType a message, or /help for commands.␛[0m
+
+␛[33m›␛[0m /resume
+
+sessions
+  4  Hello ␛[2m· 3 messages · just now · beta␛[0m
+  3  Hello ␛[2m· 3 messages · just now · beta␛[0m
+  2  Second session ␛[2m· 3 messages · just now · beta␛[0m
+  1  Hello ␛[2m· 5 messages · just now · beta␛[0m
+␛[2mPick a session by id, or press Enter to keep the current session.␛[0m
+␛[2msessions␛[0m ␛[33m›␛[0m 3
+␛[2J␛[H␛]0;nido · OpenCode Go · beta — <folder>␇␍␛[2K␛[1mnido␛[0m␛[2m · ␛[0mOpenCode Go · beta
+␛[2m<folder>␛[0m
+
+␛[2mType a message, or /help for commands.␛[0m
+
+Resumed #3 · Hello · 3 messages.
+
+␛[2mConversation resumed · OpenCode Go · beta · opencode.ai␛[0m
+
+OPENCODE_API_KEY is not set. Add it to .env or the environment.
+
+␛[33m›␛[0m Hello
+
+This conversation is on OpenCode Go · beta. Use /provider or /model to switch.
+
+␛[33m›␛[0m /provider
+
+␛[1mnido␛[0m␛[2m · ␛[0m␛[2mprovider␛[0m
+␛[2mWhere the conversation is sent. Enter keeps the current value, Ctrl+C cancels.␛[0m
+
+provider
+␛[33m▸␛[0m ␛[1m1␛[0m  ␛[1mllama.cpp␛[0m
+  2  OpenCode Zen
+  3  OpenCode Go
+␛[2msetup␛[0m ␛[33m›␛[0m 1
+
+␛[2mAlready using llama.cpp.␛[0m
+
+␛[33m›␛[0m /model
+
+  1  alpha   ␛[2mloaded␛[0m
+␛[33m▸␛[0m ␛[1m2␛[0m  ␛[1mbeta  ␛[0m  ␛[2mloaded␛[0m
+  3  broken
+␛[2mPick a model by number, or press Enter to keep beta.␛[0m
+␛[2mmodel␛[0m ␛[33m›␛[0m 1
+
+␛]0;nido · llama.cpp · alpha — <folder>␇␍␛[2K␛[2mSwitched to llama.cpp · alpha. The conversation will now be sent to 127.0.0.1:<port>.␛[0m
+
+␛[33m›␛[0m Hello
+
+␛[33m◌ waiting…␛[0m␍␛[2K␛[2mSomeone says hello.␛[0m
+
+Hello from the nest.
+
+␛[2m└─ 1.2k in (200 cached) · 20 out · 20.0 tok/s · <n>s · ctx ␛[0m␛[33m█␛[0m␛[2m░░░░░░░░░␛[0m␛[2m 3% of 32.8k␛[0m
+
+␛[33m›␛[0m <end of input>
+
+
+── nido.conf
+provider = llama.cpp
+url = http://127.0.0.1:<port>/v1
+model = alpha
+api_key_env = 
+display.statistics = yes
+display.thinking = full

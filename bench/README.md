@@ -73,3 +73,28 @@ a prompt. File checks run against the fixture workspace before it is deleted.
 - `bench/Tasks.roc` — the 11 tasks, fixtures, prompts and checks
 - `bench/Args.roc` — command-line parsing
 - `bench/Models.roc` — finds the loaded model on the server
+
+## The transcript
+
+`task transcript` guards what nido prints. It types a fixed script into the
+built binary (every slash command, a few messages, a server that fails) and
+compares the output, colors included, with `bench/transcript/expected.txt`. It
+takes about ten seconds after the build and needs no model: a small fake
+llama.cpp server on a free port answers.
+
+When a string changes on purpose, record it again with
+`task transcript -- --record` and read the diff.
+
+The folder, port, start time and seconds are replaced by placeholders, control
+codes are shown as `␛`, `␍` and `␇`. The operating system and shell in the system
+prompt are not replaced: the recording is from Windows with Git Bash.
+
+Not covered:
+
+- Ctrl+C, which can't be piped; try it by hand with the binary
+- a successful `/provider` switch or `/resume` across providers, which go to a
+  preset's built-in URL
+- tool calls and approvals, which the benchmark above covers
+
+The parts, in `bench/transcript/`: `Scenes.roc` (what is typed),
+`FakeServer.roc`, `Recording.roc` (placeholders and comparing) and `main.roc`.
